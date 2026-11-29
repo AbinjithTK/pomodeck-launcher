@@ -4,8 +4,8 @@ A normal Android home screen with a small side agent called Pomo. Familiar first
 
 ## Home screen
 
-- Clock and date at the top, then the app grid in pages. Swipe sideways to change page. Dots show the page.
-- A dock at the bottom with the phone's own Phone, Messages, Camera and Browser apps.
+- A big clock and date at the top, then the app grid in pages with a name under every icon. Swipe sideways to change page. Dots show the page.
+- A dock at the bottom with the phone's own Phone, Messages, Camera and Browser apps, each with a name. Quick buttons Search, Ask Pomo and Deck use one drawn glyph style.
 - App icons are one-colour glyphs by default. The user can switch to the original icons in the Deck.
 - Swipe down anywhere to search. Long-press empty space to edit home. The Deck opens from its own button, from Search, and from Pomo.
 - Background: near black with a faint light and a static grain tile drawn once.
@@ -26,9 +26,9 @@ A normal Android home screen with a small side agent called Pomo. Familiar first
 - Live voice (off by default, off at every start) asks for the microphone only when turned on. Your voice goes to the cloud while it is on. Pomo is told only who it is.
 - Floating Pomo (off by default) is a small bubble over other apps. It hides on the launcher's own home. Drag it to an edge to tuck it to a thin red line. Its notification has Hide Pomo and Hide for today.
 - Quiet check-ins (off by default, needs Usage Access) run rules on the phone a few times a day and leave at most one line for the next time home is shown. No model and no cloud.
-- Pomo speaks in a speech bubble that peeks in from the side. One or two warm sentences. Pomo asks, never orders. There is no chat box and no message history.
+- Pomo speaks in a speech bubble that peeks in from the side. One or two warm sentences. Pomo asks, never orders. Tapping Pomo opens a chat. Chats stay on the phone.
 - One line shows at a time. Lines have a priority and a time to live, so a newer or more important line takes the bubble.
-- Long-press Pomo's face to open the Deck. Tap it to type a short ask.
+- Long-press Pomo's face to open the Deck. Tap it to open the chat. The floating Pomo opens the chat on a tap, and a hold gives a one-line ask whose answer can open its thread.
 - Pomo never claims to be human or a doctor.
 
 ## Search run by Pomo
@@ -47,12 +47,29 @@ A full-screen page with four pages and a floating pill nav.
 - Memory: what Pomo knows, each row marked "you told me" or "learned from your week". Edit or forget any row. A switch stops learning.
 - Privacy: what stays on the phone, real counts, Usage access, and "Delete everything on this phone" behind a confirm. The Pomo switches section here holds Speak replies, Live voice, Floating Pomo and Quiet check-ins, each with one plain line about what stays on the phone. When Usage Access is missing, the check-ins line says "Needs Usage Access".
 
+## Chat agent
+
+- The chat has a thread list and threads, stored in usage.db (version 6). A new chat left empty is removed when you leave it. Delete one thread or all of them. "Delete everything" in the Deck clears chats and limits too.
+- Pomo can use tools: open an app, move an app, set a limit, show usage, start a goal, search, remember, forget, note, goal, alarm, timer, call. A tool that changes something shows a Confirm card and runs only on its button, which checks the call again. Moves keep the usual Undo.
+- Answers can carry cards: text, button, row, column, list, card, app chip, toggle and confirm. This is a small subset of the A2UI card format, drawn by the app's own renderer. An unknown part draws nothing.
+- Three lanes: (1) offline phrases and `LocalParser`, (2) the on-device model with one JSON tool call, (3) the cloud with function declarations, one request, where only the returned call is read and run on the phone. Tool results are never sent back to the cloud.
+- Status of the lanes: offline and cloud were run on an emulator. The on-device lane is unit-tested only (prompt size and parsing). No phone I have has Gemini Nano.
+- A cloud switch in each chat is off by default. Typed text goes to the cloud only with that switch on or after Send on a single question. Usage, the app list, limits and Pomo's earlier replies never go in.
+
+## App limits
+
+- Off until you set one, in chat or in the Deck. Needs Usage Access.
+- Opening a limited app from home after the day's time is used shows a calm pause screen: one line that asks, the minutes today, a large Open anyway and a smaller Not now. Nothing locks and nothing counts down.
+- A once-a-day reminder is a notification only if notifications were already allowed. It reads "Pomo check-in" on the lock screen.
+- Usage insight shows today and the last 7 days per app, and offers to set a limit with a confirm.
+- Deck limits list: on/off switch, minus and plus (48dp targets), and Remove, which asks once.
+
 ## Ghosts and haunted apps
 
 Both are opt-in and neither blocks anything.
 
 - Ghost apps: with Usage Access on, an app not opened for 21 days fades to a ghost in its own spot. Tap opens it at once. Long-press offers Bring back, Lay to rest (Android's own uninstall screen) or Leave it.
-- Haunted apps: the user picks an app to open less. The first two taps within 8 seconds make the icon run a short path over the home screen and back, drawn only, so the saved order never changes. The third tap opens it. After opening, the app rests for 20 minutes and Pomo offers "Open anyway". Long-press always opens.
+- Haunted apps: the user picks an app to open less. On a tap the real icon runs past its neighbours, turns into a ghost and stays in a neighbour cell with its name. The neighbour is drawn in the ghost's real cell. This is a drawing only, so the saved order and Undo never change. The spot is kept in `haunt_spot` and is chosen once, at most three a page. Three quick taps open it. Stop haunting clears only that app. After opening, the app rests for 20 minutes and Pomo offers "Open anyway". Long-press always opens.
 - "Turn off all haunting" in the Deck stops every dodge.
 
 ## Hybrid routing
@@ -67,8 +84,8 @@ Both are opt-in and neither blocks anything.
 
 ## Privacy split
 
-- Stay on the phone: usage events, sessions, insights, notes, facts, learned weights, helpers and tasks.
-- Go to the cloud: goal text for the home line, one typed question only when the user taps Send on it, and goal and step wording for cloud steps in Working on.
+- Stay on the phone: usage events, sessions, insights, notes, facts, learned weights, helpers, tasks, chats and limits.
+- Go to the cloud: goal text for the home line, your typed messages in a chat that has the cloud switch on (plus up to two earlier typed lines), one typed question only when the user taps Send on it, and goal and step wording for cloud steps in Working on.
 - Usage Access is opt-in and asked once with a "Not now".
 - Notifications are opt-in and asked once, only for a task with a wait.
 - Firebase keys live in `android/local.properties`, which git ignores.

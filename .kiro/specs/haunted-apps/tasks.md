@@ -8,3 +8,5 @@
 - [x] 6. Haunt effect insight (test: `haunt effect counts changed minds`)
 - [x] 7. "Turn off all haunting" in the Deck (test: `turn off haunting leaves icons, columns and side alone`)
 - [ ] 8. Check the dodge and "Open anyway" flow by hand on a phone
+- [x] 9. v1.3: the ghost stays in a neighbour cell (HauntSpotTest, ReleaseV13FixesTest); Stop haunting clears only that app
+- [ ] 10. Watch the run and morph in motion on a phone

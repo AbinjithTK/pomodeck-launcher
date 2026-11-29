@@ -11,6 +11,6 @@ As someone who wants my home screen my way, I want to rearrange it, hide quick b
 5. WHEN a change is made THE Undo button SHALL name what it reverses, for example "Undo hide Ask Pomo", and SHALL bring the previous arrangement back for 24 hours, one level.
 6. THE launcher SHALL NOT change the arrangement on its own. Loading SHALL NOT write.
 7. WHEN Usage Access is on and no suggestion was shown today THE launcher SHALL show at most one Pomo layout suggestion in words, with Apply and Not now. Apply SHALL go through the same store and Undo. No app SHALL be hidden or removed.
-8. WHEN a haunted app is tapped THE launcher SHALL play one ghost hop: an outlined copy of the icon that crosses at most two neighbours. The real icons SHALL NOT move and taps SHALL land on the real icons.
+8. WHEN a haunted app is tapped THE launcher SHALL run the real icon past its neighbours and leave it as a ghost in a neighbour cell. This is a drawing only: the saved order and Undo SHALL NOT change. (Replaces the v1.1 copy hop.)
 9. WHEN Android animations are off THE wiggle, page turn animation and ghost hop SHALL NOT play.
 10. THE saved layout SHALL stay on the phone.

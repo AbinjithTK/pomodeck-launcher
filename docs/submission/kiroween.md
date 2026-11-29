@@ -3,7 +3,7 @@
 Category: Costume Contest
 Repo: https://github.com/AbinjithTK/pomodeck-launcher
 Demo video: [VIDEO LINK HERE]
-Android APK (version 1.1): https://github.com/AbinjithTK/pomodeck-launcher/releases/latest
+Android APK (version 1.3): https://github.com/AbinjithTK/pomodeck-launcher/releases/latest
 
 ## Tagline
 
@@ -19,10 +19,10 @@ PomoDeck Launcher is an Android home screen. It looks like a normal one, dressed
 An app you have not opened in 21 days fades in place. It turns into an outline at low opacity and drifts a little. You notice the apps you forgot without a nag. One tap still opens it. Long press for three choices: Bring back, Lay to rest, Leave it. Lay to rest opens Android's own uninstall screen, so you confirm. The launcher removes nothing itself.
 
 **Haunted apps**
-Pick an app you want to open less. Its icon runs across the screen and back on your first two taps, then opens on the third. It is a small pause that makes you ask if you meant it. Open anyway and long press always open it at once. Nothing is ever locked.
+Pick an app you want to open less. Tap it and the real icon runs past its neighbours, turns into a ghost and stays in a neighbour cell, with its name under it. Three quick taps open it. It is a small pause that makes you ask if you meant it. Open anyway and long press always open it at once. Stop haunting puts that one app back. Nothing is ever locked.
 
-**Ghost hop**
-Tap a haunted app and a see-through copy of its icon hops over its neighbours like a small ghost. The real icons never move, so taps still land on the right app. It stays still if Android animations are off.
+**The ghost stays**
+The ghost spot is only a drawing. Your saved order and Undo never change, and at most three ghosts sit on a page. It stays put after a restart. With Android animations off, it simply appears.
 
 **Resting after a visit**
 After you open a haunted app it rests for 20 minutes. Pomo offers Open anyway if you tap it again.
@@ -31,7 +31,7 @@ After you open a haunted app it rests for 20 minutes. Pomo offers Open anyway if
 Pomo is a small face that speaks in a short bubble. It says things like "Shopping hasn't been opened since October." It asks and never orders.
 
 **Pomo comes with you**
-Pomo can float over other apps, and it can talk. Floating Pomo, Speak replies, Live voice and Quiet check-ins are all opt-in and sit together in the Deck. The face pulses a little with each letter while it talks.
+Tap Pomo, or the floating Pomo, to open the chat. Pomo can float over other apps, and it can talk. Floating Pomo, Speak replies, Live voice and Quiet check-ins are all opt-in and sit together in the Deck. The face pulses a little with each letter while it talks.
 
 **Halloween ghost style**
 A switch in the Deck turns the ghost look on or off. Turn off all haunting is one tap.
@@ -39,7 +39,7 @@ A switch in the Deck turns the ghost look on or off. Turn off all haunting is on
 **You are in control**
 - Ghosts need Usage Access, which is off until you grant it.
 - Your app grid never moves on its own. You can edit it, and Undo names what it reverses.
-- Usage data, notes and facts never leave the phone. A typed ask goes to the cloud only if you tap Send on that one question.
+- Usage data, notes and facts never leave the phone. A typed ask goes to the cloud only if you tap Send on that one question, or switch the cloud on for that one chat.
 
 ## Why the design is built this way
 
@@ -68,7 +68,7 @@ Three hooks in .kiro/hooks guard the repo.
 The scan itself is `.kiro/hooks/secret-scan.ps1`. It prints file names only, never the secret.
 
 **Agent sessions**
-Kiro Crew ran the work as separate agent sessions, each with one job and a short report in docs/work: memory and learning, the Deck app, long tasks, and the Chrome demo page, edit home and the living Pomo. A planning review in docs/review checked the plan before building. The agents read the steering files and wrote tests as they went. 193 unit tests pass.
+Kiro Crew ran the work as separate agent sessions, each with one job and a short report in docs/work: memory and learning, the Deck app, long tasks, and the Chrome demo page, edit home and the living Pomo. A planning review in docs/review checked the plan before building. The agents read the steering files and wrote tests as they went. 245 unit tests pass.
 
 **Research with Kiro**
 `RESEARCH_AND_KIROWEEN.md` records the studies behind the design, with sources.

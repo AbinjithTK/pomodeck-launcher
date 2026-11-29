@@ -2,7 +2,7 @@
 
 Repo: https://github.com/AbinjithTK/pomodeck-launcher
 Demo video: [VIDEO LINK HERE]
-Android APK (version 1.1): https://github.com/AbinjithTK/pomodeck-launcher/releases/latest
+Android APK (version 1.3): https://github.com/AbinjithTK/pomodeck-launcher/releases/latest
 Chrome demo page: web/nano in the repo
 
 ## Tagline
@@ -13,7 +13,7 @@ Alternate: A home screen that helps you get things done
 
 ## Short description
 
-PomoDeck Launcher is a normal Android home screen with a small helper called Pomo. Pomo answers short asks on the phone when it can and in the cloud when it must. A chip shows which one really answered. Your usage, notes and facts never leave the phone. A typed ask tries the phone first, and Pomo asks "Send just this question?" before anything goes to the cloud.
+PomoDeck Launcher is a normal Android home screen with a small helper called Pomo. Pomo answers short asks on the phone when it can and in the cloud when it must. A chip shows which one really answered. Your usage, notes, facts, chats and limits never leave the phone. A typed ask tries the phone first, and Pomo asks "Send just this question?" before anything goes to the cloud.
 
 ## The story
 
@@ -21,7 +21,7 @@ PomoDeck Launcher is a normal Android home screen with a small helper called Pom
 
 PomoDeck Launcher replaces your home screen. It looks familiar: apps in a grid, a dock, a search box. Your apps never move on their own. Nothing is blocked and nothing is hidden without a way back.
 
-Pomo is a small face on the home screen. It talks in a short speech bubble, one or two sentences. It asks, it never orders.
+Pomo is a small face on the home screen. It talks in a short speech bubble, one or two sentences. It asks, it never orders. Tap Pomo to open a chat. In the chat Pomo can use tools, and show small cards for the answer.
 
 ### Who it helps
 
@@ -44,18 +44,20 @@ If the phone has no on-device model, the same call goes to Gemini in the cloud. 
 Under each answer a chip reads the inferenceSource that Firebase AI Logic returns. Green means on this device. Blue means cloud. It is never set by hand.
 
 **Per job routing.**
-Jobs built from usage data use ONLY_ON_DEVICE, so they cannot leave the phone. Jobs that need a longer plan use ONLY_IN_CLOUD. Every call is single turn and short, with prompts kept under about 2,500 tokens and answers kept to 256 tokens or less.
+Jobs built from usage data use ONLY_ON_DEVICE, so they cannot leave the phone. Jobs that need a longer plan use ONLY_IN_CLOUD. The chat agent has three lanes: offline words first, then the on-device model with one JSON tool call, then the cloud with function declarations. In the cloud lane only the returned call is read and run on the phone, and tool results are never sent back. Every call is single turn and short, with prompts kept under about 2,500 tokens and answers kept to 256 tokens or less.
 
 ### The privacy split
 
 Stays on the phone:
 - App usage and the ghost app list
 - Notes and memories
+- Chats and app limits
 - Helper rules and task progress
 
 Goes to the cloud:
 - Goal text, for example "prepare for Friday's exam"
 - One typed question, only when the phone has no on-device model and you tap Send on it
+- Your typed messages in a chat where you switched the cloud on. The switch is per chat and starts off. Up to two earlier typed lines go too. Nothing from usage, your app list or limits.
 - Goal and step wording for cloud steps in Working on
 - Your voice, only while you have turned Live voice on. Pomo is told only who it is.
 
@@ -64,6 +66,18 @@ Quiet check-ins never send anything.
 The Privacy page in the Deck shows real counts of what is stored and has one button to delete everything on the phone.
 
 ### What Pomo can do
+
+**Chat with tools and cards**
+Ask Pomo to open an app, move an app, set a limit, show your screen time, start a goal or remember something. A change shows a Confirm card first and runs only on its button. Cards use a small subset of the A2UI card format, drawn by the app. Threads stay on the phone and you can delete one or all.
+
+**App limits (opt-in)**
+Set a limit in chat or in the Deck. After the day's time is used, opening that app from home shows a calm pause screen with a big Open anyway. Nothing locks. Off until you set one, and it needs Usage Access. A once-a-day reminder is a notification only if you already allowed notifications. Usage insight shows today and the last 7 days.
+
+**New home**
+Bigger tiles with a name under every icon and dock icon, a big clock, and quick buttons Search, Ask Pomo and Deck.
+
+**Floating Pomo opens the chat**
+A tap on the floating bubble opens the chat. A hold gives a one-line ask whose answer can open its thread.
 
 **Ask box**
 Type what you want. Common commands run offline in LocalParser. The rest goes to the model.
@@ -81,7 +95,7 @@ Simple rules you write, like "At 22:00 on weekdays, say a line". There is no hid
 With Usage Access turned on, apps you have not opened in 21 days fade in place. One tap still opens them. Long press to bring back, lay to rest, or leave it. Usage Access is optional and off until you grant it.
 
 **Haunted apps**
-Pick an app you want to open less. On the first two taps its icon runs across the screen and back, then it opens on the third. After you open it, it rests for 20 minutes. "Open anyway" and long press always open it right away.
+Pick an app you want to open less. Tap it and the real icon runs past its neighbours, turns into a ghost and stays in a neighbour cell with its name. Three quick taps open it. After you open it, it rests for 20 minutes. Stop haunting puts that one app back. "Open anyway" and long press always open it right away.
 
 **One colour icons**
 Icons are drawn as one colour glyphs. Studies below link grayscale phones to less screen time.
@@ -92,8 +106,8 @@ Long-press empty space to drag icons, use five dock places and hide the Ask Pomo
 **Pomo layout suggestion**
 With Usage Access on, Pomo may offer once a day to make page 1 calmer. It says each move in words, and you choose Apply or Not now. Apply can be undone. No app is hidden or removed.
 
-**Ghost hop**
-When you tap a haunted app, a see-through copy of its icon hops over its neighbours. The real icons stay where they are.
+**The ghost stays**
+The ghost spot is a drawing only. Your saved order and Undo never change. It stays after a restart.
 
 **Moods and reading aloud**
 Pomo's face gives a small pulse with each letter as a reply types. With Speak replies on, the phone's own voice reads it too.
@@ -127,7 +141,7 @@ These effects are modest, so we claim calm and control, not better sleep. They a
 
 - Kotlin and Jetpack Compose for the launcher.
 - Firebase AI Logic (firebase-ai 18.2.0) with firebase-ai-ondevice 16.0.0-beta08, App Check debug provider.
-- Plain Kotlin logic for the parser, memory, helpers, tasks and ghost rules, kept pure so it can be unit tested. 193 unit tests pass.
+- Plain Kotlin logic for the parser, memory, helpers, tasks and ghost rules, kept pure so it can be unit tested. 245 unit tests pass.
 - A local SQLite database with step by step upgrades that never drop data.
 - WorkManager wakes long tasks for the cloud and wait steps.
 - A Chrome page in web/nano uses the Firebase JS SDK with the same PREFER_ON_DEVICE setting and the same chip.
@@ -135,7 +149,7 @@ These effects are modest, so we claim calm and control, not better sleep. They a
 
 ### Honest status of on-device
 
-On-device was shown in Chrome on a PC through the web page, where the chip reads the SDK's inferenceSource. The Android test phone has no Gemini Nano. On that phone the same code takes the cloud path and the blue chip shows. The Android app is built to use Gemini Nano on phones that have it, with no change in the app.
+On-device was shown in Chrome on a PC through the web page, where the chip reads the SDK's inferenceSource. The Android test phone has no Gemini Nano, so the Nano lane of the chat agent is unit-tested only (prompt size and parsing). The offline and cloud lanes were run on an emulator. On that phone the same code takes the cloud path and the blue chip shows. The Android app is built to use Gemini Nano on phones that have it, with no change in the app.
 
 The app uses the original Pomo face. It has no mouth, so there are no mouth shapes yet.
 
@@ -149,7 +163,7 @@ The app uses the original Pomo face. It has no mouth, so there are no mouth shap
 ### What's next
 
 - Test on a phone with Gemini Nano and record the green chip on Android.
-- Slow open for apps you pick, with a short pause and a "Not now" button.
+- Run the chat agent's Nano lane on a phone that has Gemini Nano.
 - A Pomo face with mouth shapes and no splash.
 - Ghost lines written by the on-device model.
 - An iOS version.
