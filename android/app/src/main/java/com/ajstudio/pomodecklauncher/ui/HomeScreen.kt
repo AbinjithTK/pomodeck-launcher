@@ -215,7 +215,9 @@ fun HomeScreen(
                                     // A haunted tile draws above the others, so its ghost shows over the neighbours.
                                     Box(Modifier.offset { at }.size(hopCell, cell).zIndex(if (haunted) 1f else 0f), contentAlignment = Alignment.TopCenter) {
                                         if (haunted) {
-                                            HauntedTile(app, onTap = { onTapHaunted(app) }, onLongPress = { onLongPress(app) }, still = still)
+                                            HauntedTile(app, onTap = { onTapHaunted(app) }, onLongPress = { onLongPress(app) }, still = still,
+                                                col = i % cols, row = i / cols, cols = cols, rows = (pages[page].size + cols - 1) / cols,
+                                                cellW = hopCell, cellH = cell)
                                         } else {
                                             AppTile(app, showLabel = true, ghost = pkg in state.ghosts, still = still,
                                                 original = state.look.icons == IconStyle.ORIGINAL, halloween = state.look.halloween,

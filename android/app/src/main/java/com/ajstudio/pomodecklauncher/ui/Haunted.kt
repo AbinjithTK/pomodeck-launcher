@@ -1,11 +1,8 @@
 package com.ajstudio.pomodecklauncher.ui
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.VectorConverter
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -18,12 +15,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,31 +33,31 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ajstudio.pomodecklauncher.data.AppEntry
 import com.ajstudio.pomodecklauncher.data.Apps
 import com.ajstudio.pomodecklauncher.domain.HauntTracker
-import kotlinx.coroutines.delay
+import com.ajstudio.pomodecklauncher.home.RunAway
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.math.sqrt
-import kotlin.random.Random
-
-private const val DART_OUT_MS = 170
-private const val DART_BACK_MS = 750
 
 /**
- * A haunted app. Tapping it makes the icon dart away from the finger, then drift back to its own spot.
- * The dart is only a visual offset: the grid, the saved order and Undo never change, and the touch area
- * stays where the icon lives, so three quick taps still open the app. Once opened it rests for a while:
- * a tap then makes it shiver "no" and Pomo offers "Open anyway". Long-press always offers "Open now".
- * Off when animations are off.
+ * A haunted app. Tapping it makes the real icon run away from the finger: it runs 2 to 4 cells across the
+ * home screen, hides for a moment, and runs back to its own spot (see home/RunAway.kt). The run is only a draw
+ * offset: the grid, the saved order and Undo never change, and the touch area stays where the icon lives, so
+ * three quick taps still open the app. Once opened it rests for a while: a tap then dims it briefly and Pomo
+ * offers "Open anyway". Long-press always offers "Open now". Off when animations are off.
+ *
+ * [col], [row], [cols], [rows] place the icon in its page; [cellW] and [cellH] are one cell. With [col] below 0
+ * (search) it takes a short run sideways instead.
  */
 @Composable
 fun HauntedTile(
     app: AppEntry, onTap: () -> HauntTracker.Result, onLongPress: () -> Unit, still: Boolean,
+    col: Int = -1, row: Int = -1, cols: Int = 4, rows: Int = 4, cellW: Dp = 80.dp, cellH: Dp = 102.dp,
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -71,44 +66,30 @@ fun HauntedTile(
     val icon by produceState<ImageBitmap?>(null, app.component) {
         value = withContext(Dispatchers.Default) { Apps.icon(context, app, argb) }
     }
-    val offset = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
-    val flicker = remember { Animatable(1f) }
-    val tilt = remember { Animatable(0f) }
-    // Idle: a still, slightly dimmed icon. No endless animation, so haunted apps cost no battery on the home screen.
-    val idle = 0.82f
+    val dim = remember { Animatable(1f) }
     val tileSize = 56.dp
-    // One smooth dart away from the finger (ease out), then a calm return. Only a draw offset on the icon.
-    fun dart(pos: Offset) = scope.launch {
-        if (still) return@launch
-        val c = Offset(with(density) { tileSize.toPx() } / 2f, with(density) { tileSize.toPx() } / 2f)
-        var d = c - pos
-        if (d.getDistance() < 4f) d = Offset(-1f, -1f) // a tap dead centre: up and left
-        val to = d / d.getDistance() * with(density) { 36.dp.toPx() }
-        offset.stop()
-        offset.animateTo(to, tween(DART_OUT_MS, easing = androidx.compose.animation.core.LinearOutSlowInEasing))
-        offset.animateTo(Offset.Zero, tween(DART_BACK_MS, easing = androidx.compose.animation.core.FastOutSlowInEasing))
-    }
+    // Idle: a still, slightly dimmed icon. Nothing runs by itself, so haunted apps cost no battery on the home screen.
+    val idle = 0.82f
 
-    // Now and then the icon twitches on its own, as if something is inside. Only while the launcher is on screen.
-    if (!still) {
-        val life = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
-        LaunchedEffect(app.component) {
-            life.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
-                while (true) {
-                    delay(Random.nextLong(6_000, 14_000))
-                    if (offset.isRunning || tilt.isRunning) continue
-                    tilt.animateTo(4f, tween(90)); tilt.animateTo(-3f, tween(110)); tilt.animateTo(0f, spring(0.5f))
-                }
-            }
+    // The run: time in ms along RunAway's path. Only read in the draw phase.
+    val clock = remember { Animatable(0f) }
+    var plan by remember { androidx.compose.runtime.mutableStateOf(RunAway.Plan(0f, 0f)) }
+    fun run(tap: Offset) {
+        if (still || clock.isRunning) return
+        val half = with(density) { tileSize.toPx() } / 2f
+        val fx = (tap.x - half) / with(density) { cellW.toPx() }
+        val fy = (tap.y - half) / with(density) { cellH.toPx() }
+        plan = RunAway.plan(col, row, cols, rows, fx, fy)
+        scope.launch {
+            clock.snapTo(0f)
+            clock.animateTo(RunAway.TOTAL_MS.toFloat(), tween(RunAway.TOTAL_MS, easing = LinearEasing))
+            clock.snapTo(0f)
         }
     }
 
-    // Resting: a quick sideways "no" shiver, then it settles.
-    fun shiver() = scope.launch {
-        val px = with(density) { 7.dp.toPx() }
-        launch { flicker.animateTo(0.45f, tween(120)); flicker.animateTo(1f, tween(400)) }
-        repeat(3) { offset.animateTo(Offset(px, 0f), tween(45)); offset.animateTo(Offset(-px, 0f), tween(45)) }
-        offset.animateTo(Offset.Zero, spring(0.5f))
+    // Resting: it dims briefly and comes back. No movement.
+    fun rest() = scope.launch {
+        dim.animateTo(0.45f, tween(140)); dim.animateTo(1f, tween(420))
     }
 
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(vertical = 2.dp)) {
@@ -121,8 +102,8 @@ fun HauntedTile(
                     detectTapGestures(
                         onTap = { pos ->
                             when (onTap()) {
-                                is HauntTracker.Result.Dodge -> dart(pos)
-                                is HauntTracker.Result.Resting -> shiver()
+                                is HauntTracker.Result.Dodge -> run(pos)
+                                is HauntTracker.Result.Resting -> rest()
                                 HauntTracker.Result.Open -> Unit
                             }
                         },
@@ -134,9 +115,9 @@ fun HauntedTile(
             Box(
                 Modifier
                     .graphicsLayer {
-                        translationX = offset.value.x; translationY = offset.value.y
-                        rotationZ = tilt.value
-                        alpha = flicker.value * if (flicker.isRunning) 1f else idle
+                        val (cx, cy) = RunAway.at(plan, clock.value.toInt())
+                        translationX = cx * cellW.toPx(); translationY = cy * cellH.toPx()
+                        alpha = dim.value * if (clock.isRunning) 1f else idle
                     }
                     .size(tileSize)
                     .background(Surface2, RoundedCornerShape(18.dp))
