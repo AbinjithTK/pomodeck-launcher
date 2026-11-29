@@ -38,6 +38,15 @@ class MainActivity : ComponentActivity() {
                     turnOn = vm::turnOnGhosts,
                     dismissOffer = vm::dismissGhostOffer,
                 ),
+                haunt = com.ajstudio.pomodecklauncher.ui.HauntActions(
+                    isHaunted = vm::isHaunted,
+                    tap = vm::tapHaunted,
+                    openNow = vm::openAnyway,
+                    setHaunted = vm::setHaunted,
+                    insightButton = vm::insightButton,
+                    applyInsight = vm::applyInsight,
+                    dismissInsight = vm::dismissInsight,
+                ),
             )
         }
     }

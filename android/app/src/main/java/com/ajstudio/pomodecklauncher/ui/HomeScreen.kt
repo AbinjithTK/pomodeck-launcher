@@ -87,9 +87,11 @@ fun HomeScreen(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
     ghosts: GhostActions,
+    haunt: HauntActions,
 ) {
     var query by remember { mutableStateOf("") }
     var selectedGhost by remember { mutableStateOf<AppEntry?>(null) }
+    var selectedApp by remember { mutableStateOf<AppEntry?>(null) }
     val askFocus = remember { FocusRequester() }
     val focus = LocalFocusManager.current
 
@@ -115,7 +117,15 @@ fun HomeScreen(
             Spacer(Modifier.height(10.dp))
 
             val ghost = selectedGhost
+            val picked = selectedApp
             when {
+                picked != null -> HauntCard(
+                    app = picked, haunted = haunt.isHaunted(picked),
+                    onHaunt = { haunt.setHaunted(picked, true); selectedApp = null },
+                    onUnhaunt = { haunt.setHaunted(picked, false); selectedApp = null },
+                    onOpenNow = { haunt.openNow(picked); selectedApp = null },
+                    onCancel = { selectedApp = null },
+                )
                 ghost != null -> GhostCard(
                     line = ghosts.line(ghost),
                     onBringBack = { ghosts.bringBack(ghost); selectedGhost = null },
@@ -125,6 +135,12 @@ fun HomeScreen(
                 state.plan != null -> PlanCard(state.plan, onConfirm, onDismiss)
                 state.answer != null -> PomoCard(state.answer, onDismiss)
                 state.ghostOffer && query.isBlank() -> GhostOffer(ghosts.turnOn, ghosts.dismissOffer)
+                state.insight != null && query.isBlank() -> InsightCard(
+                    text = state.insight.text,
+                    button = haunt.insightButton(state.insight),
+                    onButton = { haunt.applyInsight(state.insight) },
+                    onDismiss = haunt.dismissInsight,
+                )
                 state.pomoLine != null && query.isBlank() -> PomoCard(state.pomoLine, null)
             }
 
@@ -136,11 +152,16 @@ fun HomeScreen(
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 items(visible, key = { it.component.flattenToString() }) { app ->
-                    val isGhost = app.component.packageName in state.ghosts
-                    AppTile(
-                        app, showLabel = true, ghost = isGhost,
-                        onLongClick = if (isGhost) ({ selectedGhost = app }) else null,
-                    ) { onLaunch(app) }
+                    val pkg = app.component.packageName
+                    val isGhost = pkg in state.ghosts
+                    if (pkg in state.haunted) {
+                        HauntedTile(app, onTap = { haunt.tap(app) }, onLongPress = { selectedApp = app })
+                    } else {
+                        AppTile(
+                            app, showLabel = true, ghost = isGhost,
+                            onLongClick = { if (isGhost) selectedGhost = app else selectedApp = app },
+                        ) { onLaunch(app) }
+                    }
                 }
             }
 

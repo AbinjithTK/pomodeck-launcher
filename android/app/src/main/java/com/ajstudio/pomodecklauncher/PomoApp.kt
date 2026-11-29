@@ -25,5 +25,7 @@ class PomoApp : Application() {
             Firebase.appCheck.installAppCheckProviderFactory(DebugAppCheckProviderFactory.getInstance())
             HybridAi.configured = true
         }
+        // Local agents every 6 hours. Nothing they read leaves the phone.
+        com.ajstudio.pomodecklauncher.agents.AgentRunner.schedule(this)
     }
 }

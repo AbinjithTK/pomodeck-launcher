@@ -15,6 +15,12 @@ import com.ajstudio.pomodecklauncher.data.AppEntry
 import com.ajstudio.pomodecklauncher.data.Apps
 import com.ajstudio.pomodecklauncher.data.Ghosts
 import com.ajstudio.pomodecklauncher.data.Memory
+import com.ajstudio.pomodecklauncher.data.SqliteUsageStore
+import com.ajstudio.pomodecklauncher.agents.AgentRunner
+import com.ajstudio.pomodecklauncher.domain.Dodge
+import com.ajstudio.pomodecklauncher.domain.HauntTracker
+import com.ajstudio.pomodecklauncher.domain.Insight
+import com.ajstudio.pomodecklauncher.domain.SuggestedAction
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -35,11 +41,17 @@ data class HomeState(
     val ghosts: Map<String, Long> = emptyMap(),
     /** Show the one-time "turn on ghost apps" offer. */
     val ghostOffer: Boolean = false,
+    /** Apps the user chose to haunt: they slip away from the finger before opening. */
+    val haunted: Set<String> = emptySet(),
+    /** Newest thing the local agents noticed, shown in Pomo's card until dismissed. */
+    val insight: Insight? = null,
 )
 
 class HomeViewModel(app: Application) : AndroidViewModel(app) {
     private val ctx get() = getApplication<Application>()
-    private val _state = MutableStateFlow(HomeState(goal = Memory.goal(app)))
+    private val store = SqliteUsageStore.get(app)
+    private val tracker = HauntTracker()
+    private val _state = MutableStateFlow(HomeState(goal = Memory.goal(app), haunted = store.haunted()))
     val state: StateFlow<HomeState> = _state
 
     init {
@@ -73,6 +85,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         val now = System.currentTimeMillis()
         if (now - lastLineAt < 30 * 60_000 && _state.value.pomoLine != null) return
         lastLineAt = now
+        runAgents()
         val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
         val goal = _state.value.goal
         // Show the hand-written line at once, then replace it with the model's if one answers.
@@ -146,6 +159,70 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
 
     fun ghostLine(app: AppEntry): String =
         Ghosts.line(app.label, _state.value.ghosts[app.component.packageName] ?: 0L)
+
+    // --- Haunted apps ---
+    fun isHaunted(app: AppEntry) = app.component.packageName in _state.value.haunted
+
+    /** Called on a tap of a haunted app. The UI animates a dodge or opens the app. */
+    fun tapHaunted(app: AppEntry): HauntTracker.Result {
+        val now = System.currentTimeMillis()
+        recordGiveUps(now)
+        val r = tracker.tap(app.component.packageName, now)
+        if (r == HauntTracker.Result.Open) openAnyway(app)
+        return r
+    }
+
+    /** Long-press "Open now", or the tap after the dodges. Always allowed. */
+    fun openAnyway(app: AppEntry) {
+        viewModelScope.launch(Dispatchers.IO) { store.addDodge(Dodge(app.component.packageName, System.currentTimeMillis(), true)) }
+        Apps.launch(ctx, app)
+    }
+
+    fun setHaunted(app: AppEntry, on: Boolean) {
+        store.setHaunted(app.component.packageName, on)
+        val set = store.haunted()
+        _state.value = _state.value.copy(
+            haunted = set,
+            insight = null,
+            pomoLine = AiReply(
+                if (on) "${app.label} is haunted now. It'll slip away twice before it opens. Long-press opens it straight away."
+                else "${app.label} is back to normal.",
+                Source.LOCAL,
+            ),
+        )
+    }
+
+    private fun recordGiveUps(now: Long) {
+        val gone = tracker.expire(now)
+        if (gone.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) { gone.forEach { store.addDodge(Dodge(it, now, false)) } }
+    }
+
+    // --- Local agents ---
+    private fun runAgents() {
+        recordGiveUps(System.currentTimeMillis())
+        viewModelScope.launch {
+            val report = withContext(Dispatchers.IO) {
+                runCatching { AgentRunner.run(ctx, foreground = true) }.getOrNull()
+            }
+            report?.insights?.firstOrNull()?.let { _state.value = _state.value.copy(insight = it) }
+        }
+    }
+
+    fun dismissInsight() { _state.value = _state.value.copy(insight = null) }
+
+    fun applyInsight(i: Insight) {
+        when (val a = i.action) {
+            is SuggestedAction.Haunt -> _state.value.apps.firstOrNull { it.component.packageName == a.pkg }
+                ?.let { setHaunted(it, true) }
+            is SuggestedAction.SetWindDown, SuggestedAction.ShowGhosts, null -> dismissInsight()
+        }
+    }
+
+    fun insightButton(i: Insight): String? = when (i.action) {
+        is SuggestedAction.Haunt -> "Haunt it"
+        else -> null
+    }
 }
 
 fun Source.label(): String = when (this) {

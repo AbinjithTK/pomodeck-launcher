@@ -26,6 +26,10 @@ If the user mentions self-harm or a health emergency, reply kindly and suggest c
         CHARACTER + (if (goal.isBlank()) "" else "\nThe user's goal: $goal.") +
             "\nThe user typed: \"$userText\"\nReply in at most 2 short sentences."
 
+    fun rephrasePrompt(fact: String): String =
+        CHARACTER + "\nRewrite this observation as one friendly sentence (max 25 words). " +
+            "Keep every number exactly. No advice beyond one gentle question.\nObservation: $fact"
+
     /** Used when no model is available yet. Same voice, written by hand. */
     fun localLine(hour: Int, goal: String): String = when {
         goal.isBlank() -> "Hi, I'm Pomo. Type \"goal:\" and what you're working on, and I'll keep it in mind."

@@ -35,6 +35,7 @@
 
     <application
         android:name=".PomoApp"
+        android:allowBackup="false"
         android:label="PomoDeck Launcher"
         android:icon="@mipmap/ic_launcher"
         android:supportsRtl="true"

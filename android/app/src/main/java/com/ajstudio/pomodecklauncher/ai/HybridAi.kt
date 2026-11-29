@@ -45,6 +45,24 @@ object HybridAi {
         "On-device check failed: ${e.message}"
     }
 
+    /** ONLY_ON_DEVICE: used for anything built from usage data, which must not leave the phone. */
+    private val deviceOnly: GenerativeModel by lazy {
+        Firebase.ai(backend = GenerativeBackend.googleAI())
+            .generativeModel(
+                modelName = BuildConfig.CLOUD_MODEL,
+                onDeviceConfig = OnDeviceConfig(mode = InferenceMode.ONLY_ON_DEVICE),
+            )
+    }
+
+    /** Rewords an insight in Pomo's voice on the phone. Null if there is no on-device model. */
+    suspend fun phraseOnDevice(fact: String): String? {
+        if (!configured) return null
+        return try {
+            val r = deviceOnly.generateContent(Pomo.rephrasePrompt(fact))
+            if (r.inferenceSource.toString() != "ON_DEVICE") null else r.text?.trim()?.takeIf { it.length in 8..220 }
+        } catch (e: Exception) { null }
+    }
+
     suspend fun ask(prompt: String): AiReply {
         if (!configured) return AiReply("", Source.NONE, "AI is not set up yet (add Firebase keys to local.properties).")
         return try {
