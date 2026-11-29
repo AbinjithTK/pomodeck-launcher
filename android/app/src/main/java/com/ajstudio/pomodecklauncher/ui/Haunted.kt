@@ -27,6 +27,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -56,8 +57,13 @@ import kotlin.random.Random
  * Once opened it rests for a while: a tap then makes it shiver "no" and Pomo offers
  * "Open anyway". Every so often it twitches by itself. Long-press always offers "Open now".
  */
+/* [col], [cols] and [cell] place the ghost hop (see home/GhostHop.kt); with [col] below 0 there is no hop.
+ * [hopTick] changes each time home is shown, which starts one hop. */
 @Composable
-fun HauntedTile(app: AppEntry, onTap: () -> HauntTracker.Result, onLongPress: () -> Unit, still: Boolean) {
+fun HauntedTile(
+    app: AppEntry, onTap: () -> HauntTracker.Result, onLongPress: () -> Unit, still: Boolean,
+    col: Int = -1, cols: Int = 4, cell: androidx.compose.ui.unit.Dp = 0.dp, hopTick: Long = 0L,
+) {
     val context = LocalContext.current
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
@@ -73,6 +79,21 @@ fun HauntedTile(app: AppEntry, onTap: () -> HauntTracker.Result, onLongPress: ()
         0.62f, 0.9f, infiniteRepeatable(tween(1800), RepeatMode.Reverse), label = "breath",
     )
     val tileSize = 56.dp
+    // The ghost copy: only this moves, so the grid, the saved order and taps are untouched.
+    val hopT = remember { Animatable(0f) }
+    var hopPlan by remember { androidx.compose.runtime.mutableStateOf(com.ajstudio.pomodecklauncher.home.GhostHop.Plan(0, 1)) }
+    fun hop() {
+        if (still || col < 0 || hopT.isRunning) return
+        val p = com.ajstudio.pomodecklauncher.home.GhostHop.plan(col, cols)
+        if (p.hops == 0) return
+        hopPlan = p
+        scope.launch {
+            hopT.snapTo(0f)
+            hopT.animateTo(p.durationMs.toFloat(), tween(p.durationMs, easing = androidx.compose.animation.core.LinearEasing))
+            hopT.snapTo(0f)
+        }
+    }
+    LaunchedEffect(hopTick) { if (hopTick != 0L) { delay(400); hop() } }
 
     // Now and then the icon twitches on its own, as if something is inside.
     if (!still) LaunchedEffect(app.component) {
@@ -106,6 +127,15 @@ fun HauntedTile(app: AppEntry, onTap: () -> HauntTracker.Result, onLongPress: ()
     }
 
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(vertical = 2.dp)) {
+        Box(contentAlignment = Alignment.Center) {
+        // Drawn first and without any touch handling, so a tap during the hop reaches the real icon.
+        if (hopT.isRunning) Box(
+            Modifier.graphicsLayer {
+                val (x, y, a) = com.ajstudio.pomodecklauncher.home.GhostHop.at(hopPlan, hopT.value.toInt())
+                translationX = x * cell.toPx(); translationY = y * cell.toPx(); alpha = a
+            }.size(tileSize).border(1.5.dp, TextMuted, RoundedCornerShape(18.dp)),
+            contentAlignment = Alignment.Center,
+        ) { icon?.let { Image(it, contentDescription = null, modifier = Modifier.size(30.dp)) } }
         Box(
             Modifier
                 .graphicsLayer {
@@ -120,7 +150,7 @@ fun HauntedTile(app: AppEntry, onTap: () -> HauntTracker.Result, onLongPress: ()
                     detectTapGestures(
                         onTap = { pos ->
                             when (val r = onTap()) {
-                                is HauntTracker.Result.Dodge -> dodge(pos, r.n)
+                                is HauntTracker.Result.Dodge -> { dodge(pos, r.n); hop() }
                                 is HauntTracker.Result.Resting -> shiver()
                                 HauntTracker.Result.Open -> Unit
                             }
@@ -131,6 +161,7 @@ fun HauntedTile(app: AppEntry, onTap: () -> HauntTracker.Result, onLongPress: ()
             contentAlignment = Alignment.Center,
         ) {
             icon?.let { Image(it, contentDescription = "${app.label}, haunted. Long-press to open now.", modifier = Modifier.size(30.dp)) }
+        }
         }
         Spacer(Modifier.height(6.dp))
         Text(app.label, fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = TextMuted,

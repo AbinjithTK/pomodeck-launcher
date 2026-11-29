@@ -56,7 +56,7 @@ object AgentRunner {
         return Orchestrator().run(ctx, phrase)
     }
 
-    private fun categories(c: Context, pkgs: Set<String>): Map<String, String> {
+    internal fun categories(c: Context, pkgs: Set<String>): Map<String, String> {
         if (Build.VERSION.SDK_INT < 26) return emptyMap()
         val pm = c.packageManager
         return pkgs.mapNotNull { p ->

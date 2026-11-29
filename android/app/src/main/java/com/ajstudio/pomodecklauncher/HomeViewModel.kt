@@ -88,6 +88,8 @@ data class HomeState(
     val essentials: List<com.ajstudio.pomodecklauncher.data.Essential> = com.ajstudio.pomodecklauncher.data.Essential.default(),
     /** There is a change from the last 24 hours to take back. */
     val undoAvailable: Boolean = false,
+    /** Changes each time home is shown; haunted apps play one ghost hop. */
+    val hopTick: Long = 0L,
 )
 
 /** One "Working on" card in the Deck. */
@@ -185,6 +187,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             SayAction.ApplyInsight -> applyInsight()
             SayAction.Dismiss -> dismiss()
             SayAction.EditHome -> { dismiss(); setEditing(true) }
+            SayAction.ApplyLayout -> applyLayout()
             SayAction.SendAsk -> { val q = pendingAsk; pendingAsk = null; dismiss(); if (q != null) sendAsk(q) }
             SayAction.KeepAsk -> dismiss()
             SayAction.AskNotifications -> { dismiss(); askNotifications() }
@@ -257,6 +260,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     private var homeVisits = 0
     fun onHomeShown() {
         homeVisits++
+        _state.value = _state.value.copy(hopTick = homeVisits.toLong())
         overlayCheck()
         val now = System.currentTimeMillis()
         viewModelScope.launch { checkHelpers() }
@@ -395,6 +399,40 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             withContext(Dispatchers.IO) { layouts.undo() }
             refreshApps()
         }
+    }
+
+    // --- Pomo's layout suggestion (see home/LayoutSuggest.kt, agents/LayoutPomo.kt) ---
+    private var caps: com.ajstudio.pomodecklauncher.home.Reorder.Caps? = null
+    private var layoutIdea: com.ajstudio.pomodecklauncher.home.LayoutSuggest.Suggestion<AppEntry>? = null
+    fun setCaps(c: com.ajstudio.pomodecklauncher.home.Reorder.Caps) { caps = c }
+
+    /** At most once a day, with Usage access on, never while editing. Nothing changes until Apply. */
+    private fun offerLayout() {
+        val c = caps ?: return
+        val s = _state.value
+        if (s.editing) return
+        viewModelScope.launch {
+            val idea = withContext(Dispatchers.IO) {
+                runCatching { com.ajstudio.pomodecklauncher.agents.LayoutPomo.suggestion(ctx, s.apps, s.dock, c) }.getOrNull()
+            } ?: return@launch
+            if (_state.value.apps != s.apps || _state.value.editing) return@launch
+            withContext(Dispatchers.IO) { com.ajstudio.pomodecklauncher.agents.LayoutPomo.markShown(ctx) }
+            layoutIdea = idea
+            say(idea.text, Kind.NOTICE,
+                listOf(SayButton("Apply", SayAction.ApplyLayout, primary = true), SayButton("Not now", SayAction.Dismiss)),
+                mood = Mood.CALM, chip = Source.LOCAL.label())
+        }
+    }
+
+    private fun applyLayout() {
+        val idea = layoutIdea ?: return dismiss()
+        layoutIdea = null
+        dismiss()
+        val s = _state.value
+        // Only the order changes, through the same store and Undo as edit mode. Same apps, none hidden.
+        if (idea.grid.toSet() != s.apps.toSet()) return
+        commitLayout(idea.grid, s.dock, s.essentials)
+        say("Done. To undo it, long-press empty space and press Undo last change.", Kind.REACTION, mood = Mood.HAPPY, ttlMs = 6_000)
     }
 
     // --- Ghost apps ---
@@ -685,7 +723,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             val report = withContext(Dispatchers.IO) {
                 runCatching { AgentRunner.run(ctx, foreground = true) }.getOrNull()
             }
-            val i = report?.insights?.firstOrNull() ?: return@launch
+            val i = report?.insights?.firstOrNull() ?: return@launch offerLayout()
             insight = i
             val buttons = when (i.action) {
                 is SuggestedAction.Haunt -> listOf(SayButton("Haunt it", SayAction.ApplyInsight, primary = true), SayButton("Not now", SayAction.Dismiss))

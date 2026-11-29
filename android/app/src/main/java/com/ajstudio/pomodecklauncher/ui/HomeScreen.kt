@@ -49,6 +49,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -116,6 +117,8 @@ fun HomeScreen(
                 val cell = 102.dp
                 val cols = state.look.columns
                 val caps = homeCaps(maxHeight, cols)
+                val hopCell = (maxWidth - 32.dp) / cols
+                androidx.compose.runtime.LaunchedEffect(caps) { edit.caps(caps) }
                 val pages = remember(state.apps, caps) { Reorder.pages(state.apps, caps) }
                 val pager = rememberPagerState { pages.size }
                 Column(Modifier.fillMaxSize()) {
@@ -124,11 +127,14 @@ fun HomeScreen(
                             if (page == 0) Clock()
                             pages[page].chunked(cols).forEach { row ->
                                 Row(Modifier.fillMaxWidth().height(cell), verticalAlignment = Alignment.Top) {
-                                    row.forEach { app ->
-                                        Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
-                                            val pkg = app.component.packageName
-                                            if (pkg in state.haunted) {
-                                                HauntedTile(app, onTap = { onTapHaunted(app) }, onLongPress = { onLongPress(app) }, still = still)
+                                    row.forEachIndexed { col, app ->
+                                        val pkg = app.component.packageName
+                                        val haunted = pkg in state.haunted
+                                        // A haunted tile draws above its row, so its ghost hop shows over the neighbours.
+                                        Box(Modifier.weight(1f).zIndex(if (haunted) 1f else 0f), contentAlignment = Alignment.TopCenter) {
+                                            if (haunted) {
+                                                HauntedTile(app, onTap = { onTapHaunted(app) }, onLongPress = { onLongPress(app) }, still = still,
+                                                    col = col, cols = cols, cell = hopCell, hopTick = state.hopTick)
                                             } else {
                                                 AppTile(app, showLabel = true, ghost = pkg in state.ghosts, still = still,
                                                     original = state.look.icons == IconStyle.ORIGINAL, halloween = state.look.halloween,

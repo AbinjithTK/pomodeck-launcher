@@ -84,6 +84,8 @@ class EditActions(
     val commit: (grid: List<AppEntry>, dock: List<AppEntry>, essentials: List<Essential>) -> Unit,
     val undo: () -> Unit,
     val done: () -> Unit,
+    /** How many icons fit per page right now, so a layout suggestion can name pages. */
+    val caps: (Reorder.Caps) -> Unit = {},
 )
 
 val HomeCell = 102.dp
