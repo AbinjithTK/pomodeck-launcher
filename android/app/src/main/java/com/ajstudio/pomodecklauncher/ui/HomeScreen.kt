@@ -13,6 +13,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -73,25 +77,45 @@ fun HomeScreen(
     val still = reducedMotion()
     Box(Modifier.fillMaxSize().background(Bg)) {
         Column(
-            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 16.dp),
+            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(),
         ) {
-            Clock()
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(4),
-                modifier = Modifier.weight(1f).padding(top = 22.dp),
-                verticalArrangement = Arrangement.spacedBy(18.dp),
-            ) {
-                items(state.apps, key = { it.component.flattenToString() }) { app ->
-                    val pkg = app.component.packageName
-                    if (pkg in state.haunted) {
-                        HauntedTile(app, onTap = { onTapHaunted(app) }, onLongPress = { onLongPress(app) }, still = still)
-                    } else {
-                        AppTile(app, showLabel = true, ghost = pkg in state.ghosts, still = still,
-                            onLongClick = { onLongPress(app) }) { onLaunch(app) }
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                // Pages like a normal home screen: as many rows as fit, 4 apps a row.
+                // The first page also holds the clock, so it takes fewer rows.
+                val cell = 102.dp
+                val rows = (maxHeight / cell).toInt().coerceAtLeast(1)
+                val firstRows = ((maxHeight - ClockHeight) / cell).toInt().coerceAtLeast(1)
+                val pages = remember(state.apps, rows, firstRows) {
+                    val first = state.apps.take(firstRows * 4)
+                    listOf(first) + state.apps.drop(first.size).chunked(rows * 4)
+                }
+                val pager = rememberPagerState { pages.size }
+                Column(Modifier.fillMaxSize()) {
+                    HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth(), beyondViewportPageCount = 1) { page ->
+                        Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+                            if (page == 0) Clock()
+                            pages[page].chunked(4).forEach { row ->
+                                Row(Modifier.fillMaxWidth().height(cell), verticalAlignment = Alignment.Top) {
+                                    row.forEach { app ->
+                                        Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
+                                            val pkg = app.component.packageName
+                                            if (pkg in state.haunted) {
+                                                HauntedTile(app, onTap = { onTapHaunted(app) }, onLongPress = { onLongPress(app) }, still = still)
+                                            } else {
+                                                AppTile(app, showLabel = true, ghost = pkg in state.ghosts, still = still,
+                                                    onLongClick = { onLongPress(app) }) { onLaunch(app) }
+                                            }
+                                        }
+                                    }
+                                    repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+                                }
+                            }
+                        }
                     }
+                    PageDots(pages.size, pager.currentPage)
                 }
             }
-            Dock(state.dock, onLaunch, onLongPress)
+            Box(Modifier.padding(horizontal = 16.dp)) { Dock(state.dock, onLaunch, onLongPress) }
         }
 
         PomoLayer(
@@ -106,12 +130,27 @@ fun HomeScreen(
     }
 }
 
+private val ClockHeight = 150.dp
+
+@Composable
+private fun PageDots(count: Int, current: Int) {
+    if (count < 2) { Spacer(Modifier.height(8.dp)); return }
+    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.Center) {
+        repeat(count) { i ->
+            Box(
+                Modifier.padding(horizontal = 3.dp).height(6.dp).width(if (i == current) 18.dp else 6.dp)
+                    .background(if (i == current) TextMain else Separator, RoundedCornerShape(3.dp)),
+            )
+        }
+    }
+}
+
 @Composable
 private fun Clock() {
     val now by produceState(Date()) {
         while (true) { value = Date(); delay(60_000 - System.currentTimeMillis() % 60_000) }
     }
-    Column(Modifier.padding(start = 6.dp, top = 34.dp)) {
+    Column(Modifier.height(ClockHeight).padding(start = 6.dp, top = 34.dp)) {
         Text(SimpleDateFormat("HH:mm", Locale.getDefault()).format(now), fontSize = 64.sp,
             fontWeight = FontWeight.Light, color = TextMain, letterSpacing = (-1.5).sp, lineHeight = 66.sp)
         Text(SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(now), fontSize = 15.sp,
