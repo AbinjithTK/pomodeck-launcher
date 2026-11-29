@@ -34,4 +34,8 @@ README, DESIGN.md, both submission texts, and specs: haunted-apps and edit-home 
 - Everything in qa-r9 "could not test" still stands: Nano lane, haunt run in motion, notification path, pause on the Redmi, a cloud tool call that changes something.
 
 ## Pushed and released
-(filled in below after the push)
+- Pushed with the GitHub CLI account AbinjithTK as a one-command credential helper (no global git config change), branch submission, 0ec9cf6 to b297a7f.
+- Remote head (git ls-remote origin refs/heads/submission): `b297a7f859f231c47011d96c14aec57bd1ba1ade`. Tag v1.3 points to the same commit (gh api).
+- Release: https://github.com/AbinjithTK/pomodeck-launcher/releases/tag/v1.3 (Latest, not draft, not prerelease). Read back with gh: asset PomoDeckLauncher-1.3.apk, 35,664,461 bytes, state uploaded, digest sha256:e85ad017...221ad8, same as the local file.
+- v1.0, v1.1 and v1.2 untouched (still listed, v1.2 asset 35,598,301 bytes).
+- This section was added after the push and is not in the pushed commit.
