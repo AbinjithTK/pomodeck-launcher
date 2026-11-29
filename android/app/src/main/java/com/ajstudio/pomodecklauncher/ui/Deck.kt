@@ -1,0 +1,446 @@
+package com.ajstudio.pomodecklauncher.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.ajstudio.pomodecklauncher.DeckState
+import com.ajstudio.pomodecklauncher.HomeViewModel
+import com.ajstudio.pomodecklauncher.data.AppEntry
+import com.ajstudio.pomodecklauncher.domain.Days
+import com.ajstudio.pomodecklauncher.domain.GhostMode
+import com.ajstudio.pomodecklauncher.domain.Helper
+import com.ajstudio.pomodecklauncher.domain.HelperAction
+import com.ajstudio.pomodecklauncher.domain.Helpers
+import com.ajstudio.pomodecklauncher.domain.IconStyle
+import com.ajstudio.pomodecklauncher.domain.LookPrefs
+import com.ajstudio.pomodecklauncher.domain.MemRow
+import com.ajstudio.pomodecklauncher.domain.PrivacyCopy
+import com.ajstudio.pomodecklauncher.domain.Side
+import java.time.DayOfWeek
+
+private val CloudBlue = Color(0xFF3C82E6)
+
+private enum class DeckTab(val label: String, val title: String) {
+    HELPERS("Helpers", "Things Pomo can do for you"),
+    LOOK("Look", "How home looks"),
+    MEMORY("Memory", "What I remember"),
+    PRIVACY("Privacy", "Where your data lives"),
+}
+
+/** The Deck: one calm page at a time. Back closes it. */
+@Composable
+fun DeckScreen(vm: HomeViewModel, onClose: () -> Unit) {
+    val state by vm.state.collectAsStateWithLifecycle()
+    val deck by vm.deck.collectAsStateWithLifecycle()
+    var tab by remember { mutableStateOf(DeckTab.HELPERS) }
+    androidx.compose.runtime.LaunchedEffect(tab) { vm.refreshDeck() }
+    BackHandler { onClose() }
+
+    Box(Modifier.fillMaxSize().grainBackground()) {
+        Column(Modifier.fillMaxSize().statusBarsPadding()) {
+            Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("DECK", fontFamily = Mono, fontSize = 12.sp, color = TextMuted, letterSpacing = 2.sp, modifier = Modifier.weight(1f))
+                Text("Close", fontFamily = Mono, fontSize = 12.sp, color = TextMuted,
+                    modifier = Modifier.clickable { onClose() }.padding(8.dp))
+            }
+            Text(tab.title, fontFamily = Serif, fontSize = 36.sp, lineHeight = 40.sp, color = TextMain,
+                modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 16.dp))
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                when (tab) {
+                    DeckTab.HELPERS -> HelpersPage(deck, state.apps + state.dock, vm)
+                    DeckTab.LOOK -> LookPage(state.look, state.haunted.size, vm)
+                    DeckTab.MEMORY -> MemoryPage(deck, vm)
+                    DeckTab.PRIVACY -> PrivacyPage(deck, vm)
+                }
+            }
+            Spacer(Modifier.height(88.dp).navigationBarsPadding())
+        }
+        // Floating pill nav.
+        Row(
+            Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 16.dp)
+                .background(Surface2, RoundedCornerShape(99.dp)).border(1.dp, Separator, RoundedCornerShape(99.dp)).padding(6.dp),
+        ) {
+            DeckTab.entries.forEach { t ->
+                val on = t == tab
+                Text(t.label, fontFamily = Mono, fontSize = 12.sp, fontWeight = FontWeight.Medium,
+                    color = if (on) Bg else TextMuted,
+                    modifier = Modifier.then(if (on) Modifier.background(Green, RoundedCornerShape(99.dp)) else Modifier)
+                        .clickable { tab = t }.padding(horizontal = 14.dp, vertical = 10.dp))
+            }
+        }
+    }
+}
+
+// --- Shared pieces ---
+
+@Composable
+private fun Page(content: @Composable () -> Unit) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp)) {
+        content()
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun Label(text: String) =
+    Text(text.uppercase(), fontFamily = Mono, fontSize = 11.sp, color = TextMuted, letterSpacing = 1.5.sp,
+        modifier = Modifier.padding(top = 24.dp, bottom = 8.dp))
+
+@Composable
+private fun Body(text: String, color: Color = TextMain, size: Int = 15) =
+    Text(text, fontSize = size.sp, lineHeight = (size + 6).sp, color = color)
+
+@Composable
+private fun Card(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Column(modifier.fillMaxWidth().background(Surface1, RoundedCornerShape(20.dp)).border(1.dp, Separator, RoundedCornerShape(20.dp)).padding(16.dp)) { content() }
+}
+
+@Composable
+private fun Toggle(on: Boolean, onChange: (Boolean) -> Unit) =
+    Switch(on, onChange, colors = SwitchDefaults.colors(
+        checkedThumbColor = Bg, checkedTrackColor = Green, uncheckedThumbColor = TextMuted,
+        uncheckedTrackColor = Surface2, uncheckedBorderColor = Separator,
+    ))
+
+@Composable
+private fun Chip(label: String, on: Boolean, onClick: () -> Unit) =
+    Text(label, fontFamily = Mono, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = if (on) Bg else TextMain,
+        modifier = Modifier.clip(RoundedCornerShape(99.dp)).then(if (on) Modifier.background(Green, RoundedCornerShape(99.dp)) else Modifier.border(1.dp, Separator, RoundedCornerShape(99.dp)))
+            .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp))
+
+@Composable
+private fun PillButton(label: String, primary: Boolean = true, onClick: () -> Unit) =
+    Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = if (primary) Bg else TextMain,
+        modifier = Modifier.then(if (primary) Modifier.background(Green, RoundedCornerShape(99.dp)) else Modifier.border(1.dp, Separator, RoundedCornerShape(99.dp)))
+            .clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 11.dp))
+
+/** A row: words on the left, the value on the right. */
+@Composable
+private fun ValueRow(label: String, onClick: (() -> Unit)? = null, right: @Composable () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, fontSize = 15.sp, color = TextMain, modifier = Modifier.weight(1f).padding(end = 12.dp))
+        right()
+    }
+}
+
+@Composable
+private fun Rule() = Box(Modifier.fillMaxWidth().height(1.dp).background(Separator))
+
+// --- Helpers ---
+
+@Composable
+private fun HelpersPage(deck: DeckState, apps: List<AppEntry>, vm: HomeViewModel) {
+    var building by remember { mutableStateOf(false) }
+    Page {
+        if (building) {
+            Builder(apps, onSave = { vm.addHelper(it); building = false }, onCancel = { building = false })
+        } else {
+            Body("A helper makes Pomo speak at a time you choose. It can say a line, show a card, or ask. It never hides or locks anything.", TextMuted, 14)
+            Label("Your helpers")
+            if (deck.helpers.isEmpty()) Body("None yet.", TextMuted)
+            deck.helpers.forEach { h ->
+                Card(Modifier.padding(bottom = 10.dp)) {
+                    Row(verticalAlignment = Alignment.Top) {
+                        Text(Helpers.sentence(h), fontFamily = Serif, fontSize = 21.sp, lineHeight = 26.sp,
+                            color = if (h.enabled) TextMain else TextMuted, modifier = Modifier.weight(1f).padding(end = 12.dp))
+                        Toggle(h.enabled) { vm.setHelperOn(h.id, it) }
+                    }
+                    Text("Remove", fontFamily = Mono, fontSize = 11.sp, color = TextMuted,
+                        modifier = Modifier.padding(top = 10.dp).clickable { vm.deleteHelper(h.id) })
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            PillButton("New helper") { building = true }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Builder(apps: List<AppEntry>, onSave: (Helper) -> Unit, onCancel: () -> Unit) {
+    var hour by remember { mutableStateOf(22) }
+    var minute by remember { mutableStateOf(0) }
+    var days by remember { mutableStateOf(Days.WEEKDAYS) }
+    var action by remember { mutableStateOf(HelperAction.SAY) }
+    var line by remember { mutableStateOf("Good night. Time to wind down.") }
+    var app by remember { mutableStateOf<AppEntry?>(null) }
+    var picking by remember { mutableStateOf(false) }
+
+    val draft = Helper(0, hour, minute, days, action, if (action == HelperAction.ASK_REST) app?.label.orEmpty() else line.trim(),
+        if (action == HelperAction.ASK_REST) app?.component?.packageName else null)
+    val ok = Helpers.valid(draft)
+
+    Label("Reads as")
+    Text(if (ok) Helpers.sentence(draft) else "Pick a time, days and what Pomo does.", fontFamily = Serif, fontSize = 26.sp, lineHeight = 31.sp, color = TextMain)
+
+    Label("At")
+    Card {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Stepper("%02d".format(hour), { hour = (hour + 1) % 24 }, { hour = (hour + 23) % 24 })
+            Text(" : ", fontFamily = Mono, fontSize = 22.sp, color = TextMuted)
+            Stepper("%02d".format(minute), { minute = (minute + 5) % 60 }, { minute = (minute + 55) % 60 })
+        }
+    }
+
+    Label("On")
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Chip("Every day", days == Days.ALL) { days = Days.ALL }
+        Chip("Weekdays", days == Days.WEEKDAYS) { days = Days.WEEKDAYS }
+        Chip("Weekends", days == Days.WEEKEND) { days = Days.WEEKEND }
+    }
+    Spacer(Modifier.height(8.dp))
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        DayOfWeek.entries.forEach { d ->
+            Chip(d.name.take(1) + d.name.drop(1).take(2).lowercase(), d in days) { days = if (d in days) days - d else days + d }
+        }
+    }
+
+    Label("Pomo will")
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Chip("Say a line", action == HelperAction.SAY) { action = HelperAction.SAY }
+        Chip("Show a card", action == HelperAction.CARD) { action = HelperAction.CARD }
+        Chip("Ask to rest an app", action == HelperAction.ASK_REST) { action = HelperAction.ASK_REST }
+    }
+    Spacer(Modifier.height(12.dp))
+    if (action == HelperAction.ASK_REST) {
+        Card(Modifier.clickable { picking = true }) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(app?.label ?: "Choose an app", fontSize = 15.sp, color = if (app == null) TextMuted else TextMain, modifier = Modifier.weight(1f))
+                Text("Change", fontFamily = Mono, fontSize = 11.sp, color = TextMuted)
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Body("Pomo only asks. You choose whether the app rests.", TextMuted, 13)
+    } else {
+        Card {
+            BasicTextField(
+                value = line, onValueChange = { line = it.take(120) },
+                textStyle = TextStyle(color = TextMain, fontSize = 15.sp, fontFamily = Sans),
+                cursorBrush = SolidColor(Green), modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+
+    Spacer(Modifier.height(24.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        PillButton("Cancel", primary = false, onClick = onCancel)
+        if (ok) PillButton("Add helper") { onSave(draft) }
+        else Text("Add helper", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = TextMuted,
+            modifier = Modifier.border(1.dp, Separator, RoundedCornerShape(99.dp)).padding(horizontal = 18.dp, vertical = 11.dp))
+    }
+
+    if (picking) AppPicker(apps, onPick = { app = it; picking = false }, onDismiss = { picking = false })
+}
+
+@Composable
+private fun Stepper(value: String, up: () -> Unit, down: () -> Unit) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("+", fontFamily = Mono, fontSize = 20.sp, color = TextMuted, modifier = Modifier.clickable(onClick = up).padding(horizontal = 18.dp, vertical = 6.dp))
+        Text(value, fontFamily = Serif, fontSize = 40.sp, color = TextMain)
+        Text("-", fontFamily = Mono, fontSize = 20.sp, color = TextMuted, modifier = Modifier.clickable(onClick = down).padding(horizontal = 18.dp, vertical = 6.dp))
+    }
+}
+
+@Composable
+private fun AppPicker(apps: List<AppEntry>, onPick: (AppEntry) -> Unit, onDismiss: () -> Unit) {
+    Dialog(onDismissRequest = onDismiss) {
+        Column(Modifier.fillMaxWidth().height(440.dp).background(Surface1, RoundedCornerShape(24.dp)).padding(16.dp)) {
+            Text("Choose an app", fontFamily = Serif, fontSize = 26.sp, color = TextMain, modifier = Modifier.padding(bottom = 8.dp))
+            LazyColumn {
+                items(apps.sortedBy { it.label.lowercase() }, key = { it.component.flattenToString() }) { a ->
+                    Text(a.label, fontSize = 15.sp, color = TextMain, modifier = Modifier.fillMaxWidth().clickable { onPick(a) }.padding(vertical = 12.dp))
+                }
+            }
+        }
+    }
+}
+
+// --- Look ---
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LookPage(look: LookPrefs, hauntedCount: Int, vm: HomeViewModel) {
+    Page {
+        Card {
+            ValueRow("Icon style") {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Chip("One colour", look.icons == IconStyle.ONE_COLOUR) { vm.setLook(look.copy(icons = IconStyle.ONE_COLOUR)) }
+                    Chip("Original", look.icons == IconStyle.ORIGINAL) { vm.setLook(look.copy(icons = IconStyle.ORIGINAL)) }
+                }
+            }
+            Rule()
+            ValueRow("Columns") {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Chip("4", look.columns == 4) { vm.setLook(look.copy(columns = 4)) }
+                    Chip("5", look.columns == 5) { vm.setLook(look.copy(columns = 5)) }
+                }
+            }
+            Rule()
+            ValueRow("Pomo sits on the") {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Chip("Right", look.side == Side.RIGHT) { vm.setLook(look.copy(side = Side.RIGHT)) }
+                    Chip("Left", look.side == Side.LEFT) { vm.setLook(look.copy(side = Side.LEFT)) }
+                }
+            }
+            Rule()
+            ValueRow("Apps you stopped using") {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Chip("Fade", look.ghosts == GhostMode.FADE) { vm.setLook(look.copy(ghosts = GhostMode.FADE)) }
+                    Chip("Leave", look.ghosts == GhostMode.LEAVE) { vm.setLook(look.copy(ghosts = GhostMode.LEAVE)) }
+                }
+            }
+            Rule()
+            ValueRow("Halloween ghost style") { Toggle(look.halloween) { vm.setLook(look.copy(halloween = it)) } }
+        }
+        Spacer(Modifier.height(8.dp))
+        Body("Ghost style makes faded apps drift and show an outline. Off keeps them plain.", TextMuted, 13)
+        Label("Haunting")
+        Body(if (hauntedCount == 0) "Nothing is haunted right now." else "$hauntedCount haunted ${if (hauntedCount == 1) "app" else "apps"}. You can always open them with Open anyway.", TextMuted)
+        Spacer(Modifier.height(12.dp))
+        PillButton("Turn off all haunting", primary = false) { vm.turnOffHaunting() }
+    }
+}
+
+// --- Memory ---
+
+@Composable
+private fun MemoryPage(deck: DeckState, vm: HomeViewModel) {
+    var editing by remember { mutableStateOf<MemRow?>(null) }
+    Page {
+        Card {
+            ValueRow("Let Pomo learn from my week") { Toggle(deck.learn) { vm.setLearn(it) } }
+            Body("On: Pomo notes which suggestions you accept or skip. Off: it stops learning and ignores what it learned.", TextMuted, 13)
+        }
+        deck.memory.forEach { g ->
+            Label(g.title)
+            if (g.rows.isEmpty()) Body("Nothing here yet.", TextMuted, 14)
+            g.rows.forEach { r ->
+                Column(Modifier.fillMaxWidth().clickable { editing = r }.padding(vertical = 10.dp)) {
+                    Body(r.text)
+                    Text(r.source, fontFamily = Mono, fontSize = 11.sp, color = TextMuted, modifier = Modifier.padding(top = 3.dp))
+                }
+                Rule()
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Body("Tap a line to edit or forget it. Tell Pomo \u201Cremember: ...\u201D in search to add one.", TextMuted, 13)
+    }
+    editing?.let { r ->
+        var text by remember(r.id) { mutableStateOf(r.text) }
+        Dialog(onDismissRequest = { editing = null }) {
+            Column(Modifier.fillMaxWidth().background(Surface1, RoundedCornerShape(24.dp)).padding(20.dp)) {
+                Text(if (r.editable) "Edit" else "Learned", fontFamily = Serif, fontSize = 26.sp, color = TextMain)
+                Spacer(Modifier.height(12.dp))
+                if (r.editable) {
+                    Box(Modifier.fillMaxWidth().background(Surface2, RoundedCornerShape(14.dp)).padding(14.dp)) {
+                        BasicTextField(text, { text = it.take(300) }, textStyle = TextStyle(color = TextMain, fontSize = 15.sp, fontFamily = Sans),
+                            cursorBrush = SolidColor(Green), modifier = Modifier.fillMaxWidth())
+                    }
+                } else Body(r.text)
+                Spacer(Modifier.height(16.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (r.editable) PillButton("Save") { vm.editMemory(r.id, text); editing = null }
+                    PillButton("Forget it", primary = false) { vm.forgetMemory(r.id); editing = null }
+                    PillButton("Cancel", primary = false) { editing = null }
+                }
+            }
+        }
+    }
+}
+
+// --- Privacy ---
+
+@Composable
+private fun PrivacyPage(deck: DeckState, vm: HomeViewModel) {
+    var confirm by remember { mutableStateOf(false) }
+    Page {
+        Label("Stays on this phone")
+        PrivacyCopy.onPhone.forEach { line ->
+            Row(Modifier.padding(vertical = 5.dp), verticalAlignment = Alignment.Top) {
+                Box(Modifier.padding(top = 7.dp).size(7.dp).background(Green, CircleShape))
+                Spacer(Modifier.width(12.dp))
+                Body(line)
+            }
+        }
+        Label("May use the cloud")
+        Row(verticalAlignment = Alignment.Top) {
+            Box(Modifier.padding(top = 7.dp).size(7.dp).background(CloudBlue, CircleShape))
+            Spacer(Modifier.width(12.dp))
+            Body(PrivacyCopy.CLOUD)
+        }
+        Label("What is stored now")
+        Card {
+            PrivacyCopy.countLines(deck.counts).forEachIndexed { i, (name, n) ->
+                if (i > 0) Rule()
+                ValueRow(name) { Text(n.toString(), fontFamily = Mono, fontSize = 14.sp, color = TextMuted) }
+            }
+        }
+        Label("Usage access")
+        Card {
+            ValueRow(if (deck.usageAccess) "On. Used for ghost apps and your week." else "Off. Ghost apps and your week stay empty.", onClick = { vm.openUsageAccess() }) {
+                Text(if (deck.usageAccess) "Manage" else "Turn on", fontFamily = Mono, fontSize = 12.sp, color = Green)
+            }
+        }
+        Spacer(Modifier.height(28.dp))
+        PillButton("Delete everything on this phone", primary = false) { confirm = true }
+    }
+    if (confirm) {
+        Dialog(onDismissRequest = { confirm = false }) {
+            Column(Modifier.fillMaxWidth().background(Surface1, RoundedCornerShape(24.dp)).padding(20.dp)) {
+                Text("Delete everything?", fontFamily = Serif, fontSize = 26.sp, color = TextMain)
+                Spacer(Modifier.height(10.dp))
+                Body(PrivacyCopy.DELETE_WARNING, TextMuted, 14)
+                Spacer(Modifier.height(18.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    PillButton("Delete", primary = false) { vm.deleteAll(); confirm = false }
+                    PillButton("Keep it") { confirm = false }
+                }
+            }
+        }
+    }
+}

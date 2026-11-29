@@ -90,6 +90,8 @@ fun PomoLayer(
     onAction: (SayAction) -> Unit,
     onDismiss: () -> Unit,
     onFaceTap: () -> Unit,
+    onFaceLong: () -> Unit,
+    side: com.ajstudio.pomodecklauncher.domain.Side,
     modifier: Modifier = Modifier,
 ) {
     BoxWithConstraints(modifier) {
@@ -101,7 +103,7 @@ fun PomoLayer(
         val tuck = facePx * 0.42f
         val margin = with(density) { 10.dp.toPx() }
 
-        var onRight by remember { mutableStateOf(true) }
+        var onRight by remember(side) { mutableStateOf(side == com.ajstudio.pomodecklauncher.domain.Side.RIGHT) }
         var y by remember { mutableFloatStateOf(maxY * 0.58f) }
         var dragX by remember { mutableStateOf<Float?>(null) }
         val showing = say != null
@@ -177,7 +179,7 @@ fun PomoLayer(
                     onClick { if (say != null) onDismiss() else onFaceTap(); true }
                 }
                 .pointerInput(say == null) {
-                    detectTapGestures(onTap = { if (say != null) onDismiss() else onFaceTap() })
+                    detectTapGestures(onLongPress = { onFaceLong() }, onTap = { if (say != null) onDismiss() else onFaceTap() })
                 }
                 .pointerInput(maxX, maxY) {
                     detectDragGestures(
@@ -206,7 +208,7 @@ private fun SayInside(say: Say, onAction: (SayAction) -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 4.dp)) {
             Box(Modifier.size(6.dp).background(if (say.chip == "cloud") Color(0xFF3C82E6) else Color(0xFF02A964), CircleShape))
             Spacer(Modifier.width(5.dp))
-            Text(say.chip, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = BubbleMuted)
+            Text(say.chip, fontSize = 10.5.sp, fontFamily = Mono, fontWeight = FontWeight.Bold, color = BubbleMuted)
         }
     }
     Box {

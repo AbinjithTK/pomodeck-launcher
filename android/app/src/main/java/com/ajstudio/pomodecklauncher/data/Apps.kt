@@ -30,14 +30,20 @@ object Apps {
     }
 
     /** Call off the main thread. */
-    /** One-colour glyph of the app icon, in [tint]. Call off the main thread. */
-    fun icon(context: Context, app: AppEntry, tint: Int, size: Int = 144): ImageBitmap? {
-        val key = app.component.flattenToString() + "#" + tint
+    /** One-colour glyph of the app icon in [tint], or the app's own icon when [original]. Call off the main thread. */
+    fun icon(context: Context, app: AppEntry, tint: Int, size: Int = 144, original: Boolean = false): ImageBitmap? {
+        val key = app.component.flattenToString() + "#" + tint + if (original) "o" else ""
         iconCache.get(key)?.let { return it }
         val la = context.getSystemService(LauncherApps::class.java)
         val info = la.getActivityList(app.component.packageName, Process.myUserHandle())
             .firstOrNull { it.componentName == app.component } ?: return null
-        val bmp = IconStyler.glyph(info.getIcon(0), size, tint)
+        val bmp = if (original) {
+            Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888).also { b ->
+                val d = info.getIcon(0)
+                d.setBounds(0, 0, size, size)
+                d.draw(Canvas(b))
+            }
+        } else IconStyler.glyph(info.getIcon(0), size, tint)
         return bmp.asImageBitmap().also { iconCache.put(key, it) }
     }
 

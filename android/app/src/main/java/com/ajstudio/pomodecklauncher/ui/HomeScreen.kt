@@ -11,6 +11,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import com.ajstudio.pomodecklauncher.domain.IconStyle
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -80,12 +82,15 @@ fun HomeScreen(
     onSubmit: (String) -> Unit,
     preview: (String) -> Plan?,
     onRunPlan: (Plan) -> Unit,
+    onOpenDeck: () -> Unit,
 ) {
     val still = reducedMotion()
     var searching by remember { mutableStateOf(false) }
-    Box(Modifier.fillMaxSize().background(Bg)) {
+    Box(Modifier.fillMaxSize().grainBackground()) {
         Column(
             Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
+                // Long-press on empty space opens the Deck. App tiles take their own long-press first.
+                .pointerInput(Unit) { detectTapGestures(onLongPress = { onOpenDeck() }) }
                 // Swipe down anywhere on the home screen to search.
                 .pointerInput(Unit) {
                     var pull = 0f
@@ -99,18 +104,19 @@ fun HomeScreen(
                 // Pages like a normal home screen: as many rows as fit, 4 apps a row.
                 // The first page also holds the clock, so it takes fewer rows.
                 val cell = 102.dp
+                val cols = state.look.columns
                 val rows = (maxHeight / cell).toInt().coerceAtLeast(1)
                 val firstRows = ((maxHeight - ClockHeight) / cell).toInt().coerceAtLeast(1)
-                val pages = remember(state.apps, rows, firstRows) {
-                    val first = state.apps.take(firstRows * 4)
-                    listOf(first) + state.apps.drop(first.size).chunked(rows * 4)
+                val pages = remember(state.apps, rows, firstRows, cols) {
+                    val first = state.apps.take(firstRows * cols)
+                    listOf(first) + state.apps.drop(first.size).chunked(rows * cols)
                 }
                 val pager = rememberPagerState { pages.size }
                 Column(Modifier.fillMaxSize()) {
                     HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth(), beyondViewportPageCount = 1) { page ->
                         Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
                             if (page == 0) Clock()
-                            pages[page].chunked(4).forEach { row ->
+                            pages[page].chunked(cols).forEach { row ->
                                 Row(Modifier.fillMaxWidth().height(cell), verticalAlignment = Alignment.Top) {
                                     row.forEach { app ->
                                         Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
@@ -119,11 +125,12 @@ fun HomeScreen(
                                                 HauntedTile(app, onTap = { onTapHaunted(app) }, onLongPress = { onLongPress(app) }, still = still)
                                             } else {
                                                 AppTile(app, showLabel = true, ghost = pkg in state.ghosts, still = still,
+                                                    original = state.look.icons == IconStyle.ORIGINAL, halloween = state.look.halloween,
                                                     onLongClick = { onLongPress(app) }) { onLaunch(app) }
                                             }
                                         }
                                     }
-                                    repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+                                    repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
                                 }
                             }
                         }
@@ -131,13 +138,13 @@ fun HomeScreen(
                     PageDots(pages.size, pager.currentPage)
                 }
             }
-            Box(Modifier.padding(horizontal = 16.dp)) { Dock(state.dock, onLaunch, onLongPress) }
+            Box(Modifier.padding(horizontal = 16.dp)) { Dock(state.dock, state.look.icons == IconStyle.ORIGINAL, onLaunch, onLongPress) }
         }
 
         AllAppsSheet(
             visible = searching, state = state, preview = preview, onRunPlan = onRunPlan, onAsk = onSubmit,
             onLaunch = onLaunch, onLongPress = onLongPress, onTapHaunted = onTapHaunted,
-            onClose = { searching = false }, still = still,
+            onClose = { searching = false }, still = still, onOpenDeck = { searching = false; onOpenDeck() },
         )
 
         PomoLayer(
@@ -146,6 +153,8 @@ fun HomeScreen(
             onAction = onAction,
             onDismiss = onDismiss,
             onFaceTap = { searching = true },
+            onFaceLong = onOpenDeck,
+            side = state.look.side,
             modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()
                 .padding(bottom = 104.dp),
         )
@@ -173,15 +182,15 @@ private fun Clock() {
         while (true) { value = Date(); delay(60_000 - System.currentTimeMillis() % 60_000) }
     }
     Column(Modifier.height(ClockHeight).padding(start = 6.dp, top = 34.dp)) {
-        Text(SimpleDateFormat("HH:mm", Locale.getDefault()).format(now), fontSize = 64.sp,
-            fontWeight = FontWeight.Light, color = TextMain, letterSpacing = (-1.5).sp, lineHeight = 66.sp)
+        Text(SimpleDateFormat("HH:mm", Locale.getDefault()).format(now), fontSize = 68.sp, fontFamily = Serif,
+            fontWeight = FontWeight.Normal, color = TextMain, letterSpacing = (-1).sp, lineHeight = 70.sp)
         Text(SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(now), fontSize = 15.sp,
             fontWeight = FontWeight.Medium, color = TextMuted)
     }
 }
 
 @Composable
-private fun Dock(apps: List<AppEntry>, onLaunch: (AppEntry) -> Unit, onLongPress: (AppEntry) -> Unit) {
+private fun Dock(apps: List<AppEntry>, original: Boolean, onLaunch: (AppEntry) -> Unit, onLongPress: (AppEntry) -> Unit) {
     if (apps.isEmpty()) return
     Row(
         Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 10.dp)
@@ -190,23 +199,23 @@ private fun Dock(apps: List<AppEntry>, onLaunch: (AppEntry) -> Unit, onLongPress
             .padding(vertical = 12.dp),
         horizontalArrangement = Arrangement.SpaceEvenly,
     ) {
-        apps.forEach { AppTile(it, showLabel = false, tint = Green, still = true, onLongClick = { onLongPress(it) }) { onLaunch(it) } }
+        apps.forEach { AppTile(it, showLabel = false, tint = Green, still = true, original = original, onLongClick = { onLongPress(it) }) { onLaunch(it) } }
     }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun AppTile(
-    app: AppEntry, showLabel: Boolean, tint: Color = TextMain, ghost: Boolean = false, still: Boolean,
+    app: AppEntry, showLabel: Boolean, tint: Color = TextMain, ghost: Boolean = false, still: Boolean, original: Boolean = false, halloween: Boolean = true,
     onLongClick: (() -> Unit)? = null, onClick: () -> Unit,
 ) {
     val context = LocalContext.current
     val argb = tint.toArgb()
-    val icon by produceState<ImageBitmap?>(null, app.component, argb) {
-        value = withContext(Dispatchers.Default) { Apps.icon(context, app, argb) }
+    val icon by produceState<ImageBitmap?>(null, app.component, argb, original) {
+        value = withContext(Dispatchers.Default) { Apps.icon(context, app, argb, original = original) }
     }
     // Ghosts drift up and down a little and sit at low opacity. Reduced motion keeps them still.
-    val drift = if (ghost && !still) {
+    val drift = if (ghost && halloween && !still) {
         rememberInfiniteTransition(label = "ghost").animateFloat(
             initialValue = -2f, targetValue = 2f,
             animationSpec = infiniteRepeatable(tween(2600, easing = FastOutSlowInEasing), RepeatMode.Reverse),
@@ -223,10 +232,10 @@ internal fun AppTile(
         val shape = RoundedCornerShape(18.dp)
         Box(
             Modifier.size(56.dp)
-                .then(if (ghost) Modifier.border(1.5.dp, TextMuted, shape) else Modifier.background(Surface2, shape)),
+                .then(if (ghost && halloween) Modifier.border(1.5.dp, TextMuted, shape) else Modifier.background(Surface2, shape)),
             contentAlignment = Alignment.Center,
         ) {
-            icon?.let { Image(it, contentDescription = if (ghost) "${app.label}, ghost" else app.label, modifier = Modifier.size(30.dp)) }
+            icon?.let { Image(it, contentDescription = if (ghost) "${app.label}, ghost" else app.label, modifier = Modifier.size(if (original) 42.dp else 30.dp)) }
         }
         if (showLabel) {
             Spacer(Modifier.height(6.dp))

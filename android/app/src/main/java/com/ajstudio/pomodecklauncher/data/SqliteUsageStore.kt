@@ -4,7 +4,11 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import com.ajstudio.pomodecklauncher.domain.Days
 import com.ajstudio.pomodecklauncher.domain.Dodge
+import com.ajstudio.pomodecklauncher.domain.Helper
+import com.ajstudio.pomodecklauncher.domain.HelperAction
+import com.ajstudio.pomodecklauncher.domain.HelperStore
 import com.ajstudio.pomodecklauncher.domain.EventType
 import com.ajstudio.pomodecklauncher.domain.Insight
 import com.ajstudio.pomodecklauncher.domain.InsightKind
@@ -25,7 +29,7 @@ import com.ajstudio.pomodecklauncher.domain.UsageStore
  * and is excluded from cloud backup.
  */
 class SqliteUsageStore private constructor(context: Context) :
-    SQLiteOpenHelper(context, "usage.db", null, 2), UsageStore, MemoryStore {
+    SQLiteOpenHelper(context, "usage.db", null, 3), UsageStore, MemoryStore, HelperStore {
 
     companion object {
         @Volatile private var instance: SqliteUsageStore? = null
@@ -45,6 +49,7 @@ class SqliteUsageStore private constructor(context: Context) :
         db.execSQL("CREATE TABLE insights(k TEXT NOT NULL, kind TEXT NOT NULL, pkg TEXT, score REAL, text TEXT, action TEXT, at INTEGER NOT NULL)")
         db.execSQL("CREATE TABLE meta(k TEXT PRIMARY KEY, v TEXT)")
         createMemories(db)
+        createHelpers(db)
     }
 
     private fun createMemories(db: SQLiteDatabase) {
@@ -52,9 +57,15 @@ class SqliteUsageStore private constructor(context: Context) :
             "source TEXT NOT NULL, sensitivity TEXT NOT NULL, weight REAL NOT NULL, created INTEGER NOT NULL, updated INTEGER NOT NULL)")
     }
 
-    /** Version 1 had no memories table. Each step only adds; nothing existing is touched. Later versions get their own step. */
+    private fun createHelpers(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS helpers(id INTEGER PRIMARY KEY AUTOINCREMENT, hour INTEGER NOT NULL, minute INTEGER NOT NULL, " +
+            "days INTEGER NOT NULL, action TEXT NOT NULL, text TEXT NOT NULL, pkg TEXT, enabled INTEGER NOT NULL, last_fired INTEGER NOT NULL, created INTEGER NOT NULL)")
+    }
+
+    /** Version 1 had no memories table. Each step only adds; nothing existing is touched. Version 3 adds helpers. Later versions get their own step. */
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) createMemories(db)
+        if (oldVersion < 3) createHelpers(db)
     }
 
     // --- MemoryStore ---
@@ -122,7 +133,58 @@ class SqliteUsageStore private constructor(context: Context) :
         } finally { db.endTransaction() }
     }
 
+    override fun update(id: Long, text: String, now: Long) {
+        if (text.isBlank()) return
+        writableDatabase.update("memories", ContentValues().apply { put("text", text.trim()); put("updated", now) },
+            "id = ? AND source = ?", arrayOf(id.toString(), MemSource.TOLD.name))
+    }
+
+    override fun remove(id: Long) { writableDatabase.delete("memories", "id = ?", arrayOf(id.toString())) }
+
     override fun clearAll() { writableDatabase.delete("memories", null, null) }
+
+    // --- HelperStore ---
+    override fun helpers(): List<Helper> =
+        readableDatabase.rawQuery("SELECT id, hour, minute, days, action, text, pkg, enabled, last_fired, created FROM helpers ORDER BY hour, minute, id", null).use { c ->
+            buildList {
+                while (c.moveToNext()) {
+                    val action = runCatching { HelperAction.valueOf(c.getString(4)) }.getOrNull() ?: continue
+                    add(Helper(c.getLong(0), c.getInt(1), c.getInt(2), Days.fromMask(c.getInt(3)), action, c.getString(5),
+                        c.getString(6), c.getInt(7) == 1, c.getLong(8), c.getLong(9)))
+                }
+            }
+        }
+
+    override fun save(h: Helper): Long {
+        val v = ContentValues().apply {
+            put("hour", h.hour); put("minute", h.minute); put("days", Days.toMask(h.days)); put("action", h.action.name)
+            put("text", h.text); put("pkg", h.pkg); put("enabled", if (h.enabled) 1 else 0)
+            put("last_fired", h.lastFired); put("created", h.created)
+        }
+        if (h.id > 0) { writableDatabase.update("helpers", v, "id = ?", arrayOf(h.id.toString())); return h.id }
+        return writableDatabase.insert("helpers", null, v)
+    }
+
+    override fun delete(id: Long) { writableDatabase.delete("helpers", "id = ?", arrayOf(id.toString())) }
+
+    override fun setEnabled(id: Long, on: Boolean) {
+        writableDatabase.update("helpers", ContentValues().apply { put("enabled", if (on) 1 else 0) }, "id = ?", arrayOf(id.toString()))
+    }
+
+    override fun markFired(id: Long, at: Long) {
+        writableDatabase.update("helpers", ContentValues().apply { put("last_fired", at) }, "id = ?", arrayOf(id.toString()))
+    }
+
+    override fun clearHelpers() { writableDatabase.delete("helpers", null, null) }
+
+    override fun wipe() {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            for (t in listOf("events", "dodges", "haunted", "insights")) db.delete(t, null, null)
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+    }
 
     override fun events(from: Long, to: Long): List<UsageEvent> =
         readableDatabase.rawQuery("SELECT pkg, type, ts FROM events WHERE ts >= ? AND ts < ? ORDER BY ts",

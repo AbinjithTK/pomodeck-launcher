@@ -14,6 +14,7 @@ import com.ajstudio.pomodecklauncher.data.Ghosts
 import com.ajstudio.pomodecklauncher.data.SqliteUsageStore
 import com.ajstudio.pomodecklauncher.data.UsageIngestor
 import com.ajstudio.pomodecklauncher.domain.AgentContext
+import com.ajstudio.pomodecklauncher.domain.LearnSwitch
 import com.ajstudio.pomodecklauncher.domain.Orchestrator
 import com.ajstudio.pomodecklauncher.domain.Recall
 import com.ajstudio.pomodecklauncher.domain.Route
@@ -48,7 +49,7 @@ object AgentRunner {
             roles = RoleModel(categories(c, labels.keys), essentials = dock),
             labels = { labels[it] ?: it },
             ghostCount = Ghosts.find(c, apps.filter { it.component.packageName !in dock }).size,
-            memory = store,
+            memory = if (LearnSwitch.isOn(store::meta)) store else null,
         )
         val phrase: (suspend (com.ajstudio.pomodecklauncher.domain.Insight) -> String?)? =
             if (foreground) { i -> HybridAi.phraseOnDevice(i.text, Recall.pick(store.all(), i.text, Route.ON_DEVICE_ONLY)) } else null

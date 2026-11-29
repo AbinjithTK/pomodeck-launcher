@@ -78,6 +78,7 @@ fun AllAppsSheet(
     onTapHaunted: (AppEntry) -> HauntTracker.Result,
     onClose: () -> Unit,
     still: Boolean,
+    onOpenDeck: () -> Unit,
 ) {
     BackHandler(enabled = visible) { onClose() }
     AnimatedVisibility(
@@ -100,7 +101,7 @@ fun AllAppsSheet(
             if (app.component.packageName in state.haunted) { onTapHaunted(app) } else { close(); onLaunch(app) }
         }
 
-        Column(Modifier.fillMaxSize().background(Bg).statusBarsPadding().navigationBarsPadding().imePadding().padding(horizontal = 16.dp)) {
+        Column(Modifier.fillMaxSize().grainBackground().statusBarsPadding().navigationBarsPadding().imePadding().padding(horizontal = 16.dp)) {
             // Header: drag it up to close.
             var pull by remember { mutableFloatStateOf(0f) }
             Row(
@@ -134,24 +135,27 @@ fun AllAppsSheet(
             }
 
             LazyVerticalGrid(
-                columns = GridCells.Fixed(4),
+                columns = GridCells.Fixed(state.look.columns),
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
+                if (q.isBlank() || "deck".contains(q.trim().lowercase())) {
+                    item(span = { GridItemSpan(state.look.columns) }) { PomoRow("Deck", "Helpers, look, memory and privacy", "Open") { onOpenDeck() } }
+                }
                 if (q.isNotBlank()) {
-                    item(span = { GridItemSpan(4) }) {
+                    item(span = { GridItemSpan(state.look.columns) }) {
                         if (plan != null) PomoRow(plan.title, plan.detail, plan.button) { onRunPlan(plan); close() }
                         else PomoRow("Ask Pomo", "\u201C${q.trim()}\u201D", "Ask") { onAsk(q); close() }
                     }
                 } else if (picks.isNotEmpty()) {
-                    item(span = { GridItemSpan(4) }) { Label("Pomo picks for now", "From what you open around this time, on this phone") }
+                    item(span = { GridItemSpan(state.look.columns) }) { Label("Pomo picks for now", "From what you open around this time, on this phone") }
                     items(picks, key = { "pick" + it.component.flattenToString() }) { Tile(it, state, still, ::open, onLongPress, onTapHaunted) }
                 }
-                item(span = { GridItemSpan(4) }) {
+                item(span = { GridItemSpan(state.look.columns) }) {
                     Label(if (q.isBlank()) "All apps" else if (results.isEmpty()) "No apps match" else "Apps", null)
                 }
                 items(results, key = { it.component.flattenToString() }) { Tile(it, state, still, ::open, onLongPress, onTapHaunted) }
-                item(span = { GridItemSpan(4) }) { Spacer(Modifier.height(24.dp)) }
+                item(span = { GridItemSpan(state.look.columns) }) { Spacer(Modifier.height(24.dp)) }
             }
         }
     }
@@ -165,7 +169,8 @@ private fun Tile(
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
         val pkg = app.component.packageName
         if (pkg in state.haunted) HauntedTile(app, onTap = { onTapHaunted(app) }, onLongPress = { onLongPress(app) }, still = still)
-        else AppTile(app, showLabel = true, ghost = pkg in state.ghosts, still = still, onLongClick = { onLongPress(app) }) { open(app) }
+        else AppTile(app, showLabel = true, ghost = pkg in state.ghosts, still = still,
+            original = state.look.icons == com.ajstudio.pomodecklauncher.domain.IconStyle.ORIGINAL, halloween = state.look.halloween, onLongClick = { onLongPress(app) }) { open(app) }
     }
 }
 

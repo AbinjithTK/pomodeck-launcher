@@ -54,6 +54,9 @@ object Ghosts {
         prefs(c).edit().putStringSet("kept", keptSet(c) + pkg).apply()
     }
 
+    /** Part of "delete everything": forget which apps were kept solid. */
+    fun forgetKept(c: Context) = prefs(c).edit().remove("kept").apply()
+
     fun uninstallIntent(pkg: String): Intent =
         Intent(Intent.ACTION_DELETE, Uri.parse("package:$pkg")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 

@@ -28,6 +28,10 @@ interface MemoryStore {
     fun forget(query: String): Int
     /** Adds [delta] to the learned weight of [text], creating it if needed; weight stays within [-LIMIT, LIMIT]. */
     fun bump(text: String, delta: Double, now: Long)
+    /** Replaces the text of one told item (the user edited it). Learned items are never edited. */
+    fun update(id: Long, text: String, now: Long)
+    /** Removes one item by id, told or learned. */
+    fun remove(id: Long)
     /** Removes everything, for "delete all". */
     fun clearAll()
 
@@ -80,6 +84,13 @@ class InMemoryMemoryStore : MemoryStore {
             items[i] = o.copy(weight = (o.weight + delta).coerceIn(-MemoryStore.LIMIT, MemoryStore.LIMIT), updated = now)
         }
     }
+
+    override fun update(id: Long, text: String, now: Long) {
+        val i = items.indexOfFirst { it.id == id && it.source == MemSource.TOLD }
+        if (i >= 0 && text.isNotBlank()) items[i] = items[i].copy(text = text.trim(), updated = now)
+    }
+
+    override fun remove(id: Long) { items.removeAll { it.id == id } }
 
     override fun clearAll() { items.clear() }
 }

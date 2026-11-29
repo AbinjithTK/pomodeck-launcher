@@ -6,7 +6,14 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.TextStyle
+import com.ajstudio.pomodecklauncher.ui.DeckScreen
+import com.ajstudio.pomodecklauncher.ui.Sans
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ajstudio.pomodecklauncher.data.Apps
 import com.ajstudio.pomodecklauncher.ui.HomeScreen
@@ -23,8 +30,10 @@ class MainActivity : ComponentActivity() {
         )
         setContent {
             val state by vm.state.collectAsStateWithLifecycle()
+            var deckOpen by remember { mutableStateOf(false) }
             // A launcher has nowhere to go "back" to; Back just closes Pomo's bubble.
-            BackHandler { vm.dismiss() }
+            BackHandler(enabled = !deckOpen) { vm.dismiss() }
+            ProvideTextStyle(TextStyle(fontFamily = Sans)) {
             HomeScreen(
                 state = state,
                 onLaunch = { Apps.launch(this, it) },
@@ -35,7 +44,10 @@ class MainActivity : ComponentActivity() {
                 onSubmit = vm::submit,
                 preview = vm::preview,
                 onRunPlan = vm::runPlan,
+                onOpenDeck = { vm.refreshDeck(); deckOpen = true },
             )
+            if (deckOpen) DeckScreen(vm, onClose = { deckOpen = false })
+            }
         }
     }
 

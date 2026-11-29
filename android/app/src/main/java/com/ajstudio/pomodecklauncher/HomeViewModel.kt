@@ -16,7 +16,17 @@ import com.ajstudio.pomodecklauncher.data.Apps
 import com.ajstudio.pomodecklauncher.data.Ghosts
 import com.ajstudio.pomodecklauncher.data.Memory
 import com.ajstudio.pomodecklauncher.data.SqliteUsageStore
+import com.ajstudio.pomodecklauncher.domain.DataCounts
+import com.ajstudio.pomodecklauncher.domain.DeleteAll
 import com.ajstudio.pomodecklauncher.domain.Dodge
+import com.ajstudio.pomodecklauncher.domain.GhostMode
+import com.ajstudio.pomodecklauncher.domain.Helper
+import com.ajstudio.pomodecklauncher.domain.HelperAction
+import com.ajstudio.pomodecklauncher.domain.Helpers
+import com.ajstudio.pomodecklauncher.domain.LearnSwitch
+import com.ajstudio.pomodecklauncher.domain.LookPrefs
+import com.ajstudio.pomodecklauncher.domain.MemGroup
+import com.ajstudio.pomodecklauncher.domain.MemoryView
 import com.ajstudio.pomodecklauncher.domain.HauntLines
 import com.ajstudio.pomodecklauncher.domain.HauntTracker
 import com.ajstudio.pomodecklauncher.domain.Insight
@@ -39,6 +49,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.ZoneId
 import java.util.Calendar
 
 data class HomeState(
@@ -54,6 +65,17 @@ data class HomeState(
     val haunted: Set<String> = emptySet(),
     /** Packages Pomo suggests at the top of search, from your own usage around this hour. */
     val picks: List<String> = emptyList(),
+    /** How the home screen looks, from the Deck. */
+    val look: LookPrefs = LookPrefs(),
+)
+
+/** Everything the Deck shows. Loaded when the Deck opens and after each change. */
+data class DeckState(
+    val helpers: List<Helper> = emptyList(),
+    val memory: List<MemGroup> = emptyList(),
+    val counts: DataCounts = DataCounts(0, 0, 0, 0, 0, 0),
+    val learn: Boolean = true,
+    val usageAccess: Boolean = false,
 )
 
 class HomeViewModel(app: Application) : AndroidViewModel(app) {
@@ -65,14 +87,14 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     private var insight: Insight? = null
     /** Set while the "haunt it?" offer from a long-press is showing, so accept and dismiss can be learned. */
     private var hauntOffer = false
-    private val _state = MutableStateFlow(HomeState(goal = store.goal(), haunted = store.haunted()))
+    private val _state = MutableStateFlow(HomeState(goal = store.goal(), haunted = store.haunted(), look = LookPrefs.from(store::meta)))
 
     /** What Pomo remembers that may go in a prompt which can reach the cloud: goal text only. */
     private suspend fun cloudMemory(prompt: String) =
         withContext(Dispatchers.IO) { Recall.pick(store.all(), prompt, Route.CLOUD_POSSIBLE) }
 
     private fun learn(key: String, accepted: Boolean) {
-        runCatching { Learning.record(store, key, accepted, System.currentTimeMillis()) }
+        runCatching { LearnSwitch.record(LearnSwitch.isOn(store::meta), store, key, accepted, System.currentTimeMillis()) }
     }
     val state: StateFlow<HomeState> = _state
 
@@ -141,10 +163,11 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 val grid = all.filter { it.component !in dockSet }
                 Triple(grid, d, Ghosts.find(ctx, grid))
             }
-            _state.value = _state.value.copy(apps = apps, dock = dock, ghosts = ghosts)
+            rawGhosts = ghosts
+            _state.value = _state.value.copy(apps = apps, dock = dock, ghosts = ghostsShown())
             loadingApps = false
             refreshPicks()
-            if (!Ghosts.hasAccess(ctx) && !Ghosts.offerDismissed(ctx)) {
+            if (!Ghosts.hasAccess(ctx) && !Ghosts.offerDismissed(ctx) && _state.value.look.ghosts == GhostMode.FADE) {
                 say(
                     "Want apps you stopped using to fade into ghosts? I'd need Usage access. It stays on this phone.",
                     Kind.NOTICE,
@@ -190,6 +213,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     private var lastLineAt = 0L
     fun onHomeShown() {
         val now = System.currentTimeMillis()
+        viewModelScope.launch { checkHelpers() }
         runAgents() // AgentRunner throttles itself
         if (now - lastLineAt < 30 * 60_000) return
         lastLineAt = now
@@ -284,6 +308,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     // --- Ghost apps ---
     private fun bringBack(app: AppEntry) {
         Ghosts.keep(ctx, app.component.packageName)
+        rawGhosts = rawGhosts - app.component.packageName
         _state.value = _state.value.copy(ghosts = _state.value.ghosts - app.component.packageName)
         say("${app.label} is back. I won't ghost it again.", Kind.REACTION, mood = Mood.HAPPY, ttlMs = 4_000)
     }
@@ -352,6 +377,105 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         val label = _state.value.apps.firstOrNull { it.component.packageName == gone.first() }?.label ?: return
         say(HauntLines.gaveUp(label), Kind.REACTION, mood = Mood.HAPPY, ttlMs = 4_000)
     }
+
+    // --- Look ---
+    private var rawGhosts: Map<String, Long> = emptyMap()
+    private fun ghostsShown() = if (_state.value.look.ghosts == GhostMode.FADE) rawGhosts else emptyMap()
+
+    fun setLook(look: LookPrefs) {
+        look.toMap().forEach { (k, v) -> store.setMeta(k, v) }
+        _state.value = _state.value.copy(look = look, ghosts = if (look.ghosts == GhostMode.FADE) rawGhosts else emptyMap())
+    }
+
+    /** One tap: nothing haunted, no ghosts, no spooky style. Always available. */
+    fun turnOffHaunting() {
+        val was = _state.value.haunted
+        viewModelScope.launch(Dispatchers.IO) { was.forEach { store.setHaunted(it, false) } }
+        was.forEach { tracker.wake(it) }
+        _state.value = _state.value.copy(haunted = emptySet())
+        setLook(_state.value.look.hauntingOff())
+        say("Done. Nothing is haunted and no ghosts are showing.", Kind.REACTION, mood = Mood.CALM, ttlMs = 5_000)
+    }
+
+    // --- Deck ---
+    private val _deck = MutableStateFlow(DeckState(learn = LearnSwitch.isOn(store::meta)))
+    val deck: StateFlow<DeckState> = _deck
+
+    fun refreshDeck() {
+        viewModelScope.launch {
+            _deck.value = withContext(Dispatchers.IO) {
+                DeckState(
+                    helpers = store.helpers(), memory = MemoryView.groups(store.all()), counts = DataCounts.of(store, store, store),
+                    learn = LearnSwitch.isOn(store::meta), usageAccess = Ghosts.hasAccess(ctx),
+                )
+            }
+        }
+    }
+
+    private fun deckWork(block: () -> Unit) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { block() }
+            _state.value = _state.value.copy(goal = store.goal())
+            refreshDeck(); scheduleHelpers()
+        }
+    }
+
+    fun addHelper(h: Helper) = deckWork { val now = System.currentTimeMillis(); store.save(h.copy(id = 0, created = now, lastFired = now)) }
+    fun setHelperOn(id: Long, on: Boolean) = deckWork { store.setEnabled(id, on) }
+    fun deleteHelper(id: Long) = deckWork { store.delete(id) }
+    fun editMemory(id: Long, text: String) = deckWork { store.update(id, text, System.currentTimeMillis()) }
+    fun forgetMemory(id: Long) = deckWork { store.remove(id) }
+    fun setLearn(on: Boolean) = deckWork { store.setMeta(LearnSwitch.KEY, if (on) "1" else "0") }
+    fun openUsageAccess() = ctx.startActivity(Ghosts.accessIntent(ctx))
+
+    /** "Delete everything on this phone": memories, usage, insights, dodges, haunted apps and helpers. */
+    fun deleteAll() {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { DeleteAll.run(store, store, store); Ghosts.forgetKept(ctx) }
+            plan = null; insight = null
+            _state.value.haunted.forEach { tracker.wake(it) }
+            _state.value = _state.value.copy(goal = "", haunted = emptySet(), picks = emptyList())
+            say("Done. Everything I knew is gone from this phone.", Kind.REACTION, mood = Mood.CALM, ttlMs = 6_000)
+            refreshDeck(); scheduleHelpers()
+        }
+    }
+
+    // --- Helpers: rules that make Pomo speak. They only say, show a card or ask. ---
+    private var helperJob: Job? = null
+
+    /** Wakes at the next rule's time while the app is alive; also checked each time home is shown. */
+    private fun scheduleHelpers() {
+        helperJob?.cancel()
+        helperJob = viewModelScope.launch {
+            val all = withContext(Dispatchers.IO) { store.helpers() }
+            val at = Helpers.nextWake(all, System.currentTimeMillis(), ZoneId.systemDefault()) ?: return@launch
+            delay((at - System.currentTimeMillis()).coerceAtLeast(0) + 500)
+            checkHelpers()
+        }
+    }
+
+    private suspend fun checkHelpers() {
+        val now = System.currentTimeMillis()
+        val due = withContext(Dispatchers.IO) {
+            Helpers.check(store.helpers(), now, ZoneId.systemDefault()).also { d ->
+                d.skip.forEach { store.markFired(it.id, now) }
+                // One line at a time: the others stay due and speak the next time home is shown.
+                d.fire.firstOrNull()?.let { store.markFired(it.id, now) }
+            }
+        }
+        due.fire.firstOrNull()?.let { h ->
+            when (h.action) {
+                HelperAction.SAY -> say(Helpers.line(h), Kind.REACTION, mood = Mood.CALM, ttlMs = 12_000)
+                HelperAction.CARD -> say(Helpers.line(h), Kind.REACTION, listOf(SayButton("Got it", SayAction.Dismiss, primary = true)), mood = Mood.CALM)
+                HelperAction.ASK_REST -> say(Helpers.line(h), Kind.PROMPT,
+                    listOf(SayButton("Give it a rest", SayAction.Haunt(h.pkg.orEmpty()), primary = true), SayButton("Not now", SayAction.Dismiss)),
+                    mood = Mood.SLEEPY)
+            }
+        }
+        scheduleHelpers()
+    }
+
+    init { scheduleHelpers() }
 
     // --- Local agents ---
     private fun runAgents() {

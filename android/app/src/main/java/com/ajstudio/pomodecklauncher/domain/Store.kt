@@ -17,6 +17,8 @@ interface UsageStore {
     fun setMeta(key: String, value: String)
     /** Drop raw events older than [before]. */
     fun prune(before: Long)
+    /** Delete all usage events, dodges, haunted apps and insights. Settings (meta) stay. */
+    fun wipe()
 }
 
 class InMemoryStore : UsageStore {
@@ -38,4 +40,5 @@ class InMemoryStore : UsageStore {
     override fun meta(key: String) = metaMap[key]
     override fun setMeta(key: String, value: String) { metaMap[key] = value }
     override fun prune(before: Long) { ev.removeAll { it.ts < before } }
+    override fun wipe() { ev.clear(); dg.clear(); haunt.clear(); insights.clear() }
 }

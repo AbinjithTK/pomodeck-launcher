@@ -1,0 +1,95 @@
+package com.ajstudio.pomodecklauncher.domain
+
+/** One line in the Memory page. [editable] is false for learned items: those can only be forgotten. */
+data class MemRow(val id: Long, val text: String, val source: String, val editable: Boolean)
+data class MemGroup(val title: String, val rows: List<MemRow>)
+
+/** "What I remember": the memory table in plain words, grouped. */
+object MemoryView {
+    const val TOLD = "you told me"
+    const val LEARNED = "learned from your week"
+
+    private fun topic(key: String): String? = when (key) {
+        Learning.HAUNT_OFFER -> "offers to haunt an app"
+        else -> key.removePrefix("insight:").takeIf { key.startsWith("insight:") }?.let {
+            when (it) {
+                InsightKind.CHECKING_HABIT.name -> "notes about quick checking"
+                InsightKind.PEAK_DISTRACTION.name -> "notes about your busiest distraction time"
+                InsightKind.LATE_NIGHT.name -> "late night notes"
+                InsightKind.FOCUS_PROGRESS.name -> "notes about your focus"
+                InsightKind.HAUNT_WORKING.name -> "notes about haunting"
+                InsightKind.GHOSTS_WAITING.name -> "notes about unused apps"
+                else -> null
+            }
+        }
+    }
+
+    fun worksText(m: MemoryItem): String {
+        val t = topic(m.text) ?: m.text
+        return if (m.weight >= 0) "You like $t" else "You skip $t"
+    }
+
+    fun groups(items: List<MemoryItem>): List<MemGroup> {
+        fun row(m: MemoryItem) = MemRow(
+            m.id, if (m.kind == MemKind.WORKS) worksText(m) else m.text,
+            if (m.source == MemSource.TOLD) TOLD else LEARNED, editable = m.source == MemSource.TOLD && m.kind != MemKind.WORKS,
+        )
+        val sorted = items.sortedByDescending { it.updated }
+        return listOf(
+            MemGroup("About you", sorted.filter { it.kind == MemKind.FACT || it.kind == MemKind.NOTE }.map(::row)),
+            MemGroup("Your goals", sorted.filter { it.kind == MemKind.GOAL }.map(::row)),
+            MemGroup("What works", sorted.filter { it.kind == MemKind.WORKS }.map(::row)),
+        )
+    }
+}
+
+/** Real counts of what is stored on this phone. */
+data class DataCounts(val memories: Int, val events: Int, val insights: Int, val dodges: Int, val haunted: Int, val helpers: Int) {
+    val total get() = memories + events + insights + dodges + haunted + helpers
+
+    companion object {
+        fun of(mem: MemoryStore, usage: UsageStore, helpers: HelperStore) = DataCounts(
+            memories = mem.all().size,
+            events = usage.events(0, Long.MAX_VALUE).size,
+            insights = usage.latestInsights(Int.MAX_VALUE).size,
+            dodges = usage.dodges(0, Long.MAX_VALUE).size,
+            haunted = usage.haunted().size,
+            helpers = helpers.helpers().size,
+        )
+    }
+}
+
+/** The Privacy page words. Plain, and true to what the code does. */
+object PrivacyCopy {
+    val onPhone = listOf(
+        "Which apps you open and for how long",
+        "Your notes and what you ask Pomo to remember",
+        "What you type into the ask box",
+        "Your helpers, your look settings and your haunted apps",
+    )
+    const val CLOUD = "Only your goal text, and only when Pomo asks the model for a line. Never your notes, your apps or your usage."
+    const val DELETE_WARNING = "This removes memories, usage history, insights, dodges, haunted apps and helpers from this phone. It cannot be undone."
+
+    fun countLines(c: DataCounts): List<Pair<String, Int>> = listOf(
+        "Memories" to c.memories, "Usage events" to c.events, "Insights" to c.insights,
+        "Dodges" to c.dodges, "Haunted apps" to c.haunted, "Helpers" to c.helpers,
+    )
+}
+
+/** "Delete everything on this phone". */
+object DeleteAll {
+    fun run(mem: MemoryStore, usage: UsageStore, helpers: HelperStore) {
+        mem.clearAll()
+        usage.wipe()
+        helpers.clearHelpers()
+    }
+}
+
+/** The "Let Pomo learn from my week" switch. Off means nothing new is learned and nothing learned is used. */
+object LearnSwitch {
+    const val KEY = "learn.enabled"
+    fun isOn(meta: (String) -> String?) = meta(KEY) != "0"
+    fun record(on: Boolean, store: MemoryStore, key: String, accepted: Boolean, now: Long) {
+        if (on) Learning.record(store, key, accepted, now)
+    }
+}
