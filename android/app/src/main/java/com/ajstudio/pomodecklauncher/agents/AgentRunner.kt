@@ -34,7 +34,8 @@ object AgentRunner {
         val now = System.currentTimeMillis()
         val last = store.meta(LAST_RUN)?.toLongOrNull() ?: 0
         if (!force && now - last < MIN_GAP_MS) return null
-        store.setMeta(LAST_RUN, now.toString())
+        // Only throttle after a run that could read usage, so granting access takes effect at once.
+        if (Ghosts.hasAccess(c)) store.setMeta(LAST_RUN, now.toString())
 
         UsageIngestor.ingest(c, store, now)
         val apps = Apps.load(c)

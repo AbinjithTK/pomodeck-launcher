@@ -83,9 +83,9 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     private var lastLineAt = 0L
     fun onHomeShown() {
         val now = System.currentTimeMillis()
+        runAgents() // AgentRunner throttles itself
         if (now - lastLineAt < 30 * 60_000 && _state.value.pomoLine != null) return
         lastLineAt = now
-        runAgents()
         val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
         val goal = _state.value.goal
         // Show the hand-written line at once, then replace it with the model's if one answers.
