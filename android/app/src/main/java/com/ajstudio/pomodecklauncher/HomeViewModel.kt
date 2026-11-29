@@ -293,10 +293,14 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun launch(app: AppEntry) {
-        when (com.ajstudio.pomodecklauncher.domain.LimitGate.check(app.component.packageName)) {
-            com.ajstudio.pomodecklauncher.domain.LimitGate.Result.ALLOW -> Apps.launch(ctx, app)
+        when (val r = com.ajstudio.pomodecklauncher.data.LimitCheck.check(ctx, app.component.packageName)) {
+            is com.ajstudio.pomodecklauncher.domain.LimitGate.Result.Pause -> onPause?.invoke(app, r) ?: Apps.launch(ctx, app)
+            com.ajstudio.pomodecklauncher.domain.LimitGate.Result.Allow -> Apps.launch(ctx, app)
         }
     }
+
+    /** Set by MainActivity to show the pause screen. With none set the app simply opens. */
+    var onPause: ((AppEntry, com.ajstudio.pomodecklauncher.domain.LimitGate.Result.Pause) -> Unit)? = null
 
     /** Set by MainActivity: shows the full chat. Tapping Pomo opens it. */
     var onOpenChat: (() -> Unit)? = null

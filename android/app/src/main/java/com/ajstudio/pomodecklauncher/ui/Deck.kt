@@ -72,7 +72,7 @@ private enum class DeckTab(val label: String, val title: String) {
 
 /** The Deck: one calm page at a time. Back closes it. */
 @Composable
-fun DeckScreen(vm: HomeViewModel, onClose: () -> Unit) {
+fun DeckScreen(vm: HomeViewModel, limits: LimitsViewModel, onOpenInsight: () -> Unit, onClose: () -> Unit) {
     val state by vm.state.collectAsStateWithLifecycle()
     val deck by vm.deck.collectAsStateWithLifecycle()
     var tab by remember { mutableStateOf(DeckTab.HELPERS) }
@@ -90,7 +90,7 @@ fun DeckScreen(vm: HomeViewModel, onClose: () -> Unit) {
                 modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 16.dp))
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when (tab) {
-                    DeckTab.HELPERS -> HelpersPage(deck, state.all, vm)
+                    DeckTab.HELPERS -> HelpersPage(deck, state.all, vm, limits, onOpenInsight)
                     DeckTab.LOOK -> LookPage(state.look, state.haunted.size, vm)
                     DeckTab.MEMORY -> MemoryPage(deck, vm)
                     DeckTab.PRIVACY -> PrivacyPage(deck, vm)
@@ -175,7 +175,7 @@ private fun Rule() = Box(Modifier.fillMaxWidth().height(1.dp).background(Separat
 // --- Helpers ---
 
 @Composable
-private fun HelpersPage(deck: DeckState, apps: List<AppEntry>, vm: HomeViewModel) {
+private fun HelpersPage(deck: DeckState, apps: List<AppEntry>, vm: HomeViewModel, limits: LimitsViewModel, onOpenInsight: () -> Unit) {
     var building by remember { mutableStateOf(false) }
     Page {
         if (building) {
@@ -200,6 +200,7 @@ private fun HelpersPage(deck: DeckState, apps: List<AppEntry>, vm: HomeViewModel
             }
             Spacer(Modifier.height(16.dp))
             PillButton("New helper") { building = true }
+            LimitsSection(limits, onOpenInsight)
         }
     }
 }

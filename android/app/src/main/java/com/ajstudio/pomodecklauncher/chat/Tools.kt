@@ -1,6 +1,7 @@
 package com.ajstudio.pomodecklauncher.chat
 
 import com.ajstudio.pomodecklauncher.actions.LocalParser
+import com.ajstudio.pomodecklauncher.domain.LimitCopy
 import com.ajstudio.pomodecklauncher.home.Reorder
 import org.json.JSONException
 import org.json.JSONObject
@@ -22,6 +23,8 @@ interface ToolEnv {
     fun move(app: AppRef, where: String): MoveCheck
     fun setLimit(app: AppRef, minutes: Int)
     fun usage(): UsageSummary
+    /** False on a phone where the person has not turned on Usage access yet. */
+    fun hasUsageAccess(): Boolean = true
     fun startTask(goal: String)
     fun search(query: String)
     fun remember(text: String)
@@ -139,14 +142,14 @@ object Tools {
         }
         override fun confirmText(env: ToolEnv, args: Map<String, String>): Pair<String, String> {
             val a = AppMatch.find(env.apps(), args["app"].orEmpty())!!
-            return "Limit ${a.label} to ${args.minutes("minutes")} min a day" to
-                "When you open it from home after that, I'll ask first. Open anyway is always there."
+            return LimitCopy.title(a.label, args.minutes("minutes")!!) to
+                LimitCopy.DETAIL
         }
         override fun run(env: ToolEnv, args: Map<String, String>, chip: String?): ToolResult {
             val a = AppMatch.find(env.apps(), args["app"].orEmpty())!!
             val m = args.minutes("minutes")!!
             env.setLimit(a, m)
-            return ToolResult("Limit set for ${a.label}.", Cards.limitSet(a.label, a.pkg, m, true, chip))
+            return ToolResult("Limit set for ${a.label}.", Cards.limitSet(a.label, a.pkg, m, true, chip, needsAccess = !env.hasUsageAccess()))
         }
     }
 

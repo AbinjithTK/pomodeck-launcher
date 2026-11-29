@@ -71,6 +71,7 @@ class PomoOverlayService : Service() {
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
             screenOn = i.action != Intent.ACTION_SCREEN_OFF
+            if (screenOn) com.ajstudio.pomodecklauncher.data.LimitNotifier.runAsync(c)
             if (!screenOn) { removeAsk(); pauseRive() } else if (!tucked) playRive("sleep")
         }
     }

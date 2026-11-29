@@ -118,6 +118,8 @@ object Cards {
     const val LIMIT_ON = "limit_toggle"
     const val SEND_ONCE = "send_once"
     const val KEEP_HERE = "keep_here"
+    const val OPEN_ACCESS = "open_access"
+    const val OPEN_INSIGHT = "open_insight"
 
     fun chipOnly(chip: String): String = JSONObject().put("chip", chip).toString()
 
@@ -147,13 +149,18 @@ object Cards {
         return b.build(c, chip)
     }
 
-    fun limitSet(label: String, pkg: String, minutes: Int, enabled: Boolean, chip: String?): String {
+    fun limitSet(label: String, pkg: String, minutes: Int, enabled: Boolean, chip: String?, needsAccess: Boolean = false): String {
         val b = CardBuilder()
-        val c = b.card(
+        val kids = arrayListOf(
             b.text("$label: $minutes min a day"),
             b.toggle("Limit on", enabled, CardAction(LIMIT_ON, mapOf("pkg" to pkg, "minutes" to minutes.toString(), "on" to (!enabled).toString()))),
             b.text("It only adds a pause when you open it from home. Open anyway is always there.", muted = true),
         )
+        if (needsAccess) {
+            kids += b.text(com.ajstudio.pomodecklauncher.domain.LimitCopy.NEEDS_ACCESS, muted = true)
+            kids += b.button("Turn on Usage access", CardAction(OPEN_ACCESS), primary = true)
+        }
+        val c = b.card(*kids.toTypedArray())
         return b.build(c, chip)
     }
 
@@ -164,6 +171,7 @@ object Cards {
         kids += b.text("Screen time today")
         if (items.isEmpty()) kids += b.text("Nothing to show yet.", muted = true) else kids += b.list(items)
         notes.forEach { kids += b.text(it, muted = true) }
+        kids += b.button("More detail", CardAction(OPEN_INSIGHT))
         return b.build(b.card(*kids.toTypedArray()), chip)
     }
 }

@@ -66,6 +66,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private val _ui = MutableStateFlow(ChatUi())
     val ui: StateFlow<ChatUi> = _ui
 
+    /** Set by MainActivity: the "More detail" button on the screen time card. */
+    var onOpenInsight: (() -> Unit)? = null
+
     private fun cloudKey(tid: Long) = "chat.cloud.$tid"
     private fun chipLocal() = LOCAL_CHIP
 
@@ -216,6 +219,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 Cards.CANCEL, Cards.KEEP_HERE -> replace(msgId, "Okay, I left it as it was.", Cards.note("Okay, I left it as it was.", chip))
                 Cards.OPEN_APP -> entries.firstOrNull { it.component.packageName == a.context["pkg"] }?.let { Apps.launch(ctx, it) }
+                Cards.OPEN_ACCESS -> ctx.startActivity(Ghosts.accessIntent(ctx))
+                Cards.OPEN_INSIGHT -> onOpenInsight?.invoke()
                 Cards.UNDO_LAYOUT -> {
                     val ok = withContext(Dispatchers.IO) { layouts.undo() }
                     val line = if (ok) "Put it back." else "I can't undo that any more."
@@ -226,7 +231,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     val on = a.context["on"] == "true"
                     withContext(Dispatchers.IO) { store.setLimit(pkg, mins, on) }
                     val label = entries.firstOrNull { it.component.packageName == pkg }?.label ?: "App"
-                    replace(msgId, "Limit ${if (on) "on" else "off"} for $label.", Cards.limitSet(label, pkg, mins, on, chip))
+                    replace(msgId, "Limit ${if (on) "on" else "off"} for $label.", Cards.limitSet(label, pkg, mins, on, chip, needsAccess = on && !Ghosts.hasAccess(ctx)))
                 }
                 Cards.SEND_ONCE -> {
                     val q = a.context["text"].orEmpty()
@@ -278,6 +283,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         override fun move(app: AppRef, where: String) = move(app, where, true)
 
         override fun setLimit(app: AppRef, minutes: Int) { store.setLimit(app.pkg, minutes, true) }
+
+        override fun hasUsageAccess() = Ghosts.hasAccess(ctx)
 
         override fun usage(): UsageSummary {
             if (!Ghosts.hasAccess(ctx)) return UsageSummary(false, emptyList(), emptyList())

@@ -21,6 +21,7 @@ import com.ajstudio.pomodecklauncher.ui.HomeScreen
 class MainActivity : ComponentActivity() {
     private val vm: HomeViewModel by viewModels()
     private val chatVm: com.ajstudio.pomodecklauncher.chat.ChatViewModel by viewModels()
+    private val limitsVm: com.ajstudio.pomodecklauncher.ui.LimitsViewModel by viewModels()
 
     private val notifPermission = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {
         vm.notificationsAnswered(it)
@@ -44,12 +45,16 @@ class MainActivity : ComponentActivity() {
             val state by vm.state.collectAsStateWithLifecycle()
             var deckOpen by remember { mutableStateOf(false) }
             var chatOpen by remember { mutableStateOf(false) }
+            var insightOpen by remember { mutableStateOf(false) }
+            var pause by remember { mutableStateOf<Pair<com.ajstudio.pomodecklauncher.data.AppEntry, com.ajstudio.pomodecklauncher.domain.LimitGate.Result.Pause>?>(null) }
             androidx.compose.runtime.DisposableEffect(Unit) {
                 vm.onOpenChat = { chatOpen = true }
-                onDispose { vm.onOpenChat = null }
+                vm.onPause = { app, r -> pause = app to r }
+                chatVm.onOpenInsight = { insightOpen = true }
+                onDispose { vm.onOpenChat = null; vm.onPause = null; chatVm.onOpenInsight = null }
             }
             // A launcher has nowhere to go "back" to; Back just closes Pomo's bubble.
-            BackHandler(enabled = !deckOpen && !chatOpen) { if (state.editing) vm.setEditing(false) else vm.dismiss() }
+            BackHandler(enabled = !deckOpen && !chatOpen && !insightOpen && pause == null) { if (state.editing) vm.setEditing(false) else vm.dismiss() }
             ProvideTextStyle(TextStyle(fontFamily = Sans)) {
             HomeScreen(
                 state = state,
@@ -67,12 +72,18 @@ class MainActivity : ComponentActivity() {
                 onOpenDeck = { vm.refreshDeck(); deckOpen = true },
                 edit = remember { com.ajstudio.pomodecklauncher.home.EditActions(start = { vm.setEditing(true) }, commit = vm::commitLayout, undo = vm::undoLayout, done = { vm.setEditing(false) }, caps = vm::setCaps) },
             )
-            if (deckOpen) DeckScreen(vm, onClose = { deckOpen = false })
+            if (deckOpen) DeckScreen(vm, limitsVm, onOpenInsight = { insightOpen = true }, onClose = { deckOpen = false })
             if (chatOpen) com.ajstudio.pomodecklauncher.chat.ChatScreen(chatVm, onClose = {
                 chatOpen = false
                 // The chat can move apps, change the goal or start a task: show them.
                 vm.refreshApps(); vm.reloadGoal(); vm.runTasks()
             })
+            if (insightOpen) com.ajstudio.pomodecklauncher.ui.InsightScreen(limitsVm, onClose = { insightOpen = false })
+            pause?.let { (app, r) ->
+                com.ajstudio.pomodecklauncher.ui.PauseScreen(app.label, r.usedMin, r.limitMin,
+                    onOpenAnyway = { pause = null; Apps.launch(this@MainActivity, app) },
+                    onNotNow = { pause = null })
+            }
             }
         }
     }
@@ -103,6 +114,7 @@ class MainActivity : ComponentActivity() {
         // exactly when a launcher is showing. Prepare Pomo's line here.
         vm.onHomeShown()
         vm.refreshApps()
+        com.ajstudio.pomodecklauncher.data.LimitNotifier.runAsync(this)
         takeOverlayAsk(intent)
     }
 }
