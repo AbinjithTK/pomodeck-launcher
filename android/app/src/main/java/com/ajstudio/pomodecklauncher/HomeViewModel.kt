@@ -14,6 +14,7 @@ import com.ajstudio.pomodecklauncher.agents.AgentRunner
 import com.ajstudio.pomodecklauncher.data.AppEntry
 import com.ajstudio.pomodecklauncher.data.Apps
 import com.ajstudio.pomodecklauncher.data.Ghosts
+import com.ajstudio.pomodecklauncher.home.UsageMeter
 import com.ajstudio.pomodecklauncher.data.Memory
 import com.ajstudio.pomodecklauncher.data.SqliteUsageStore
 import com.ajstudio.pomodecklauncher.data.TaskNotifier
@@ -96,6 +97,10 @@ data class HomeState(
     val undoLabel: String = com.ajstudio.pomodecklauncher.home.UndoLabel.GENERIC,
     /** Changes each time home is shown; haunted apps play one ghost hop. */
     val hopTick: Long = 0L,
+    /** Today's time on screen per package, as a share of an hour. Empty without Usage access. Stays on the phone. */
+    val usage: Map<String, Float> = emptyMap(),
+    /** Packages used a lot today: outlined in red on home. */
+    val heavy: Set<String> = emptySet(),
 )
 
 /** One "Working on" card in the Deck. */
@@ -281,6 +286,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     fun onHomeShown() {
         homeVisits++
         _state.value = _state.value.copy(hopTick = homeVisits.toLong())
+        refreshUsage()
         overlayCheck()
         val now = System.currentTimeMillis()
         viewModelScope.launch { checkHelpers() }
@@ -493,6 +499,42 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     // --- Haunted apps ---
     private var dodgeSeed = 0
 
+    /** Today's totals from Android's own usage stats, read only, only with Usage access on. */
+    private fun refreshUsage() {
+        viewModelScope.launch {
+            val (usage, heavy) = withContext(Dispatchers.IO) {
+                runCatching {
+                    if (!Ghosts.hasAccess(ctx)) return@runCatching emptyMap<String, Float>() to emptySet<String>()
+                    val um = ctx.getSystemService(android.app.usage.UsageStatsManager::class.java)
+                    val start = Calendar.getInstance().apply { set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0) }.timeInMillis
+                    val ms = um.queryAndAggregateUsageStats(start, System.currentTimeMillis()).mapValues { it.value.totalTimeInForeground }
+                    val shown = (_state.value.apps + _state.value.dock).map { it.component.packageName }.toSet()
+                    val mine = ms.filterKeys { it in shown && it != ctx.packageName }
+                    val roles = com.ajstudio.pomodecklauncher.domain.RoleModel(
+                        com.ajstudio.pomodecklauncher.agents.AgentRunner.categories(ctx, mine.keys), essentials = _state.value.dock.map { it.component.packageName }.toSet())
+                    mine.mapValues { UsageMeter.share(it.value) } to
+                        mine.filter { UsageMeter.heavy(it.value, roles.role(it.key)) }.keys
+                }.getOrDefault(emptyMap<String, Float>() to emptySet())
+            }
+            _state.value = _state.value.copy(usage = usage, heavy = heavy)
+        }
+    }
+
+    /**
+     * A haunted app slipping away: a short wait so the icon can turn into its ghost, then it really moves
+     * to another place on the same page. Saved like a drag, so Undo puts it back.
+     */
+    private fun slipAway(app: AppEntry) {
+        viewModelScope.launch {
+            delay(200)
+            val s = _state.value
+            val c = caps ?: return@launch
+            val from = s.apps.indexOf(app).takeIf { it >= 0 } ?: return@launch
+            val to = com.ajstudio.pomodecklauncher.home.Reorder.randomSlot(from, s.apps.size, c, kotlin.random.Random) ?: return@launch
+            commitLayout(com.ajstudio.pomodecklauncher.home.Reorder.move(s.apps, from, to), s.dock, s.essentials)
+        }
+    }
+
     /** A tap on a haunted app. The UI animates the result; Pomo says a line about it. */
     fun tapHaunted(app: AppEntry): HauntTracker.Result {
         val now = System.currentTimeMillis()
@@ -502,6 +544,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         when (r) {
             is HauntTracker.Result.Dodge -> {
                 say(HauntLines.dodge(r.n, dodgeSeed++), Kind.REACTION, mood = Mood.SPOOKY, ttlMs = 3_500)
+                if (!_state.value.editing && app in _state.value.apps) slipAway(app)
                 // Check back after the tap window: if no third tap came, the user walked away.
                 viewModelScope.launch { delay(8_500); recordGiveUps(System.currentTimeMillis()) }
             }

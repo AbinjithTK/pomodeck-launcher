@@ -1,6 +1,9 @@
 package com.ajstudio.pomodecklauncher.home
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.ui.geometry.lerp
+import kotlinx.coroutines.launch
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
@@ -143,6 +146,9 @@ class LiftBridge {
     fun drop() { onDrop?.invoke(); app = null }
 }
 
+/** A dropped icon gliding from where the finger let go [from] to its place [to]. */
+private data class Landing(val app: AppEntry, val fromDock: Boolean, val from: Offset, val to: Offset, val id: Long)
+
 private sealed class Held {
     data class Icon(val app: AppEntry, val fromDock: Boolean) : Held()
     data class Chip(val id: String) : Held()
@@ -183,6 +189,11 @@ fun EditHome(
     var origin by remember { mutableStateOf(Offset.Zero) }
     var width by remember { mutableStateOf(1f) }
     var pagerRect by remember { mutableStateOf(Rect.Zero) }
+    // Pick up: the icon turns into the ghost (morph 0 to 1) and floats up (rise 0 to 1). Put down: both go back to 0.
+    val morph = remember { Animatable(0f) }
+    val rise = remember { Animatable(0f) }
+    val landT = remember { Animatable(0f) }
+    var landing by remember { mutableStateOf<Landing?>(null) }
     val dockRects = remember { HashMap<Int, Rect>() }
     val chipRects = remember { HashMap<String, Rect>() }
     val cols = state.look.columns
@@ -245,6 +256,21 @@ fun EditHome(
         }
     }
 
+    /** Where the floating ghost should come down for [app] in [a]: its slot on the page in view, or its dock place. */
+    fun landingAnchor(app: AppEntry, a: Reorder.Arrangement<AppEntry>): Offset {
+        val drop = with(density) { 22.dp.toPx() }
+        val d = a.dock.indexOf(app)
+        if (d >= 0) dockRects[d]?.let { r -> val l = local(r); return Offset(l.center.x, l.top + drop) }
+        val i = a.grid.indexOf(app)
+        if (i < 0 || Reorder.pageOf(i, capsNow) != pageNow) return pos
+        val s = i - Reorder.pageStart(pageNow, capsNow)
+        val r = local(pagerRect)
+        val hPad = with(density) { 16.dp.toPx() }
+        val cellW = (r.width - 2 * hPad) / cols
+        val top = if (pageNow == 0) with(density) { ClockHeight.toPx() } else 0f
+        return Offset(r.left + hPad + cellW * (s % cols) + cellW / 2, r.top + top + with(density) { HomeCell.toPx() } * (s / cols) + drop)
+    }
+
     fun drop() {
         val h = held
         var a = Reorder.Arrangement(gridNow, dockNow)
@@ -259,6 +285,7 @@ fun EditHome(
                 a = Reorder.gridToDock(a, gridNow.indexOf(h.app), hoverDock)
             }
         }
+        if (h is Held.Icon) landing = Landing(h.app, h.fromDock, pos, landingAnchor(h.app, a), System.nanoTime())
         held = null; hoverDock = -1; edgeZone = 0
         grid = a.grid; dock = a.dock
         val o = orig
@@ -271,6 +298,23 @@ fun EditHome(
         lift.onDrop = { if (held != null) drop() }
         lift.app?.let { held = Held.Icon(it, lift.fromDock); pos = lift.pos - origin }
         onDispose { lift.onMove = null; lift.onDrop = null }
+    }
+
+    LaunchedEffect((held as? Held.Icon)?.app) {
+        if (held !is Held.Icon) return@LaunchedEffect
+        landing = null
+        if (still) { morph.snapTo(1f); rise.snapTo(1f); return@LaunchedEffect }
+        launch { morph.animateTo(1f, tween(260)) }
+        rise.animateTo(1f, spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow))
+    }
+    LaunchedEffect(landing?.id) {
+        if (landing == null) return@LaunchedEffect
+        if (still) { morph.snapTo(0f); rise.snapTo(0f); landing = null; return@LaunchedEffect }
+        landT.snapTo(0f)
+        launch { rise.animateTo(0f, tween(240)) }
+        launch { morph.animateTo(0f, tween(300)) }
+        landT.animateTo(1f, spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium))
+        landing = null
     }
 
     // Hold at a side edge while dragging an icon to turn the page.
@@ -331,7 +375,7 @@ fun EditHome(
                                 val at by animateIntOffsetAsState(
                                     target, if (still) snap() else spring(stiffness = Spring.StiffnessMediumLow), label = "slot",
                                 )
-                                val lifted = (held as? Held.Icon)?.app == app
+                                val lifted = (held as? Held.Icon)?.app == app || landing?.app == app
                                 Box(
                                     Modifier.offset { at }.size(cellW, HomeCell).then(if (lifted) Modifier else Modifier.wiggle(still, i)),
                                     contentAlignment = Alignment.TopCenter,
@@ -368,23 +412,32 @@ fun EditHome(
                     if (next != ess) { ess = next; onCommit(grid, dock, next) }
                 }
             }, rects = chipRects, dragging = (held as? Held.Chip)?.id)
-            Box(Modifier.padding(horizontal = 16.dp)) { EditDock(dock, original, hoverDock, (held as? Held.Icon)?.takeIf { it.fromDock }?.app, still, dockRects) }
+            Box(Modifier.padding(horizontal = 16.dp)) { EditDock(dock, original, hoverDock, (held as? Held.Icon)?.takeIf { it.fromDock }?.app ?: landing?.app, still, dockRects) }
         }
 
         // The icon under the finger: lifted, a little larger, hovering. Reduced motion keeps it still.
-        (held as? Held.Icon)?.let { h ->
+        // Picked up it turns into a little ghost and floats above the finger; put down it glides into its place and is the icon again.
+        val flying = (held as? Held.Icon)?.let { it.app to it.fromDock } ?: landing?.let { it.app to it.fromDock }
+        flying?.let { (app, fromDock) ->
             val hover = if (still) 0f else rememberInfiniteTransition(label = "hover").animateFloat(
-                initialValue = -2.5f, targetValue = 2.5f,
+                initialValue = -3f, targetValue = 3f,
                 animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Reverse), label = "bob",
             ).value
+            val anchor = landing?.let { lerp(it.from, it.to, landT.value) } ?: pos
             Box(
-                Modifier.offset { IntOffset((pos.x - 40.dp.toPx()).roundToInt(), (pos.y - 52.dp.toPx()).roundToInt()) }
+                Modifier.offset {
+                    IntOffset((anchor.x - 40.dp.toPx()).roundToInt(), (anchor.y - (22f + 30f * rise.value).dp.toPx()).roundToInt())
+                }
                     .size(80.dp, 90.dp).graphicsLayer {
-                        scaleX = 1.18f; scaleY = 1.18f; alpha = 0.92f
-                        translationY = hover.dp.toPx(); rotationZ = hover * 0.8f
+                        val s = 1f + 0.18f * rise.value
+                        scaleX = s; scaleY = s
+                        translationY = (hover * rise.value).dp.toPx(); rotationZ = hover * 1.2f * rise.value
                     },
                 contentAlignment = Alignment.TopCenter,
-            ) { AppTile(h.app, showLabel = !h.fromDock, still = true, original = original, tint = if (h.fromDock) Green else TextMain, halloween = false) {} }
+            ) {
+                AppTile(app, showLabel = !fromDock, still = true, original = original, tint = if (fromDock) Green else TextMain,
+                    halloween = false, morph = morph.value) {}
+            }
         }
     }
 }

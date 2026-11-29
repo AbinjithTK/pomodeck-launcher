@@ -50,6 +50,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.zIndex
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -62,8 +64,16 @@ import com.ajstudio.pomodecklauncher.home.EditActions
 import com.ajstudio.pomodecklauncher.home.EditHome
 import com.ajstudio.pomodecklauncher.home.EssentialsBar
 import com.ajstudio.pomodecklauncher.home.LiftBridge
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateIntOffsetAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -111,6 +121,8 @@ fun HomeScreen(
     val editingNow by rememberUpdatedState(state.editing)
     val longPressNow by rememberUpdatedState(onLongPress)
     val startEdit by rememberUpdatedState(edit.start)
+    val doneEdit by rememberUpdatedState(edit.done)
+    val density = LocalDensity.current
     // A tile's own long-press marks it; with no finger down (a screen reader action) it asks at once.
     val tileLong: (AppEntry, Boolean) -> Unit = { app, dock ->
         if (hold.pressing) { hold.pending = app to dock } else { onLongPress(app) }
@@ -124,27 +136,37 @@ fun HomeScreen(
                     if (editingNow) return@awaitEachGesture
                     hold.pressing = true; hold.pending = null
                     var lifted = false
+                    var moved = false
+                    var last = down.position
                     try {
                         while (true) {
-                            val ev = awaitPointerEvent(PointerEventPass.Initial)
-                            val c = ev.changes.firstOrNull { it.id == down.id } ?: break
-                            val up = c.changedToUpIgnoreConsumed() || !c.pressed
+                            // Wake every 40 ms too, so the icon lifts the moment the hold is recognised, even with a still finger.
+                            val ev = withTimeoutOrNull(40) { awaitPointerEvent(PointerEventPass.Initial) }
                             val p = hold.pending
-                            if (p == null) { if (up) break else continue }
-                            // From here this finger is moving an app: the pager and swipe-to-search stay still.
-                            c.consume()
-                            if (up) break
-                            if (!lifted && (c.position - down.position).getDistance() > viewConfiguration.touchSlop) {
+                            if (p != null && !lifted) {
                                 lifted = true
-                                lift.start(p.first, p.second, c.position + rootOrigin)
+                                lift.start(p.first, p.second, last + rootOrigin)
                                 startEdit()
                             }
-                            if (lifted) lift.move(c.position + rootOrigin)
+                            if (ev == null) continue
+                            val c = ev.changes.firstOrNull { it.id == down.id } ?: break
+                            val up = c.changedToUpIgnoreConsumed() || !c.pressed
+                            if (!lifted) { if (up) break else continue }
+                            // From here this finger carries an app: the pager and swipe-to-search stay still.
+                            c.consume()
+                            if (up) break
+                            last = c.position
+                            if ((c.position - down.position).getDistance() > viewConfiguration.touchSlop) moved = true
+                            lift.move(c.position + rootOrigin)
                         }
                     } finally { hold.pressing = false }
                     val p = hold.pending
                     hold.pending = null
-                    if (lifted) lift.drop() else if (p != null) longPressNow(p.first)
+                    when {
+                        lifted && moved -> lift.drop()
+                        // Held and let go in place: it settles back, and Pomo asks what to do with it, as before.
+                        lifted -> { lift.drop(); doneEdit(); p?.let { longPressNow(it.first) } }
+                    }
                 }
             },
     ) {
@@ -176,26 +198,28 @@ fun HomeScreen(
                 val pager = rememberPagerState { pages.size }
                 Column(Modifier.fillMaxSize()) {
                     HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth(), beyondViewportPageCount = 1) { page ->
-                        Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+                        Box(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
                             if (page == 0) Clock()
-                            pages[page].chunked(cols).forEach { row ->
-                                Row(Modifier.fillMaxWidth().height(cell), verticalAlignment = Alignment.Top) {
-                                    row.forEachIndexed { col, app ->
-                                        val pkg = app.component.packageName
-                                        val haunted = pkg in state.haunted
-                                        // A haunted tile draws above its row, so its ghost hop shows over the neighbours.
-                                        Box(Modifier.weight(1f).zIndex(if (haunted) 1f else 0f), contentAlignment = Alignment.TopCenter) {
-                                            if (haunted) {
-                                                HauntedTile(app, onTap = { onTapHaunted(app) }, onLongPress = { onLongPress(app) }, still = still,
-                                                    col = col, cols = cols, cell = hopCell, hopTick = state.hopTick)
-                                            } else {
-                                                AppTile(app, showLabel = true, ghost = pkg in state.ghosts, still = still,
-                                                    original = state.look.icons == IconStyle.ORIGINAL, halloween = state.look.halloween,
-                                                    onLongClick = { tileLong(app, false) }) { onLaunch(app) }
-                                            }
+                            val top = if (page == 0) ClockHeight else 0.dp
+                            // Each icon sits at its slot and glides when the order changes (a drop, an ask, a haunted app slipping away).
+                            pages[page].forEachIndexed { i, app ->
+                                androidx.compose.runtime.key(app.component.flattenToString()) {
+                                    val pkg = app.component.packageName
+                                    val haunted = pkg in state.haunted
+                                    val target = with(density) { IntOffset((hopCell * (i % cols)).roundToPx(), (top + cell * (i / cols)).roundToPx()) }
+                                    val at by animateIntOffsetAsState(target, if (still) snap() else spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessLow), label = "slot")
+                                    // A haunted tile draws above the others, so its ghost shows over the neighbours.
+                                    Box(Modifier.offset { at }.size(hopCell, cell).zIndex(if (haunted) 1f else 0f), contentAlignment = Alignment.TopCenter) {
+                                        if (haunted) {
+                                            HauntedTile(app, onTap = { onTapHaunted(app) }, onLongPress = { onLongPress(app) }, still = still,
+                                                col = i % cols, cols = cols, cell = hopCell, hopTick = state.hopTick)
+                                        } else {
+                                            AppTile(app, showLabel = true, ghost = pkg in state.ghosts, still = still,
+                                                original = state.look.icons == IconStyle.ORIGINAL, halloween = state.look.halloween,
+                                                usage = state.usage[pkg], heavy = pkg in state.heavy,
+                                                onLongClick = { tileLong(app, false) }) { onLaunch(app) }
                                         }
                                     }
-                                    repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
                                 }
                             }
                         }
@@ -204,7 +228,7 @@ fun HomeScreen(
                 }
             }
             EssentialsBar(state.essentials, editing = false, onTap = { id -> if (id == Essential.DECK) onOpenDeck() else searching = true })
-            Box(Modifier.padding(horizontal = 16.dp)) { Dock(state.dock, state.look.icons == IconStyle.ORIGINAL, onLaunch) { tileLong(it, true) } }
+            Box(Modifier.padding(horizontal = 16.dp)) { Dock(state.dock, state.look.icons == IconStyle.ORIGINAL, state.usage, state.heavy, onLaunch) { tileLong(it, true) } }
         }
 
         AllAppsSheet(
@@ -262,7 +286,10 @@ internal fun Clock() {
 }
 
 @Composable
-private fun Dock(apps: List<AppEntry>, original: Boolean, onLaunch: (AppEntry) -> Unit, onLongPress: (AppEntry) -> Unit) {
+private fun Dock(
+    apps: List<AppEntry>, original: Boolean, usage: Map<String, Float>, heavy: Set<String>,
+    onLaunch: (AppEntry) -> Unit, onLongPress: (AppEntry) -> Unit,
+) {
     if (apps.isEmpty()) return
     Row(
         Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 10.dp)
@@ -271,7 +298,11 @@ private fun Dock(apps: List<AppEntry>, original: Boolean, onLaunch: (AppEntry) -
             .padding(vertical = 12.dp),
         horizontalArrangement = Arrangement.SpaceEvenly,
     ) {
-        apps.forEach { AppTile(it, showLabel = false, tint = Green, still = true, original = original, onLongClick = { onLongPress(it) }) { onLaunch(it) } }
+        apps.forEach { a ->
+            val pkg = a.component.packageName
+            AppTile(a, showLabel = false, tint = Green, still = true, original = original, usage = usage[pkg], heavy = pkg in heavy,
+                onLongClick = { onLongPress(a) }) { onLaunch(a) }
+        }
     }
 }
 
@@ -279,6 +310,10 @@ private fun Dock(apps: List<AppEntry>, original: Boolean, onLaunch: (AppEntry) -
 @Composable
 internal fun AppTile(
     app: AppEntry, showLabel: Boolean, tint: Color = TextMain, ghost: Boolean = false, still: Boolean, original: Boolean = false, halloween: Boolean = true,
+    /** 0 is the icon, 1 is the floating ghost it turns into while picked up. */
+    morph: Float = 0f,
+    /** Time on screen today, as a share of an hour (null without Usage access). [heavy] outlines it in red. */
+    usage: Float? = null, heavy: Boolean = false,
     onLongClick: (() -> Unit)? = null, onClick: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -302,17 +337,33 @@ internal fun AppTile(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         val shape = RoundedCornerShape(18.dp)
+        val heavyNow = heavy && morph == 0f
         Box(
             Modifier.size(56.dp)
-                .then(if (ghost && halloween) Modifier.border(1.5.dp, TextMuted, shape) else Modifier.background(Surface2, shape)),
+                .then(
+                    when {
+                        morph > 0f -> Modifier.background(Surface2.copy(alpha = Surface2.alpha * (1f - morph)), shape)
+                        ghost && halloween -> Modifier.border(1.5.dp, TextMuted, shape)
+                        heavyNow -> Modifier.background(Surface2, shape).border(1.5.dp, PomoRed, shape)
+                        else -> Modifier.background(Surface2, shape)
+                    },
+                )
+                .semantics { contentDescription = app.label + (if (ghost) ", ghost" else "") + (if (heavyNow) ", used a lot today" else "") },
             contentAlignment = Alignment.Center,
         ) {
-            icon?.let { Image(it, contentDescription = if (ghost) "${app.label}, ghost" else app.label, modifier = Modifier.size(if (original) 42.dp else 30.dp)) }
+            if (morph > 0f) IconToGhost(icon, morph, original = original)
+            else icon?.let { Image(it, contentDescription = null, modifier = Modifier.size(if (original) 42.dp else 30.dp)) }
+        }
+        // Today's time on screen: a short line under the icon, longer the more it was used. Red when it is a lot.
+        if (usage != null && usage > 0.02f && morph == 0f) {
+            Box(Modifier.padding(top = 3.dp).width(28.dp).height(2.dp).background(Separator, RoundedCornerShape(1.dp))) {
+                Box(Modifier.width(28.dp * usage.coerceIn(0f, 1f)).height(2.dp).background(if (heavy) PomoRed else TextMuted, RoundedCornerShape(1.dp)))
+            }
         }
         if (showLabel) {
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(if (usage != null && usage > 0.02f && morph == 0f) 1.dp else 6.dp))
             Text(app.label, fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = TextMuted,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.graphicsLayer { alpha = 1f - morph })
         }
     }
 }

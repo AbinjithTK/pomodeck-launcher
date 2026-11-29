@@ -73,6 +73,16 @@ object Reorder {
 
     fun <T> inDock(a: Arrangement<T>, from: Int, slot: Int) = a.copy(dock = move(a.dock, from, slot))
 
+    /** Another place on the same page for a haunted app to slip to, or null when it is alone on its page. */
+    fun randomSlot(from: Int, size: Int, caps: Caps, rnd: kotlin.random.Random): Int? {
+        if (from !in 0 until size) return null
+        val page = pageOf(from, caps)
+        val start = pageStart(page, caps)
+        val end = minOf(size, start + if (page == 0) caps.first else caps.rest)
+        val choices = (start until end).filter { it != from }
+        return if (choices.isEmpty()) null else choices[rnd.nextInt(choices.size)]
+    }
+
     /** Where a typed ask ("move Maps to the dock") puts an app. Page numbers start at 1. */
     sealed class Spot {
         object Dock : Spot()

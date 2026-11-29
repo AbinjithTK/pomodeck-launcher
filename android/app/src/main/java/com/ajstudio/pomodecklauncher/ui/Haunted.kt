@@ -37,6 +37,8 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -104,18 +106,14 @@ fun HauntedTile(
         }
     }
 
-    fun dodge(tap: Offset, n: Int) = scope.launch {
-        val c = with(density) { Offset(tileSize.toPx() / 2, tileSize.toPx() / 2) }
-        var dir = c - tap
-        val len = sqrt(dir.x * dir.x + dir.y * dir.y)
-        dir = if (len < 4f) Offset(if (Random.nextBoolean()) 1f else -1f, -0.4f) else dir / len
-        val dist = with(density) { (34 + 14 * n).dp.toPx() }
-        launch { flicker.animateTo(0.15f, tween(90)); flicker.animateTo(0.85f, tween(140)); flicker.animateTo(0.3f, tween(90)); flicker.animateTo(1f, tween(220)) }
-        launch { tilt.animateTo(if (dir.x > 0) 10f else -10f, tween(180)); tilt.animateTo(0f, spring(Spring.DampingRatioMediumBouncy)) }
-        // Slips away and is back in about 600 ms, so three quick taps can still land on it.
-        offset.animateTo(dir * dist, tween(160))
-        delay(120)
-        offset.animateTo(Offset.Zero, spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium))
+    // A tap: it turns into its ghost, the home screen moves it to a new place (see HomeViewModel.slipAway), and it is the icon again there.
+    val ghostT = remember { Animatable(0f) }
+    fun slip() = scope.launch {
+        if (still) return@launch
+        launch { tilt.animateTo(12f, tween(160)); tilt.animateTo(-8f, tween(200)); tilt.animateTo(0f, spring(Spring.DampingRatioMediumBouncy)) }
+        ghostT.animateTo(1f, tween(200))
+        delay(750)
+        ghostT.animateTo(0f, tween(320))
     }
 
     // Resting: a quick sideways "no" shiver, then it settles.
@@ -144,13 +142,14 @@ fun HauntedTile(
                     alpha = flicker.value * if (flicker.isRunning) 1f else idle
                 }
                 .size(tileSize)
-                .background(Surface2, RoundedCornerShape(18.dp))
-                .border(1.dp, Separator, RoundedCornerShape(18.dp))
+                .background(Surface2.copy(alpha = 1f - ghostT.value), RoundedCornerShape(18.dp))
+                .border(1.dp, Separator.copy(alpha = 1f - ghostT.value), RoundedCornerShape(18.dp))
+                .semantics { contentDescription = "${app.label}, haunted. Long-press to open now." }
                 .pointerInput(app.component) {
                     detectTapGestures(
                         onTap = { pos ->
                             when (val r = onTap()) {
-                                is HauntTracker.Result.Dodge -> { dodge(pos, r.n); hop() }
+                                is HauntTracker.Result.Dodge -> slip()
                                 is HauntTracker.Result.Resting -> shiver()
                                 HauntTracker.Result.Open -> Unit
                             }
@@ -160,7 +159,7 @@ fun HauntedTile(
                 },
             contentAlignment = Alignment.Center,
         ) {
-            icon?.let { Image(it, contentDescription = "${app.label}, haunted. Long-press to open now.", modifier = Modifier.size(30.dp)) }
+            IconToGhost(icon, ghostT.value)
         }
         }
         Spacer(Modifier.height(6.dp))
