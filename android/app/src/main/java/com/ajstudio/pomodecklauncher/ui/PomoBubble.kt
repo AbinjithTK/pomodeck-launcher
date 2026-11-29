@@ -1,122 +1,265 @@
 package com.ajstudio.pomodecklauncher.ui
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.ui.semantics.onClick
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.ajstudio.pomodecklauncher.domain.Kind
+import com.ajstudio.pomodecklauncher.domain.Mood
+import com.ajstudio.pomodecklauncher.domain.Say
+import com.ajstudio.pomodecklauncher.domain.SayAction
+import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
-data class PomoAction(val label: String, val onClick: () -> Unit)
+// Speech bubble colours: light bubble, dark words, like a comic. Easy to read over any wallpaper.
+private val BubbleBg = Color(0xFFE8EAED)
+private val BubbleText = Color(0xFF040507)
+private val BubbleMuted = Color(0xFF5B6472)
 
 /**
- * Pomo as a floating assistant button, like AssistiveTouch: drag it anywhere, it snaps to
- * the nearest edge, tap it to open a small menu of shortcuts.
- * This version lives on the launcher's own screen. A system-wide overlay over other apps
- * needs the "display over other apps" permission and is a later step.
+ * Pomo, the side agent. A face that sits half-tucked into the screen edge (drag it to move),
+ * and a speech bubble that pops out beside it when Pomo has something to say.
+ * Tap the face with nothing showing and the bubble asks "What do you need?" with a small
+ * field inside it. There is no other chat box on the home screen.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun PomoBubble(actions: List<PomoAction>, modifier: Modifier = Modifier) {
+fun PomoLayer(
+    say: Say?,
+    asking: Boolean,
+    onAction: (SayAction) -> Unit,
+    onDismiss: () -> Unit,
+    onSubmit: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     BoxWithConstraints(modifier) {
         val density = LocalDensity.current
-        val bubble = 56.dp
-        val maxX = with(density) { (maxWidth - bubble).toPx() }
-        val maxY = with(density) { (maxHeight - bubble).toPx() }
-        // Starts half tucked into the right edge, like AssistiveTouch, so it covers less.
-        val tuck = with(density) { (bubble / 2).toPx() }
-        var x by remember { mutableFloatStateOf(maxX + tuck) }
-        var y by remember { mutableFloatStateOf(maxY * 0.62f) }
-        var open by remember { mutableStateOf(false) }
+        val face = 64.dp
+        val facePx = with(density) { face.toPx() }
+        val maxX = with(density) { maxWidth.toPx() } - facePx
+        val maxY = with(density) { maxHeight.toPx() } - facePx
+        val tuck = facePx * 0.42f
+        val margin = with(density) { 10.dp.toPx() }
 
-        Box(
-            Modifier
-                .offset { IntOffset(x.roundToInt(), y.roundToInt()) }
-                .size(bubble)
-                .shadow(8.dp, CircleShape)
-                .background(PomoRed, CircleShape)
-                .semantics {
-                    contentDescription = "Pomo assistant. Tap for shortcuts, drag to move."
-                    onClick { open = !open; true }
-                }
-                // Separate detectors: a plain clickable next to a drag detector did not fire on device.
-                .pointerInput(Unit) { detectTapGestures(onTap = { open = !open }) }
-                .pointerInput(maxX, maxY) {
-                    detectDragGestures(
-                        onDragStart = { open = false },
-                        onDragEnd = { x = if (x < maxX / 2) -tuck else maxX + tuck },
-                    ) { change, drag ->
-                        change.consume()
-                        x = (x + drag.x).coerceIn(-tuck, maxX + tuck)
-                        y = (y + drag.y).coerceIn(0f, maxY)
-                    }
-                },
-            contentAlignment = Alignment.Center,
-        ) {
-            Text("P", color = androidx.compose.ui.graphics.Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        var onRight by remember { mutableStateOf(true) }
+        var y by remember { mutableFloatStateOf(maxY * 0.58f) }
+        var dragX by remember { mutableStateOf<Float?>(null) }
+        var askOpen by remember { mutableStateOf(false) }
+        val showing = say != null || askOpen
+
+        // Pomo slides out of the edge to talk, and tucks back in when done.
+        val peek by animateFloatAsState(if (showing) 1f else 0f, spring(0.6f, Spring.StiffnessLow), label = "peek")
+        val edgeX = if (onRight) (maxX + tuck) - peek * (tuck + margin) else -tuck + peek * (tuck + margin)
+        val x = dragX ?: edgeX
+
+        // A small hop each time a new line arrives.
+        val hop = remember { Animatable(1f) }
+        LaunchedEffect(say?.at) {
+            if (say != null) { hop.animateTo(1.14f, tween(110)); hop.animateTo(1f, spring(0.4f, Spring.StiffnessMedium)) }
         }
 
-        AnimatedVisibility(
-            visible = open,
-            enter = fadeIn() + scaleIn(initialScale = 0.9f),
-            exit = fadeOut() + scaleOut(targetScale = 0.9f),
-            modifier = Modifier.offset {
-                val menuW = with(density) { 200.dp.toPx() }
-                val left = if (x < maxX / 2) x + with(density) { 64.dp.toPx() } else x - menuW - with(density) { 8.dp.toPx() }
-                IntOffset(left.roundToInt(), (y - with(density) { 40.dp.toPx() }).coerceAtLeast(0f).roundToInt())
-            },
-        ) {
-            Column(
+        // Tap anywhere else closes a bubble that is waiting for an answer.
+        val needsAnswer = askOpen || (say != null && (say.buttons.isNotEmpty() || say.kind == Kind.PROMPT))
+        if (needsAnswer) {
+            Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, indication = null) {
+                if (askOpen) askOpen = false else onDismiss()
+            })
+        }
+
+        if (showing) {
+            val maxBubble = with(density) { (maxWidth - face - 28.dp).toPx() }
+            val bubbleW = minOf(maxBubble, with(density) { 290.dp.toPx() })
+            var bubbleH by remember { mutableIntStateOf(0) }
+            val faceCy = y + facePx / 2
+            val top = (faceCy - bubbleH * 0.7f).coerceIn(0f, (with(density) { maxHeight.toPx() } - bubbleH).coerceAtLeast(0f))
+            val left = if (onRight) x - bubbleW - margin else x + facePx + margin
+            val tailY = (faceCy - top).coerceIn(28f, (bubbleH - 28f).coerceAtLeast(28f))
+
+            val pop = remember { Animatable(0.6f) }
+            LaunchedEffect(say?.at, askOpen) { pop.snapTo(0.7f); pop.animateTo(1f, spring(0.55f, Spring.StiffnessMediumLow)) }
+
+            Box(
                 Modifier
-                    .size(width = 200.dp, height = (actions.size * 48 + 16).dp)
-                    .shadow(12.dp, RoundedCornerShape(24.dp))
-                    .background(Surface2, RoundedCornerShape(24.dp))
-                    .padding(8.dp),
-                verticalArrangement = Arrangement.spacedBy(0.dp),
+                    .offset { IntOffset(left.roundToInt(), top.roundToInt()) }
+                    .width(with(density) { bubbleW.toDp() })
+                    .onSizeChanged { bubbleH = it.height }
+                    .graphicsLayer {
+                        scaleX = pop.value; scaleY = pop.value; alpha = ((pop.value - 0.6f) / 0.4f).coerceIn(0f, 1f)
+                        transformOrigin = TransformOrigin(if (onRight) 1f else 0f, if (bubbleH > 0) tailY / bubbleH else 0.5f)
+                    },
             ) {
-                actions.forEach { a ->
-                    Text(
-                        a.label,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = TextMain,
-                        modifier = Modifier
-                            .clickable { open = false; a.onClick() }
-                            .padding(horizontal = 14.dp, vertical = 13.dp),
-                    )
+                // Tail pointing at Pomo.
+                Canvas(Modifier.size(1.dp).offset { IntOffset(if (onRight) bubbleW.roundToInt() else 0, 0) }) {
+                    val t = 9.dp.toPx(); val d = if (onRight) 1f else -1f
+                    drawPath(Path().apply {
+                        moveTo(0f, tailY - t); lineTo(d * t * 1.3f, tailY); lineTo(0f, tailY + t); close()
+                    }, BubbleBg)
+                }
+                Column(
+                    Modifier.fillMaxWidth().shadow(14.dp, RoundedCornerShape(22.dp))
+                        .background(BubbleBg, RoundedCornerShape(22.dp)).padding(horizontal = 16.dp, vertical = 14.dp),
+                ) {
+                    if (askOpen && say == null) AskInside(onSend = { askOpen = false; onSubmit(it) })
+                    else if (say != null) SayInside(say, onAction)
                 }
             }
         }
+
+        // The face.
+        Box(
+            Modifier
+                .offset { IntOffset(x.roundToInt(), y.roundToInt()) }
+                .graphicsLayer { scaleX = hop.value; scaleY = hop.value }
+                .shadow(10.dp, CircleShape)
+                .border(2.dp, if (showing) Green.copy(alpha = 0.7f) else Separator, CircleShape)
+                .semantics {
+                    contentDescription = "Pomo. Tap to ask, drag to move."
+                    onClick { if (say != null) onDismiss() else askOpen = !askOpen; true }
+                }
+                .pointerInput(Unit) {
+                    detectTapGestures(onTap = { if (say != null) onDismiss() else askOpen = !askOpen })
+                }
+                .pointerInput(maxX, maxY) {
+                    detectDragGestures(
+                        onDragStart = { dragX = x },
+                        onDragEnd = { onRight = (dragX ?: x) > maxX / 2; dragX = null },
+                        onDragCancel = { dragX = null },
+                    ) { change, drag ->
+                        change.consume()
+                        dragX = ((dragX ?: x) + drag.x).coerceIn(-tuck, maxX + tuck)
+                        y = (y + drag.y).coerceIn(0f, maxY)
+                    }
+                },
+        ) {
+            PomoFace(mood = if (asking) Mood.TALK else say?.mood ?: if (askOpen) Mood.TALK else null, size = face)
+        }
     }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SayInside(say: Say, onAction: (SayAction) -> Unit) {
+    // Words appear quickly, a few letters at a time, so Pomo reads as talking.
+    var shown by remember(say.at, say.text) { mutableIntStateOf(0) }
+    LaunchedEffect(say.at, say.text) {
+        while (shown < say.text.length) { shown = (shown + 2).coerceAtMost(say.text.length); delay(16) }
+    }
+    if (!say.chip.isNullOrBlank()) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 4.dp)) {
+            Box(Modifier.size(6.dp).background(if (say.chip == "cloud") Color(0xFF3C82E6) else Color(0xFF02A964), CircleShape))
+            Spacer(Modifier.width(5.dp))
+            Text(say.chip, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = BubbleMuted)
+        }
+    }
+    Box {
+        // The full text is laid out invisibly first so the bubble does not grow while typing.
+        Text(say.text, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, color = Color.Transparent)
+        Text(say.text.take(shown), fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, color = BubbleText)
+    }
+    if (say.buttons.isNotEmpty()) {
+        FlowRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            say.buttons.forEach { b -> BubblePill(b.label, b.primary) { onAction(b.action) } }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AskInside(onSend: (String) -> Unit) {
+    var text by remember { mutableStateOf("") }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { delay(150); runCatching { focus.requestFocus() } }
+    Text("What do you need?", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = BubbleText)
+    Box(
+        Modifier.fillMaxWidth().padding(top = 10.dp).background(Color.White, RoundedCornerShape(14.dp))
+            .border(1.dp, Color(0xFFD3D7DD), RoundedCornerShape(14.dp)).padding(horizontal = 12.dp, vertical = 10.dp),
+    ) {
+        if (text.isEmpty()) Text("Open an app, set a timer, ask...", fontSize = 14.sp, color = BubbleMuted)
+        BasicTextField(
+            value = text, onValueChange = { text = it }, singleLine = true,
+            textStyle = TextStyle(color = BubbleText, fontSize = 14.sp, fontWeight = FontWeight.Medium),
+            cursorBrush = SolidColor(BubbleText),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+            keyboardActions = KeyboardActions(onSend = { if (text.isNotBlank()) onSend(text) }),
+            modifier = Modifier.fillMaxWidth().focusRequester(focus),
+        )
+    }
+    FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        BubblePill("What's next?", false) { onSend("What should I do next for my goal?") }
+        BubblePill("5 min break", false) { onSend("set a break for 5 min") }
+        BubblePill("Quick note", false) { text = "note: " }
+    }
+}
+
+@Composable
+private fun BubblePill(label: String, primary: Boolean, onClick: () -> Unit) {
+    Text(
+        label, fontSize = 13.5.sp, fontWeight = FontWeight.Bold,
+        color = if (primary) Color(0xFF02140B) else BubbleText,
+        modifier = Modifier
+            .then(if (primary) Modifier.background(Green, RoundedCornerShape(99.dp))
+                  else Modifier.border(1.dp, Color(0xFFC3C8CF), RoundedCornerShape(99.dp)))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 9.dp),
+    )
 }

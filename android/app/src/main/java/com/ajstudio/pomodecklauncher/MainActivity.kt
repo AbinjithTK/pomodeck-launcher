@@ -23,30 +23,16 @@ class MainActivity : ComponentActivity() {
         )
         setContent {
             val state by vm.state.collectAsStateWithLifecycle()
-            // A launcher has nowhere to go "back" to; Back just closes a card.
+            // A launcher has nowhere to go "back" to; Back just closes Pomo's bubble.
             BackHandler { vm.dismiss() }
             HomeScreen(
                 state = state,
                 onLaunch = { Apps.launch(this, it) },
-                onSubmit = vm::submit,
-                onConfirm = vm::confirmPlan,
+                onLongPress = vm::longPress,
+                onTapHaunted = vm::tapHaunted,
+                onAction = vm::act,
                 onDismiss = vm::dismiss,
-                ghosts = com.ajstudio.pomodecklauncher.ui.GhostActions(
-                    line = vm::ghostLine,
-                    bringBack = vm::bringBack,
-                    layToRest = vm::layToRest,
-                    turnOn = vm::turnOnGhosts,
-                    dismissOffer = vm::dismissGhostOffer,
-                ),
-                haunt = com.ajstudio.pomodecklauncher.ui.HauntActions(
-                    isHaunted = vm::isHaunted,
-                    tap = vm::tapHaunted,
-                    openNow = vm::openAnyway,
-                    setHaunted = vm::setHaunted,
-                    insightButton = vm::insightButton,
-                    applyInsight = vm::applyInsight,
-                    dismissInsight = vm::dismissInsight,
-                ),
+                onSubmit = vm::submit,
             )
         }
     }

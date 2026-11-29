@@ -25,6 +25,8 @@ class PomoApp : Application() {
             Firebase.appCheck.installAppCheckProviderFactory(DebugAppCheckProviderFactory.getInstance())
             HybridAi.configured = true
         }
+        // Pomo's animated face. If the native library fails to load, PomoFace falls back to a circle.
+        runCatching { app.rive.runtime.kotlin.core.Rive.init(this) }
         // Local agents every 6 hours. Nothing they read leaves the phone.
         com.ajstudio.pomodecklauncher.agents.AgentRunner.schedule(this)
     }

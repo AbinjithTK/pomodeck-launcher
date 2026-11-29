@@ -68,6 +68,9 @@ dependencies {
     implementation("com.google.firebase:firebase-ai-ondevice:16.0.0-beta08")
     implementation("com.google.firebase:firebase-appcheck-debug:20.1.0")
 
+    // Pomo's face (the Rive mascot file is res/raw/pomo.riv).
+    implementation("app.rive:rive-android:11.17.0")
+
     // Background agent runs (local only).
     implementation("androidx.work:work-runtime-ktx:2.10.1")
 

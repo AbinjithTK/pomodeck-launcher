@@ -1,0 +1,85 @@
+package com.ajstudio.pomodecklauncher.domain
+
+/** How Pomo's face looks while a line is showing. */
+enum class Mood { CALM, TALK, HAPPY, SLEEPY, SPOOKY }
+
+/**
+ * Why Pomo is speaking. Higher [priority] wins the one speech bubble.
+ * Something the user asked for beats a reaction, which beats a notice, which beats small talk.
+ */
+enum class Kind(val priority: Int) { IDLE(1), NOTICE(2), REACTION(3), REPLY(4), PROMPT(5) }
+
+/** What a button in the speech bubble does. The view model carries it out. */
+sealed class SayAction {
+    data class OpenApp(val pkg: String) : SayAction()
+    data class Haunt(val pkg: String) : SayAction()
+    data class Unhaunt(val pkg: String) : SayAction()
+    data class BringBack(val pkg: String) : SayAction()
+    data class LayToRest(val pkg: String) : SayAction()
+    object TurnOnGhosts : SayAction()
+    object DismissGhostOffer : SayAction()
+    object ConfirmPlan : SayAction()
+    object ApplyInsight : SayAction()
+    object Dismiss : SayAction()
+}
+
+data class SayButton(val label: String, val action: SayAction, val primary: Boolean = false)
+
+/**
+ * One thing Pomo says in the bubble beside it.
+ * [chip] is the real answer source ("on phone" or "cloud"), or null when not an AI answer.
+ * [ttlMs] null means it stays until the user answers or dismisses it.
+ */
+data class Say(
+    val text: String,
+    val kind: Kind,
+    val at: Long,
+    val buttons: List<SayButton> = emptyList(),
+    val mood: Mood = Mood.TALK,
+    val chip: String? = null,
+    val ttlMs: Long? = null,
+) {
+    fun alive(now: Long) = ttlMs == null || now - at < ttlMs
+}
+
+/**
+ * The lines waiting to be said. Pure, so it can be tested.
+ * Each kind keeps only its newest line; the bubble shows the highest-priority live one.
+ */
+class SpeechQueue {
+    private val items = LinkedHashMap<Kind, Say>()
+
+    fun say(s: Say) { items[s.kind] = s }
+
+    fun current(now: Long): Say? {
+        items.values.removeAll { !it.alive(now) }
+        return items.values.maxWithOrNull(compareBy<Say>({ it.kind.priority }, { it.at }))
+    }
+
+    fun dismiss(kind: Kind) { items.remove(kind) }
+
+    /** Earliest moment a shown line runs out, so the caller knows when to look again. */
+    fun nextExpiry(now: Long): Long? =
+        items.values.mapNotNull { s -> s.ttlMs?.let { s.at + it } }.filter { it > now }.minOrNull()
+}
+
+/** Pomo's own words for haunted and ghost apps. Warm, short, asks rather than orders. */
+object HauntLines {
+    private val first = listOf("Boo. Sure about this one?", "Not so fast.", "Hmm, again?")
+    private val second = listOf("Last try. Still want it?", "One more tap and it's yours.", "Okay, okay. Once more?")
+
+    fun dodge(n: Int, seed: Int): String = (if (n <= 1) first else second)[Math.floorMod(seed, 3)]
+
+    fun opened(label: String) = "Fine, here's $label. See you soon."
+
+    fun gaveUp(label: String) = "You let $label go. Nice."
+
+    fun resting(label: String, msLeft: Long): String {
+        val min = ((msLeft + 59_999) / 60_000).coerceAtLeast(1)
+        return "$label is resting for $min more min. Open it anyway?"
+    }
+
+    fun offerHaunt(label: String) = "Haunt $label? It will slip away from your finger before it opens."
+
+    fun haunted(label: String) = "$label is haunted. Want to open it now, or let it be?"
+}

@@ -13,18 +13,16 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -45,31 +43,21 @@ import androidx.compose.ui.unit.sp
 import com.ajstudio.pomodecklauncher.data.AppEntry
 import com.ajstudio.pomodecklauncher.data.Apps
 import com.ajstudio.pomodecklauncher.domain.HauntTracker
-import com.ajstudio.pomodecklauncher.domain.Insight
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.sqrt
 import kotlin.random.Random
 
-class HauntActions(
-    val isHaunted: (AppEntry) -> Boolean,
-    val tap: (AppEntry) -> HauntTracker.Result,
-    val openNow: (AppEntry) -> Unit,
-    val setHaunted: (AppEntry, Boolean) -> Unit,
-    val insightButton: (Insight) -> String?,
-    val applyInsight: (Insight) -> Unit,
-    val dismissInsight: () -> Unit,
-)
-
 /**
  * A haunted app. Tapping it makes the icon slip away from the finger (away from where you
  * touched), flicker like a ghost, and drift back. After two slips the next tap opens it.
- * Long-press always offers "Open now". It slows you down; it never locks you out.
+ * Once opened it rests for a while: a tap then makes it shiver "no" and Pomo offers
+ * "Open anyway". Every so often it twitches by itself. Long-press always offers "Open now".
  */
 @Composable
-fun HauntedTile(app: AppEntry, onTap: () -> HauntTracker.Result, onLongPress: () -> Unit) {
+fun HauntedTile(app: AppEntry, onTap: () -> HauntTracker.Result, onLongPress: () -> Unit, still: Boolean) {
     val context = LocalContext.current
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
@@ -86,6 +74,15 @@ fun HauntedTile(app: AppEntry, onTap: () -> HauntTracker.Result, onLongPress: ()
     )
     val tileSize = 56.dp
 
+    // Now and then the icon twitches on its own, as if something is inside.
+    if (!still) LaunchedEffect(app.component) {
+        while (true) {
+            delay(Random.nextLong(6_000, 14_000))
+            if (offset.isRunning || tilt.isRunning) continue
+            tilt.animateTo(7f, tween(70)); tilt.animateTo(-6f, tween(90)); tilt.animateTo(0f, spring(0.3f))
+        }
+    }
+
     fun dodge(tap: Offset, n: Int) = scope.launch {
         val c = with(density) { Offset(tileSize.toPx() / 2, tileSize.toPx() / 2) }
         var dir = c - tap
@@ -97,6 +94,14 @@ fun HauntedTile(app: AppEntry, onTap: () -> HauntTracker.Result, onLongPress: ()
         offset.animateTo(dir * dist, spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow))
         delay(700)
         offset.animateTo(Offset.Zero, spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessVeryLow))
+    }
+
+    // Resting: a quick sideways "no" shiver, then it settles.
+    fun shiver() = scope.launch {
+        val px = with(density) { 7.dp.toPx() }
+        launch { flicker.animateTo(0.45f, tween(120)); flicker.animateTo(1f, tween(400)) }
+        repeat(3) { offset.animateTo(Offset(px, 0f), tween(45)); offset.animateTo(Offset(-px, 0f), tween(45)) }
+        offset.animateTo(Offset.Zero, spring(0.5f))
     }
 
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(vertical = 2.dp)) {
@@ -112,7 +117,13 @@ fun HauntedTile(app: AppEntry, onTap: () -> HauntTracker.Result, onLongPress: ()
                 .border(1.dp, Separator, RoundedCornerShape(18.dp))
                 .pointerInput(app.component) {
                     detectTapGestures(
-                        onTap = { pos -> when (val r = onTap()) { is HauntTracker.Result.Dodge -> dodge(pos, r.n); else -> Unit } },
+                        onTap = { pos ->
+                            when (val r = onTap()) {
+                                is HauntTracker.Result.Dodge -> dodge(pos, r.n)
+                                is HauntTracker.Result.Resting -> shiver()
+                                HauntTracker.Result.Open -> Unit
+                            }
+                        },
                         onLongPress = { onLongPress() },
                     )
                 },
@@ -124,66 +135,4 @@ fun HauntedTile(app: AppEntry, onTap: () -> HauntTracker.Result, onLongPress: ()
         Text(app.label, fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = TextMuted,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
-}
-
-@Composable
-fun HauntCard(
-    app: AppEntry, haunted: Boolean,
-    onHaunt: () -> Unit, onUnhaunt: () -> Unit, onOpenNow: () -> Unit, onCancel: () -> Unit,
-) {
-    Column(Modifier.fillMaxWidth().background(Surface1, RoundedCornerShape(24.dp)).padding(16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            PomoFace(28)
-            Spacer(Modifier.size(8.dp))
-            Text(app.label, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = TextMuted)
-        }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            if (haunted) "${app.label} is haunted. Open it now, or stop haunting it?"
-            else "Haunt ${app.label}? It will slip away from your finger twice before it opens.",
-            fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = TextMain,
-        )
-        Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (haunted) {
-                CardPill("Open now", filled = true, onClick = onOpenNow)
-                CardPill("Stop haunting", filled = false, onClick = onUnhaunt)
-            } else {
-                CardPill("Haunt it", filled = true, onClick = onHaunt)
-            }
-            CardPill("Cancel", filled = false, onClick = onCancel)
-        }
-    }
-}
-
-@Composable
-fun InsightCard(text: String, button: String?, onButton: () -> Unit, onDismiss: () -> Unit) {
-    Column(Modifier.fillMaxWidth().background(Surface1, RoundedCornerShape(24.dp)).padding(16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            PomoFace(28)
-            Spacer(Modifier.size(8.dp))
-            Text("Pomo noticed", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = TextMuted)
-            Spacer(Modifier.size(8.dp))
-            Box(Modifier.size(6.dp).background(Green, RoundedCornerShape(3.dp)))
-            Spacer(Modifier.size(4.dp))
-            Text("on phone", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = TextMuted)
-        }
-        Spacer(Modifier.height(8.dp))
-        Text(text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = TextMain)
-        Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (button != null) CardPill(button, filled = true, onClick = onButton)
-            CardPill("Got it", filled = button == null, onClick = onDismiss)
-        }
-    }
-}
-
-@Composable
-private fun CardPill(text: String, filled: Boolean, onClick: () -> Unit) {
-    Text(
-        text, fontSize = 14.sp, fontWeight = FontWeight.Bold,
-        color = if (filled) Bg else TextMain,
-        modifier = Modifier
-            .background(if (filled) Green else Surface2, RoundedCornerShape(99.dp))
-            .pointerInput(Unit) { detectTapGestures(onTap = { onClick() }) }
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-    )
 }

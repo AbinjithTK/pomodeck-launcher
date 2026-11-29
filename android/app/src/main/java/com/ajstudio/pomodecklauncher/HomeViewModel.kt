@@ -7,21 +7,29 @@ import com.ajstudio.pomodecklauncher.actions.Action
 import com.ajstudio.pomodecklauncher.actions.ActionRunner
 import com.ajstudio.pomodecklauncher.actions.LocalParser
 import com.ajstudio.pomodecklauncher.actions.Plan
-import com.ajstudio.pomodecklauncher.ai.AiReply
 import com.ajstudio.pomodecklauncher.ai.HybridAi
 import com.ajstudio.pomodecklauncher.ai.Pomo
 import com.ajstudio.pomodecklauncher.ai.Source
+import com.ajstudio.pomodecklauncher.agents.AgentRunner
 import com.ajstudio.pomodecklauncher.data.AppEntry
 import com.ajstudio.pomodecklauncher.data.Apps
 import com.ajstudio.pomodecklauncher.data.Ghosts
 import com.ajstudio.pomodecklauncher.data.Memory
 import com.ajstudio.pomodecklauncher.data.SqliteUsageStore
-import com.ajstudio.pomodecklauncher.agents.AgentRunner
 import com.ajstudio.pomodecklauncher.domain.Dodge
+import com.ajstudio.pomodecklauncher.domain.HauntLines
 import com.ajstudio.pomodecklauncher.domain.HauntTracker
 import com.ajstudio.pomodecklauncher.domain.Insight
+import com.ajstudio.pomodecklauncher.domain.Kind
+import com.ajstudio.pomodecklauncher.domain.Mood
+import com.ajstudio.pomodecklauncher.domain.Say
+import com.ajstudio.pomodecklauncher.domain.SayAction
+import com.ajstudio.pomodecklauncher.domain.SayButton
+import com.ajstudio.pomodecklauncher.domain.SpeechQueue
 import com.ajstudio.pomodecklauncher.domain.SuggestedAction
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -31,35 +39,73 @@ import java.util.Calendar
 data class HomeState(
     val apps: List<AppEntry> = emptyList(),
     val dock: List<AppEntry> = emptyList(),
-    val pomoLine: AiReply? = null,
-    val plan: Plan? = null,
-    val answer: AiReply? = null,
+    /** What Pomo is saying in the bubble right now, if anything. */
+    val say: Say? = null,
     val asking: Boolean = false,
     val goal: String = "",
-    val onDeviceStatus: String = "",
     /** packageName -> last used time, for apps shown as ghosts. */
     val ghosts: Map<String, Long> = emptyMap(),
-    /** Show the one-time "turn on ghost apps" offer. */
-    val ghostOffer: Boolean = false,
     /** Apps the user chose to haunt: they slip away from the finger before opening. */
     val haunted: Set<String> = emptySet(),
-    /** Newest thing the local agents noticed, shown in Pomo's card until dismissed. */
-    val insight: Insight? = null,
 )
 
 class HomeViewModel(app: Application) : AndroidViewModel(app) {
     private val ctx get() = getApplication<Application>()
     private val store = SqliteUsageStore.get(app)
     private val tracker = HauntTracker()
+    private val speech = SpeechQueue()
+    private var plan: Plan? = null
+    private var insight: Insight? = null
     private val _state = MutableStateFlow(HomeState(goal = Memory.goal(app), haunted = store.haunted()))
     val state: StateFlow<HomeState> = _state
 
-    init {
-        viewModelScope.launch {
-            _state.value = _state.value.copy(onDeviceStatus = HybridAi.onDeviceStatus())
+    // --- Speech bubble ---
+    private var expiryJob: Job? = null
+
+    private fun say(s: Say) { speech.say(s); publish() }
+
+    private fun say(
+        text: String, kind: Kind, buttons: List<SayButton> = emptyList(),
+        mood: Mood = Mood.TALK, chip: String? = null, ttlMs: Long? = null,
+    ) = say(Say(text, kind, System.currentTimeMillis(), buttons, mood, chip, ttlMs))
+
+    private fun publish() {
+        val now = System.currentTimeMillis()
+        _state.value = _state.value.copy(say = speech.current(now))
+        expiryJob?.cancel()
+        speech.nextExpiry(now)?.let { at ->
+            expiryJob = viewModelScope.launch { delay(at - now + 50); publish() }
         }
     }
 
+    /** The user closed the bubble (tap outside, Back, or a "Not now" button). */
+    fun dismiss() {
+        _state.value.say?.let { s ->
+            if (s.kind == Kind.REPLY) plan = null
+            if (s.kind == Kind.NOTICE && insight != null) insight = null
+            speech.dismiss(s.kind)
+        }
+        publish()
+    }
+
+    /** A button in the bubble was pressed. */
+    fun act(a: SayAction) {
+        val app = { pkg: String -> (_state.value.apps + _state.value.dock).firstOrNull { it.component.packageName == pkg } }
+        when (a) {
+            is SayAction.OpenApp -> { dismiss(); app(a.pkg)?.let { openAnyway(it) } }
+            is SayAction.Haunt -> { dismiss(); app(a.pkg)?.let { setHaunted(it, true) } }
+            is SayAction.Unhaunt -> { dismiss(); app(a.pkg)?.let { setHaunted(it, false) } }
+            is SayAction.BringBack -> { dismiss(); app(a.pkg)?.let { bringBack(it) } }
+            is SayAction.LayToRest -> { dismiss(); ctx.startActivity(Ghosts.uninstallIntent(a.pkg)) }
+            SayAction.TurnOnGhosts -> { dismiss(); ctx.startActivity(Ghosts.accessIntent(ctx)) }
+            SayAction.DismissGhostOffer -> { Ghosts.dismissOffer(ctx); dismiss() }
+            SayAction.ConfirmPlan -> confirmPlan()
+            SayAction.ApplyInsight -> applyInsight()
+            SayAction.Dismiss -> dismiss()
+        }
+    }
+
+    // --- Apps ---
     private var loadingApps = false
     fun refreshApps() {
         if (loadingApps) return
@@ -72,130 +118,177 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 val grid = all.filter { it.component !in dockSet }
                 Triple(grid, d, Ghosts.find(ctx, grid))
             }
-            _state.value = _state.value.copy(
-                apps = apps, dock = dock, ghosts = ghosts,
-                ghostOffer = !Ghosts.hasAccess(ctx) && !Ghosts.offerDismissed(ctx),
-            )
+            _state.value = _state.value.copy(apps = apps, dock = dock, ghosts = ghosts)
             loadingApps = false
+            if (!Ghosts.hasAccess(ctx) && !Ghosts.offerDismissed(ctx)) {
+                say(
+                    "Want apps you stopped using to fade into ghosts? I'd need Usage access. It stays on this phone.",
+                    Kind.NOTICE,
+                    listOf(SayButton("Turn on", SayAction.TurnOnGhosts, primary = true), SayButton("Not now", SayAction.DismissGhostOffer)),
+                    mood = Mood.CALM,
+                )
+            } else {
+                if (insight == null) speech.dismiss(Kind.NOTICE)
+                publish()
+            }
         }
     }
+
+    fun launch(app: AppEntry) = Apps.launch(ctx, app)
 
     private var lastLineAt = 0L
     fun onHomeShown() {
         val now = System.currentTimeMillis()
         runAgents() // AgentRunner throttles itself
-        if (now - lastLineAt < 30 * 60_000 && _state.value.pomoLine != null) return
+        if (now - lastLineAt < 30 * 60_000) return
         lastLineAt = now
         val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
         val goal = _state.value.goal
-        // Show the hand-written line at once, then replace it with the model's if one answers.
-        _state.value = _state.value.copy(pomoLine = AiReply(Pomo.localLine(hour, goal), Source.LOCAL))
+        val mood = if (hour >= 22 || hour < 5) Mood.SLEEPY else Mood.CALM
+        // Say the hand-written line at once, then swap in the model's line if one answers.
+        say(Pomo.localLine(hour, goal), Kind.IDLE, mood = mood, ttlMs = 9_000)
         viewModelScope.launch {
             val reply = HybridAi.ask(Pomo.lineFor(hour, goal))
             if (reply.error == null && reply.text.isNotBlank()) {
-                _state.value = _state.value.copy(pomoLine = reply)
+                say(reply.text, Kind.IDLE, mood = mood, chip = reply.source.label(), ttlMs = 9_000)
             }
         }
     }
 
-    /** Typed text: first understood on the phone by rules (instant), else sent to the model. */
+    /** Typed into Pomo's bubble: first understood on the phone by rules (instant), else sent to the model. */
     fun submit(text: String) {
         val t = text.trim()
         if (t.isEmpty()) return
-        LocalParser.parse(t, _state.value.apps + _state.value.dock)?.let { plan ->
-            _state.value = _state.value.copy(plan = plan, answer = null)
+        LocalParser.parse(t, _state.value.apps + _state.value.dock)?.let { p ->
+            plan = p
+            val words = if (p.detail.isBlank()) p.title else "${p.title}. ${p.detail}"
+            say(words, Kind.REPLY, listOf(SayButton(p.button, SayAction.ConfirmPlan, primary = true), SayButton("Cancel", SayAction.Dismiss)),
+                chip = Source.LOCAL.label())
             return
         }
-        _state.value = _state.value.copy(asking = true, plan = null, answer = null)
+        plan = null
+        _state.value = _state.value.copy(asking = true)
+        say("Let me think...", Kind.REPLY, mood = Mood.TALK)
         viewModelScope.launch {
             val reply = HybridAi.ask(Pomo.askPrompt(t, _state.value.goal))
-            _state.value = _state.value.copy(asking = false, answer = reply)
+            _state.value = _state.value.copy(asking = false)
+            say(reply.error ?: reply.text, Kind.REPLY, listOf(SayButton("Thanks", SayAction.Dismiss)),
+                mood = if (reply.error != null) Mood.CALM else Mood.HAPPY, chip = reply.source.label())
         }
     }
 
-    fun confirmPlan() {
-        val plan = _state.value.plan ?: return
-        when (val a = plan.action) {
+    private fun confirmPlan() {
+        val p = plan ?: return dismiss()
+        plan = null
+        speech.dismiss(Kind.REPLY)
+        when (val a = p.action) {
             is Action.Note -> {
                 Memory.addNote(ctx, a.text)
-                _state.value = _state.value.copy(plan = null,
-                    pomoLine = AiReply("Saved. That's ${Memory.noteCount(ctx)} notes so far.", Source.LOCAL))
-                return
+                say("Saved. That's ${Memory.noteCount(ctx)} notes so far.", Kind.REACTION, mood = Mood.HAPPY, ttlMs = 4_000)
             }
             is Action.SetGoal -> {
                 Memory.setGoal(ctx, a.goal)
-                _state.value = _state.value.copy(plan = null, goal = a.goal,
-                    pomoLine = AiReply("Got it: ${a.goal}. I'll keep it in mind.", Source.LOCAL))
-                lastLineAt = 0
-                return
+                _state.value = _state.value.copy(goal = a.goal)
+                say("Got it: ${a.goal}. I'll keep it in mind.", Kind.REACTION, mood = Mood.HAPPY, ttlMs = 5_000)
             }
-            else -> ActionRunner.run(ctx, a)
+            else -> { publish(); ActionRunner.run(ctx, a) }
         }
-        _state.value = _state.value.copy(plan = null)
     }
 
-    fun dismiss() { _state.value = _state.value.copy(plan = null, answer = null) }
+    // --- Long-press: Pomo asks what to do with an app ---
+    fun longPress(app: AppEntry) {
+        val pkg = app.component.packageName
+        when {
+            pkg in _state.value.ghosts -> say(
+                Ghosts.line(app.label, _state.value.ghosts[pkg] ?: 0L), Kind.PROMPT,
+                listOf(SayButton("Bring back", SayAction.BringBack(pkg), primary = true),
+                    SayButton("Lay to rest", SayAction.LayToRest(pkg)), SayButton("Leave it", SayAction.Dismiss)),
+                mood = Mood.SPOOKY,
+            )
+            pkg in _state.value.haunted -> say(
+                HauntLines.haunted(app.label), Kind.PROMPT,
+                listOf(SayButton("Open now", SayAction.OpenApp(pkg), primary = true),
+                    SayButton("Stop haunting", SayAction.Unhaunt(pkg)), SayButton("Cancel", SayAction.Dismiss)),
+                mood = Mood.SPOOKY,
+            )
+            else -> say(
+                HauntLines.offerHaunt(app.label), Kind.PROMPT,
+                listOf(SayButton("Haunt it", SayAction.Haunt(pkg), primary = true), SayButton("Cancel", SayAction.Dismiss)),
+                mood = Mood.SPOOKY,
+            )
+        }
+    }
 
     // --- Ghost apps ---
-    fun turnOnGhosts() { ctx.startActivity(Ghosts.accessIntent(ctx)) }
-
-    fun dismissGhostOffer() {
-        Ghosts.dismissOffer(ctx)
-        _state.value = _state.value.copy(ghostOffer = false)
-    }
-
-    fun bringBack(app: AppEntry) {
+    private fun bringBack(app: AppEntry) {
         Ghosts.keep(ctx, app.component.packageName)
-        _state.value = _state.value.copy(
-            ghosts = _state.value.ghosts - app.component.packageName,
-            pomoLine = AiReply("${app.label} is back. I won't ghost it again.", Source.LOCAL),
-        )
+        _state.value = _state.value.copy(ghosts = _state.value.ghosts - app.component.packageName)
+        say("${app.label} is back. I won't ghost it again.", Kind.REACTION, mood = Mood.HAPPY, ttlMs = 4_000)
     }
-
-    fun layToRest(app: AppEntry) {
-        // Android's own uninstall screen; the user confirms there. The list refreshes on return.
-        ctx.startActivity(Ghosts.uninstallIntent(app.component.packageName))
-    }
-
-    fun ghostLine(app: AppEntry): String =
-        Ghosts.line(app.label, _state.value.ghosts[app.component.packageName] ?: 0L)
 
     // --- Haunted apps ---
-    fun isHaunted(app: AppEntry) = app.component.packageName in _state.value.haunted
+    private var dodgeSeed = 0
 
-    /** Called on a tap of a haunted app. The UI animates a dodge or opens the app. */
+    /** A tap on a haunted app. The UI animates the result; Pomo says a line about it. */
     fun tapHaunted(app: AppEntry): HauntTracker.Result {
         val now = System.currentTimeMillis()
+        val pkg = app.component.packageName
         recordGiveUps(now)
-        val r = tracker.tap(app.component.packageName, now)
-        if (r == HauntTracker.Result.Open) openAnyway(app)
+        val r = tracker.tap(pkg, now)
+        when (r) {
+            is HauntTracker.Result.Dodge -> {
+                say(HauntLines.dodge(r.n, dodgeSeed++), Kind.REACTION, mood = Mood.SPOOKY, ttlMs = 3_500)
+                // Check back after the tap window: if no third tap came, the user walked away.
+                viewModelScope.launch { delay(8_500); recordGiveUps(System.currentTimeMillis()) }
+            }
+            is HauntTracker.Result.Resting -> say(
+                HauntLines.resting(app.label, r.msLeft), Kind.PROMPT,
+                listOf(SayButton("Open anyway", SayAction.OpenApp(pkg), primary = true), SayButton("Leave it", SayAction.Dismiss)),
+                mood = Mood.SLEEPY,
+            )
+            HauntTracker.Result.Open -> {
+                say(HauntLines.opened(app.label), Kind.REACTION, mood = Mood.CALM, ttlMs = 2_500)
+                logDodge(pkg, now, true)
+                Apps.launch(ctx, app)
+            }
+        }
         return r
     }
 
-    /** Long-press "Open now", or the tap after the dodges. Always allowed. */
-    fun openAnyway(app: AppEntry) {
-        viewModelScope.launch(Dispatchers.IO) { store.addDodge(Dodge(app.component.packageName, System.currentTimeMillis(), true)) }
+    /** "Open now", "Open anyway", or a plain app. Always allowed. */
+    private fun openAnyway(app: AppEntry) {
+        val pkg = app.component.packageName
+        if (pkg in _state.value.haunted) {
+            tracker.opened(pkg, System.currentTimeMillis())
+            logDodge(pkg, System.currentTimeMillis(), true)
+        }
         Apps.launch(ctx, app)
     }
 
-    fun setHaunted(app: AppEntry, on: Boolean) {
-        store.setHaunted(app.component.packageName, on)
-        val set = store.haunted()
-        _state.value = _state.value.copy(
-            haunted = set,
-            insight = null,
-            pomoLine = AiReply(
-                if (on) "${app.label} is haunted now. It'll slip away twice before it opens. Long-press opens it straight away."
-                else "${app.label} is back to normal.",
-                Source.LOCAL,
-            ),
+    private fun setHaunted(app: AppEntry, on: Boolean) {
+        val pkg = app.component.packageName
+        store.setHaunted(pkg, on)
+        if (!on) tracker.wake(pkg)
+        insight = null
+        speech.dismiss(Kind.NOTICE)
+        _state.value = _state.value.copy(haunted = store.haunted())
+        say(
+            if (on) "${app.label} is haunted now. Tap it and see. Long-press opens it straight away."
+            else "${app.label} is back to normal.",
+            Kind.REACTION, mood = if (on) Mood.SPOOKY else Mood.HAPPY, ttlMs = 5_000,
         )
+    }
+
+    private fun logDodge(pkg: String, at: Long, opened: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) { store.addDodge(Dodge(pkg, at, opened)) }
     }
 
     private fun recordGiveUps(now: Long) {
         val gone = tracker.expire(now)
         if (gone.isEmpty()) return
-        viewModelScope.launch(Dispatchers.IO) { gone.forEach { store.addDodge(Dodge(it, now, false)) } }
+        gone.forEach { logDodge(it, now, false) }
+        val label = _state.value.apps.firstOrNull { it.component.packageName == gone.first() }?.label ?: return
+        say(HauntLines.gaveUp(label), Kind.REACTION, mood = Mood.HAPPY, ttlMs = 4_000)
     }
 
     // --- Local agents ---
@@ -205,23 +298,24 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             val report = withContext(Dispatchers.IO) {
                 runCatching { AgentRunner.run(ctx, foreground = true) }.getOrNull()
             }
-            report?.insights?.firstOrNull()?.let { _state.value = _state.value.copy(insight = it) }
+            val i = report?.insights?.firstOrNull() ?: return@launch
+            insight = i
+            val buttons = when (i.action) {
+                is SuggestedAction.Haunt -> listOf(SayButton("Haunt it", SayAction.ApplyInsight, primary = true), SayButton("Not now", SayAction.Dismiss))
+                else -> listOf(SayButton("Got it", SayAction.Dismiss))
+            }
+            say(i.text, Kind.NOTICE, buttons, mood = Mood.CALM, chip = Source.LOCAL.label())
         }
     }
 
-    fun dismissInsight() { _state.value = _state.value.copy(insight = null) }
-
-    fun applyInsight(i: Insight) {
+    private fun applyInsight() {
+        val i = insight ?: return dismiss()
+        insight = null
+        speech.dismiss(Kind.NOTICE)
         when (val a = i.action) {
-            is SuggestedAction.Haunt -> _state.value.apps.firstOrNull { it.component.packageName == a.pkg }
-                ?.let { setHaunted(it, true) }
-            is SuggestedAction.SetWindDown, SuggestedAction.ShowGhosts, null -> dismissInsight()
+            is SuggestedAction.Haunt -> _state.value.apps.firstOrNull { it.component.packageName == a.pkg }?.let { setHaunted(it, true) } ?: publish()
+            else -> publish()
         }
-    }
-
-    fun insightButton(i: Insight): String? = when (i.action) {
-        is SuggestedAction.Haunt -> "Haunt it"
-        else -> null
     }
 }
 
