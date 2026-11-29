@@ -43,7 +43,7 @@ object LocalParser {
         if (t.isEmpty()) return null
 
         TaskTemplates.match(t)?.let {
-            return Plan("Work on: $it", "Pomo makes a short plan, then nudges you each morning and checks in after each block. It asks before doing anything.", Action.StartTask(it), "Start")
+            return Plan("Work on: $it", "Pomo plans this with its cloud helper. Only the goal is sent.", Action.StartTask(it), "Start")
         }
         prefixed(t, "note")?.let { return Plan("Save note", it, Action.Note(it), "Save") }
         prefixed(t, "goal")?.let { return Plan("Set goal", it, Action.SetGoal(it), "Set") }

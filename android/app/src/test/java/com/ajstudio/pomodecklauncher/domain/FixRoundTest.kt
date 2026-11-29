@@ -51,8 +51,8 @@ class WarmCopyTest {
         val t = TaskItem(1, "Exam", TaskState.ACTIVE, 0, 0)
         val s = listOf(TaskStep(1, 1, 0, StepKind.THINK_BIG, "p", ""))
         assertEquals("Step 1 of 1. Waiting to retry.", TaskText.status(t, s, 0, retrying = true))
-        assertEquals("Step 1 of 1. Make a plan (cloud, goal text only).", TaskText.status(t, s, 0, retrying = false))
-        assertEquals("Paused at step 1 of 1.", TaskText.status(t.copy(state = TaskState.PAUSED), s, 0, retrying = true))
+        assertEquals("Step 1 of 1, cloud plan, goal text only.", TaskText.status(t, s, 0, retrying = false))
+        assertEquals("Paused. Step 1 of 1.", TaskText.status(t.copy(state = TaskState.PAUSED), s, 0, retrying = true))
     }
 
     @Test fun `privacy copy matches the consent rule`() {

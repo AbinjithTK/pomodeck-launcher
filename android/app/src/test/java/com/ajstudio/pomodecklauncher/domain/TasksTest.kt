@@ -147,8 +147,8 @@ class TaskPromptTest {
     @Test fun `status line is plain words`() {
         val t = TaskItem(1, "Exam", TaskState.ACTIVE, 0, 0)
         val s = listOf(TaskStep(1, 1, 0, StepKind.THINK_BIG, "p", "", StepState.DONE), TaskStep(2, 1, 1, StepKind.WAIT, "w", "at:09:00", dueAt = 5))
-        assertEquals("Step 2 of 2. Wait until 09:00.", TaskText.status(t, s, 0))
-        assertEquals("Paused at step 2 of 2.", TaskText.status(t.copy(state = TaskState.PAUSED), s, 0))
+        assertEquals("Step 2 of 2, next at 00:00.", TaskText.status(t, s, 0, zone = java.time.ZoneOffset.UTC))
+        assertEquals("Paused. Step 2 of 2.", TaskText.status(t.copy(state = TaskState.PAUSED), s, 0))
     }
 }
 
@@ -198,4 +198,28 @@ class SchemaTest {
         val sql = Schema.upgrade(2, 4)
         assertTrue(sql.none { it.contains("memories(") } && sql.any { it.contains("helpers(") })
     }
-}
+
+    @Test fun `greetings are stripped from replies`() {
+        assertEquals("Day 1 is arrays.", TaskPrompts.stripGreeting("Hi! I'm Pomo. Ready to prep for Friday? Day 1 is arrays."))
+        assertEquals("Try a short walk first.", TaskPrompts.stripGreeting("Hello there! Try a short walk first."))
+        assertEquals("Hi.", TaskPrompts.stripGreeting("Hi."))
+        assertEquals("Day 1 is arrays.", TaskPrompts.clean("  Hey! Day 1 is arrays."))
+    }
+
+    @Test fun `bubble is one or two short sentences`() {
+        assertEquals("One. Two.", TaskPrompts.bubble("Hi! One. Two. Three."))
+        assertTrue(TaskPrompts.bubble("a".repeat(400)).length <= 160)
+        assertEquals("Your 5-day plan is ready. It's on your Deck.", TaskPrompts.planReady(5))
+    }
+
+    @Test fun `progress says day and next time`() {
+        val t = TaskItem(1, "Exam", TaskState.ACTIVE, 0, 0)
+        val steps = TaskTemplates.prepare("Friday", java.time.LocalDate.of(2026, 11, 29)) // Friday is 5 days out
+        val s = steps.mapIndexed { i, n -> TaskStep(i.toLong(), 1, i, n.kind, n.text, n.arg) }
+        assertEquals("Making the plan, cloud plan, goal text only.", TaskText.status(t, s, 0))
+        val s1 = s.mapIndexed { i, x -> if (i == 0) x.copy(state = StepState.DONE) else x }
+        assertEquals("Day 1 of 5, next at 09:00.", TaskText.status(t, s1, 0))
+        assertEquals("Day 1 of 5. Waiting to retry.", TaskText.status(t, s1, 0, retrying = true))
+        val s2 = s.map { if (it.kind == StepKind.THINK_SMALL) it.copy(state = StepState.DONE) else it.copy(state = StepState.DONE) }
+        assertEquals("Day 5 of 5", TaskText.progress(s2))
+    }}

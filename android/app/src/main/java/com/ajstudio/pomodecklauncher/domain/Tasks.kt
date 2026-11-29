@@ -113,18 +113,36 @@ object TaskText {
         StepKind.THINK_BIG -> "Make a plan (cloud, goal text only)"
     }
 
-    /** One plain line for the Deck, e.g. "Step 3 of 9. Waiting until 09:00." */
-    fun status(task: TaskItem, steps: List<TaskStep>, now: Long, retrying: Boolean = false): String {
-        val total = steps.size
-        val done = TaskEngine.doneCount(steps)
+    /** Plain progress for the Deck, e.g. "Day 2 of 5, next at 09:00". Falls back to step counts for tasks with no check-ins. */
+    fun status(task: TaskItem, steps: List<TaskStep>, now: Long, retrying: Boolean = false, zone: ZoneId = ZoneId.systemDefault()): String {
+        val where = progress(steps)
         return when (task.state) {
             TaskState.DONE -> "Done."
             TaskState.CANCELLED -> "Stopped."
-            TaskState.PAUSED -> "Paused at step ${done + 1} of $total."
-            TaskState.ACTIVE -> if (retrying) "Step ${done + 1} of $total. Waiting to retry." else when (val n = TaskEngine.next(task, steps, homeShowing = true, now = now)) {
-                is Next.AskUser -> "Step ${done + 1} of $total. Waiting for you: ${n.step.text}"
-                is Next.WaitUntil, is Next.StartWait, is Next.WaitDue -> "Step ${done + 1} of $total. " + step(TaskEngine.current(steps)!!) + "."
-                else -> "Step ${done + 1} of $total. " + (TaskEngine.current(steps)?.let { step(it) } ?: "Finishing") + "."
+            TaskState.PAUSED -> "Paused. $where."
+            TaskState.ACTIVE -> if (retrying) "$where. Waiting to retry." else "$where, ${nextWords(steps, zone)}."
+        }
+    }
+
+    /** "Day 2 of 5", or "Making the plan" before day 1. Days are the check-ins in the plan. */
+    fun progress(steps: List<TaskStep>): String {
+        val days = steps.count { it.kind == StepKind.THINK_SMALL }
+        if (days == 0) return "Step ${TaskEngine.doneCount(steps) + 1} of ${steps.size}"
+        if (TaskEngine.current(steps)?.kind == StepKind.THINK_BIG) return "Making the plan"
+        val day = (steps.count { it.kind == StepKind.THINK_SMALL && it.state != StepState.PENDING } + 1).coerceAtMost(days)
+        return "Day $day of $days"
+    }
+
+    private fun nextWords(steps: List<TaskStep>, zone: ZoneId): String {
+        val cur = TaskEngine.current(steps) ?: return "finishing"
+        return when (cur.kind) {
+            StepKind.THINK_BIG -> "cloud plan, goal text only"
+            StepKind.THINK_SMALL -> "check-in on this phone"
+            StepKind.APP -> "waiting for you: ${cur.text.replaceFirstChar { it.lowercase() }}"
+            StepKind.WAIT -> {
+                val at = if (cur.dueAt > 0) java.time.Instant.ofEpochMilli(cur.dueAt).atZone(zone).toLocalTime().let { "%02d:%02d".format(it.hour, it.minute) }
+                else if (cur.arg.startsWith("at:")) cur.arg.removePrefix("at:") else null
+                if (at != null) "next at $at" else "next soon"
             }
         }
     }
@@ -139,14 +157,38 @@ object TaskPrompts {
 
     /** Cloud. Goal text and the step wording only: no usage, no notes, no memories. */
     fun big(goal: String, instruction: String): String =
-        (PERSONA + "Goal: ${goal.take(200)}\nTask: ${instruction.take(400)}\nAnswer in at most 120 words, plain text, short lines.").take(MAX_PROMPT_CHARS)
+        (PERSONA + "Goal: ${goal.take(200)}\nTask: ${instruction.take(400)}\nAnswer in at most 120 words, plain text, short lines. No greeting.").take(MAX_PROMPT_CHARS)
 
     /** Prefers the phone. Also goal text only, because it may fall back to the cloud on a phone without the model. */
     fun small(goal: String, instruction: String, plan: String?): String =
         (PERSONA + "Goal: ${goal.take(200)}\n" + (plan?.let { "Plan so far: ${it.take(500)}\n" } ?: "") +
-            "Task: ${instruction.take(400)}\nReply in at most 2 short sentences.").take(MAX_PROMPT_CHARS)
+            "Task: ${instruction.take(400)}\nReply in at most 2 short sentences. No greeting.").take(MAX_PROMPT_CHARS)
 
-    fun clean(result: String): String = result.trim().take(MAX_RESULT_CHARS)
+    fun clean(result: String): String = stripGreeting(result).take(MAX_RESULT_CHARS)
+
+    private val greeting = Regex("""^\s*(?:(?:hi|hello|hey)\b|good (?:morning|afternoon|evening)\b|i'?m pomo\b|i am pomo\b|ready to\b)[^.!?]*[.!?]+\s*""", RegexOption.IGNORE_CASE)
+
+    /** Drops opening greeting sentences ("Hi! I'm Pomo.", "Ready to prep?"). Keeps the text if nothing else is left. */
+    fun stripGreeting(text: String): String {
+        var s = text.trim()
+        var guard = 0
+        while (guard++ < 6) {
+            val m = greeting.find(s) ?: break
+            s = s.substring(m.range.last + 1)
+        }
+        return s.trim().ifBlank { text.trim() }
+    }
+
+    /** At most two short sentences, no greeting, for the speech bubble. */
+    fun bubble(text: String): String {
+        val parts = Regex("""[^.!?]+[.!?]+""").findAll(stripGreeting(text)).map { it.value.trim() }.take(2).toList()
+        val out = parts.joinToString(" ").ifBlank { stripGreeting(text) }
+        return if (out.length <= 160) out else out.take(157).trimEnd() + "..."
+    }
+
+    /** Bubble for a finished cloud plan. The plan itself stays on the Deck card. */
+    fun planReady(days: Int): String =
+        if (days > 0) "Your $days-day plan is ready. It's on your Deck." else "Your plan is ready. It's on your Deck."
 }
 
 /** Notifications are opt-in and never sent without the permission. */

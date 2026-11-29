@@ -29,6 +29,7 @@ import com.ajstudio.pomodecklauncher.domain.TaskItem
 import com.ajstudio.pomodecklauncher.domain.TaskState
 import com.ajstudio.pomodecklauncher.domain.TaskStep
 import com.ajstudio.pomodecklauncher.domain.TaskTemplates
+import com.ajstudio.pomodecklauncher.domain.TaskPrompts
 import com.ajstudio.pomodecklauncher.domain.TaskText
 import com.ajstudio.pomodecklauncher.domain.DeleteAll
 import com.ajstudio.pomodecklauncher.domain.Dodge
@@ -199,7 +200,8 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             _state.value = _state.value.copy(apps = apps, dock = dock, ghosts = ghostsShown())
             loadingApps = false
             refreshPicks()
-            if (!Ghosts.hasAccess(ctx) && !Ghosts.offerDismissed(ctx) && _state.value.look.ghosts == GhostMode.FADE) {
+            // Not over the grid on the very first visit: the offer waits for the second time home is shown.
+            if (homeVisits >= 2 && !Ghosts.hasAccess(ctx) && !Ghosts.offerDismissed(ctx) && _state.value.look.ghosts == GhostMode.FADE) {
                 say(
                     "Want apps you stopped using to fade into ghosts? I'd need Usage access. It stays on this phone.",
                     Kind.NOTICE,
@@ -243,7 +245,9 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     fun runPlan(p: Plan) { plan = p; confirmPlan() }
 
     private var lastLineAt = 0L
+    private var homeVisits = 0
     fun onHomeShown() {
+        homeVisits++
         val now = System.currentTimeMillis()
         viewModelScope.launch { checkHelpers() }
         runTasks()
@@ -559,7 +563,9 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             // Results first; a question for the user last, so it is the one that stays in the bubble.
             o.surfaces.filter { it.kind != TaskRunner.SurfaceKind.ASK }.forEach { s ->
                 when (s.kind) {
-                    TaskRunner.SurfaceKind.RESULT -> say(s.text, Kind.REACTION, listOf(SayButton("Got it", SayAction.Dismiss, primary = true)),
+                    TaskRunner.SurfaceKind.RESULT -> say(
+                        if (s.step?.kind == StepKind.THINK_BIG) TaskPrompts.planReady(store.steps(s.task.id).count { it.kind == StepKind.THINK_SMALL }) else TaskPrompts.bubble(s.text),
+                        Kind.REACTION, listOf(SayButton("Got it", SayAction.Dismiss, primary = true)),
                         mood = Mood.HAPPY, chip = s.source?.label())
                     else -> say(s.text, Kind.REACTION, mood = Mood.CALM, ttlMs = if (s.kind == TaskRunner.SurfaceKind.FAILED) 12_000 else 7_000)
                 }
