@@ -57,6 +57,7 @@ import com.ajstudio.pomodecklauncher.domain.IconStyle
 import com.ajstudio.pomodecklauncher.domain.LookPrefs
 import com.ajstudio.pomodecklauncher.domain.MemRow
 import com.ajstudio.pomodecklauncher.domain.PrivacyCopy
+import com.ajstudio.pomodecklauncher.domain.VoiceCopy
 import com.ajstudio.pomodecklauncher.domain.Side
 import java.time.DayOfWeek
 
@@ -429,7 +430,18 @@ private fun PomoSwitchesSection(deck: DeckState, vm: HomeViewModel) {
     val xiaomi = maker.contains("xiaomi") || maker.contains("redmi") || maker.contains("poco")
     Label("Pomo switches")
     Card {
-        ValueRow("Quiet check-ins") { Toggle(deck.checkins) { vm.setCheckins(it) } }
+        ValueRow(VoiceCopy.SPEAK_TITLE) { Toggle(deck.speak) { vm.setSpeak(it) } }
+        Body(if (deck.speak) VoiceCopy.SPEAK_ON else VoiceCopy.SPEAK_OFF, TextMuted, 13)
+        Spacer(Modifier.height(12.dp))
+        Rule()
+        Spacer(Modifier.height(12.dp))
+        ValueRow(VoiceCopy.LIVE_TITLE) { Toggle(deck.live) { vm.setLive(it) } }
+        Body(if (deck.live) VoiceCopy.LIVE_ON else VoiceCopy.LIVE_OFF, TextMuted, 13)
+        deck.liveNote?.let { Spacer(Modifier.height(6.dp)); Body(it, TextMuted, 13) }
+        Spacer(Modifier.height(12.dp))
+        Rule()
+        Spacer(Modifier.height(12.dp))
+        ValueRow(VoiceCopy.CHECKINS_TITLE) { Toggle(deck.checkins) { vm.setCheckins(it) } }
         Body(
             if (!deck.checkins) "Off. Pomo will not look in on its own."
             else "A few times a day Pomo looks at your usage on this phone and may leave one line for when you open home. No cloud, no AI model, no notification unless you turned those on." +
@@ -451,6 +463,8 @@ private fun PomoSwitchesSection(deck: DeckState, vm: HomeViewModel) {
             Spacer(Modifier.height(8.dp))
             Body(com.ajstudio.pomodecklauncher.overlay.OverlayCopy.PHONE_STEPS, TextMuted, 13)
         }
+        Spacer(Modifier.height(12.dp))
+        Body(VoiceCopy.CHIP_LINE, TextMuted, 13)
     }
 }
 

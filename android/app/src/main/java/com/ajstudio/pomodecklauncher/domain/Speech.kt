@@ -1,7 +1,7 @@
 package com.ajstudio.pomodecklauncher.domain
 
 /** How Pomo's face looks while a line is showing. */
-enum class Mood { CALM, TALK, HAPPY, SLEEPY, SPOOKY }
+enum class Mood { CALM, TALK, HAPPY, SLEEPY, SPOOKY, CONCERNED }
 
 /**
  * Why Pomo is speaking. Higher [priority] wins the one speech bubble.

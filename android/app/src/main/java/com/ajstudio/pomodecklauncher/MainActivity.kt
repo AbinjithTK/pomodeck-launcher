@@ -25,8 +25,14 @@ class MainActivity : ComponentActivity() {
         vm.notificationsAnswered(it)
     }
 
+    private val micPermission = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {
+        vm.micAnswered(it)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        vm.onRequestMic = { micPermission.launch(android.Manifest.permission.RECORD_AUDIO) }
+        vm.hasMic = { checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED }
         vm.onRequestNotifications = { notifPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS) }
         // Dark system bars with light icons, to match the true-dark home screen.
         enableEdgeToEdge(
@@ -58,6 +64,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        vm.stopLive()
         com.ajstudio.pomodecklauncher.overlay.OverlayControl.setLauncherInFront(false)
         super.onPause()
     }

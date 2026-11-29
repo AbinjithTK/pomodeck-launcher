@@ -19,6 +19,10 @@ import com.ajstudio.pomodecklauncher.data.SqliteUsageStore
 import com.ajstudio.pomodecklauncher.data.TaskNotifier
 import com.ajstudio.pomodecklauncher.data.TaskRunner
 import com.ajstudio.pomodecklauncher.domain.AskConsent
+import com.ajstudio.pomodecklauncher.domain.VoiceCopy
+import com.ajstudio.pomodecklauncher.domain.VoiceSwitch
+import com.ajstudio.pomodecklauncher.voice.PomoSpeaker
+import com.ajstudio.pomodecklauncher.voice.VoiceSession
 import com.ajstudio.pomodecklauncher.domain.Warm
 import com.ajstudio.pomodecklauncher.domain.DataCounts
 import com.ajstudio.pomodecklauncher.domain.StepAction
@@ -116,6 +120,12 @@ data class DeckState(
     val overlay: Boolean = false,
     /** Quiet check-ins (rules only, on the phone) are on. */
     val checkins: Boolean = true,
+    /** Replies are read aloud with the phone's own voice. */
+    val speak: Boolean = false,
+    /** A Live voice session is running (cloud). Never saved: off at every start. */
+    val live: Boolean = false,
+    /** A short warm line under the Live voice switch, when it could not start. */
+    val liveNote: String? = null,
 )
 
 class HomeViewModel(app: Application) : AndroidViewModel(app) {
@@ -142,7 +152,10 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     // --- Speech bubble ---
     private var expiryJob: Job? = null
 
-    private fun say(s: Say) { speech.say(s); publish() }
+    private fun say(s: Say) {
+        speech.say(s); publish()
+        if (speakOn && s.kind == Kind.REPLY && s.text != THINKING) speaker?.speak(s.text)
+    }
 
     private fun say(
         text: String, kind: Kind, buttons: List<SayButton> = emptyList(),
@@ -160,6 +173,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The user closed the bubble (tap outside, Back, or a "Not now" button). */
     fun dismiss() {
+        speaker?.stop()
         _state.value.say?.let { s ->
             if (s.kind == Kind.REPLY) plan = null
             if (s.kind == Kind.NOTICE) insight?.let { learn(Learning.insightKey(it.kind), false); insight = null }
@@ -300,7 +314,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         }
         plan = null
         _state.value = _state.value.copy(asking = true)
-        say("Let me think...", Kind.REPLY, mood = Mood.TALK)
+        say(THINKING, Kind.REPLY, mood = Mood.TALK)
         viewModelScope.launch {
             // First only the phone: the typed words stay here (notes and facts may be used, they never leave).
             val local = withContext(Dispatchers.IO) { Recall.pick(store.all(), t, Route.ON_DEVICE_ONLY) }
@@ -315,7 +329,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                     say(Warm.ASK_CLOUD, Kind.PROMPT,
                         listOf(SayButton("Send", SayAction.SendAsk, primary = true), SayButton("Keep it here", SayAction.KeepAsk)),
                         mood = Mood.CALM)
-                } else say(reply.error ?: Warm.CANT_REACH, Kind.REPLY, listOf(SayButton("Thanks", SayAction.Dismiss)), mood = Mood.CALM)
+                } else say(reply.error ?: Warm.CANT_REACH, Kind.REPLY, listOf(SayButton("Thanks", SayAction.Dismiss)), mood = Mood.CONCERNED)
             }
         }
     }
@@ -323,12 +337,12 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     /** The person tapped Send: this one question goes to the model with the goal text and nothing else. */
     private fun sendAsk(q: String) {
         _state.value = _state.value.copy(asking = true)
-        say("Let me think...", Kind.REPLY, mood = Mood.TALK)
+        say(THINKING, Kind.REPLY, mood = Mood.TALK)
         viewModelScope.launch {
             val reply = HybridAi.ask(Pomo.askPrompt(q, cloudMemory(q)))
             _state.value = _state.value.copy(asking = false)
             say(reply.error ?: reply.text, Kind.REPLY, listOf(SayButton("Thanks", SayAction.Dismiss)),
-                mood = if (reply.error != null) Mood.CALM else Mood.HAPPY, chip = reply.source.label())
+                mood = if (reply.error != null) Mood.CONCERNED else Mood.HAPPY, chip = reply.source.label())
         }
     }
 
@@ -542,6 +556,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                     learn = LearnSwitch.isOn(store::meta), usageAccess = Ghosts.hasAccess(ctx), tasks = taskViews(),
                     overlay = OverlayState.isOn(store::meta),
                     checkins = com.ajstudio.pomodecklauncher.domain.CheckIn.isOn(store::meta),
+                    speak = VoiceSwitch.speakOn(store::meta), live = voice?.active == true, liveNote = liveNote,
                 )
             }
         }
@@ -562,6 +577,52 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     fun forgetMemory(id: Long) = deckWork { store.remove(id) }
     fun setLearn(on: Boolean) = deckWork { store.setMeta(LearnSwitch.KEY, if (on) "1" else "0") }
     fun openUsageAccess() = ctx.startActivity(Ghosts.accessIntent(ctx))
+    // --- Voice (opt-in) ---
+    private val THINKING = "Let me think..."
+    @Volatile private var speakOn = VoiceSwitch.speakOn(store::meta)
+    private var speaker: PomoSpeaker? = null
+    private var voice: VoiceSession? = null
+    private var liveNote: String? = null
+    /** Set by MainActivity: asks for the microphone, answered through [micAnswered]. */
+    var onRequestMic: (() -> Unit)? = null
+    var hasMic: () -> Boolean = { false }
+
+    fun setSpeak(on: Boolean) {
+        speakOn = on
+        if (on && speaker == null) speaker = PomoSpeaker(ctx) else if (!on) { speaker?.shutdown(); speaker = null }
+        deckWork { store.setMeta(VoiceSwitch.KEY_SPEAK, if (on) "1" else "0") }
+    }
+
+    /** The Live voice switch. The microphone is only asked for here. */
+    fun setLive(on: Boolean) {
+        liveNote = null
+        if (!on) { stopLive(); return }
+        if (hasMic()) startLive() else onRequestMic?.invoke()
+    }
+
+    fun micAnswered(granted: Boolean) {
+        if (granted) startLive() else { liveNote = VoiceCopy.LIVE_NEEDS_MIC; refreshDeck() }
+    }
+
+    private fun startLive() {
+        speaker?.stop()
+        val s = VoiceSession { stopLive() }
+        voice = s
+        viewModelScope.launch {
+            val err = s.start()
+            if (err != null) { voice = null; liveNote = err }
+            refreshDeck()
+        }
+    }
+
+    /** Also called when the launcher leaves the screen: the microphone never stays open in the background. */
+    fun stopLive() {
+        voice?.stop(); voice = null
+        refreshDeck()
+    }
+
+    override fun onCleared() { voice?.stop(); speaker?.shutdown(); super.onCleared() }
+
     fun setCheckins(on: Boolean) = deckWork {
         store.setMeta(com.ajstudio.pomodecklauncher.domain.CheckIn.KEY_ON, if (on) "1" else "0")
         if (!on) com.ajstudio.pomodecklauncher.data.CheckIns.clear(store)
@@ -729,7 +790,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         scheduleHelpers()
     }
 
-    init { scheduleHelpers() }
+    init { scheduleHelpers(); if (speakOn) speaker = PomoSpeaker(ctx) }
 
     // --- Local agents ---
     private fun runAgents() {

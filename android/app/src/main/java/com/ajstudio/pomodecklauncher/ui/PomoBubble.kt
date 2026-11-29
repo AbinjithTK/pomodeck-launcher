@@ -172,7 +172,7 @@ fun PomoLayer(
                 .shadow(10.dp, CircleShape)
                 .border(2.dp, if (showing) Green.copy(alpha = 0.7f) else Separator, CircleShape),
         ) {
-            PomoFace(mood = if (asking) Mood.TALK else say?.mood, size = face)
+            PomoFace(mood = say?.mood, size = face, asking = asking)
             Box(Modifier.size(face)
                 .semantics {
                     contentDescription = "Pomo. Tap to search or ask, drag to move."

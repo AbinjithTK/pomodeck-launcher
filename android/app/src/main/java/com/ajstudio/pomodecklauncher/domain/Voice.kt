@@ -1,0 +1,32 @@
+package com.ajstudio.pomodecklauncher.domain
+
+/** Speaking replies aloud is off until the person turns it on, and is kept in the phone's own meta table. Live voice is never saved: it is off at every start. */
+object VoiceSwitch {
+    const val KEY_SPEAK = "voice.speak"
+    fun speakOn(meta: (String) -> String?) = meta(KEY_SPEAK) == "1"
+}
+
+/** What the Live voice is told. Pomo's persona and nothing else: no usage, no memories, no goal. */
+object LivePrompt {
+    const val SUFFIX = "\nYou are talking out loud now. Keep each answer to one or two short spoken sentences.\n"
+    val TEXT: String = Persona.TEXT + SUFFIX
+}
+
+/** Words for the switches and for what can go wrong. Plain, no product names. */
+object VoiceCopy {
+    const val SPEAK_TITLE = "Speak replies"
+    const val SPEAK_ON = "Pomo reads its replies aloud with this phone's own voice. Everything stays on the phone."
+    const val SPEAK_OFF = "Off. Pomo is silent. Turning it on uses this phone's own voice and nothing leaves the phone."
+
+    const val LIVE_TITLE = "Live voice"
+    const val LIVE_ON = "You are talking with Pomo. Your voice goes to the cloud while this is on. Pomo is told only who it is, never your usage, notes or goal."
+    const val LIVE_OFF = "Off. Turning it on asks for the microphone, and your voice goes to the cloud while you talk. Pomo is told only who it is, never your usage, notes or goal."
+    const val LIVE_NEEDS_MIC = "I can only listen if the microphone is allowed. You can change that in the phone's app settings."
+    const val LIVE_CANT = "I can't start the live voice right now. The typed ask box still works."
+    const val LIVE_NOT_SET_UP = "Live voice isn't switched on in this copy yet."
+
+    const val CHECKINS_TITLE = "Quiet check-ins"
+    const val CHECKINS_LINE = "On the phone: Pomo reads your usage here and picks a line by rules. Nothing goes to the cloud."
+    const val CHIP_LINE = "The small chip on an answer shows where it really came from: on phone or cloud."
+    const val OVERLAY_LINE = "On the phone: the floating Pomo is drawn by this launcher. A question you type there follows the same ask rules, so it only leaves the phone when you tap Send."
+}

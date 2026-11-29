@@ -1,11 +1,14 @@
 package com.ajstudio.pomodecklauncher.ui
 
+import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -18,41 +21,74 @@ import app.rive.runtime.kotlin.RiveAnimationView
 import app.rive.runtime.kotlin.core.Fit
 import app.rive.runtime.kotlin.core.Loop
 import com.ajstudio.pomodecklauncher.R
+import com.ajstudio.pomodecklauncher.domain.FaceMood
+import com.ajstudio.pomodecklauncher.domain.FaceMoods
+import com.ajstudio.pomodecklauncher.domain.FaceSignal
 import com.ajstudio.pomodecklauncher.domain.Mood
+import com.ajstudio.pomodecklauncher.domain.Visemes
+import kotlinx.coroutines.delay
 
-/** The artboard's own background colour, so the circle and the animation meet without a seam. */
+/** The old artboard's own background colour, so the circle and the animation meet without a seam. */
 val PomoBack = Color(0xFF101119)
 
+/** The new face file is used automatically when res/raw/pomo_launcher.riv exists in the build. */
+object FaceBackend {
+    fun newFaceRes(c: Context): Int = c.resources.getIdentifier("pomo_launcher", "raw", c.packageName)
+    fun hasNewFace(c: Context) = newFaceRes(c) != 0
+}
+
 /**
- * Pomo's animated face from the Rive file (artboard "Pomo": sleep, wake, work, done).
- * The artboard is wider than Pomo, so the view is drawn larger than the circle and cropped.
+ * Pomo's animated face. Two backends behind one call:
+ * new face (pomo_launcher.riv, ViewModel1 with mood, mouth, talking) when the file is in the build,
+ * otherwise the old pomo.riv with its four clips.
  * If Rive cannot load, a plain red circle stands in.
  */
 @Composable
-fun PomoFace(mood: Mood?, size: Dp, modifier: Modifier = Modifier) {
+fun PomoFace(mood: Mood?, size: Dp, modifier: Modifier = Modifier, asking: Boolean = false) {
     val context = LocalContext.current
+    val newRes = remember { FaceBackend.newFaceRes(context) }
     val view = remember {
         runCatching {
             RiveAnimationView(context).apply {
-                setRiveResource(R.raw.pomo, artboardName = "Pomo", autoplay = false, fit = Fit.COVER)
+                if (newRes != 0) setRiveResource(newRes, artboardName = "PomoLauncher", stateMachineName = "State Machine 1",
+                    autoplay = true, autoBind = true, fit = Fit.CONTAIN)
+                else setRiveResource(R.raw.pomo, artboardName = "Pomo", autoplay = false, fit = Fit.COVER)
             }
         }.getOrNull()
     }
-    Box(modifier.requiredSize(size).clip(CircleShape).background(PomoBack), contentAlignment = Alignment.Center) {
+    val mouth by FaceSignal.mouth.collectAsState()
+    val talking by FaceSignal.talking.collectAsState()
+    val liveOn by FaceSignal.listening.collectAsState()
+    // Listening look only while Pomo is not the one moving its mouth.
+    val look = FaceMoods.pick(mood, asking, listening = liveOn && mouth == Visemes.REST && !talking)
+
+    val shape = if (newRes != 0) Modifier else Modifier.clip(CircleShape).background(PomoBack)
+    Box(modifier.requiredSize(size).then(shape), contentAlignment = Alignment.Center) {
         if (view == null) {
             Box(Modifier.requiredSize(size * 0.7f).background(PomoRed, CircleShape))
         } else {
-            AndroidView(factory = { view }, modifier = Modifier.requiredSize(size * 1.3f))
+            AndroidView(factory = { view }, modifier = Modifier.requiredSize(if (newRes != 0) size else size * 1.3f))
         }
     }
-    LaunchedEffect(view, mood) {
+    LaunchedEffect(view, look, newRes) {
         val v = view ?: return@LaunchedEffect
-        val clip = when (mood) {
-            null, Mood.SLEEPY -> "sleep"
-            Mood.SPOOKY -> "wake"
-            Mood.HAPPY -> "done"
-            Mood.CALM, Mood.TALK -> "work"
-        }
-        runCatching { v.stop(); v.play(clip, Loop.LOOP) }
+        if (newRes != 0) {
+            // The contract: set values after the first frame, or the defaults overwrite them.
+            delay(60)
+            applyNew(v, look, mouth, talking)
+        } else runCatching { v.stop(); v.play(FaceMoods.oldClip(look), Loop.LOOP) }
+    }
+    LaunchedEffect(view, mouth, talking, newRes) {
+        val v = view ?: return@LaunchedEffect
+        if (newRes != 0) applyNew(v, look, mouth, talking)
+    }
+}
+
+private fun applyNew(v: RiveAnimationView, look: FaceMood, mouth: Int, talking: Boolean) {
+    runCatching {
+        val vm = v.controller.activeArtboard?.viewModelInstance ?: return
+        vm.getNumberProperty("mood").value = look.id.toFloat()
+        vm.getNumberProperty("mouth").value = mouth.toFloat()
+        vm.getBooleanProperty("talking").value = talking
     }
 }

@@ -27,6 +27,7 @@ android {
         buildConfigField("String", "FB_PROJECT_ID", prop("firebase.projectId"))
         buildConfigField("String", "FB_APP_ID", prop("firebase.appId"))
         buildConfigField("String", "FB_API_KEY", prop("firebase.apiKey"))
+        buildConfigField("String", "LIVE_MODEL", prop("firebase.liveModel", "gemini-2.5-flash-native-audio-preview-12-2025"))
         buildConfigField("String", "CLOUD_MODEL", prop("firebase.cloudModel", "gemini-3.5-flash-lite"))
     }
 
