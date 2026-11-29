@@ -1,10 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
 
     <!-- Lets the launcher list apps that have a launcher icon, without QUERY_ALL_PACKAGES. -->
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
+    <!-- Ghost apps (opt-in). The user grants it in Settings > Usage access. -->
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS"
+        tools:ignore="ProtectedPermissions" />
+    <!-- "Lay to rest" opens Android's own uninstall screen; the user confirms there. -->
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
 
     <queries>
         <intent>

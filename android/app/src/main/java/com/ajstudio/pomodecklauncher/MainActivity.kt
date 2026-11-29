@@ -31,6 +31,13 @@ class MainActivity : ComponentActivity() {
                 onSubmit = vm::submit,
                 onConfirm = vm::confirmPlan,
                 onDismiss = vm::dismiss,
+                ghosts = com.ajstudio.pomodecklauncher.ui.GhostActions(
+                    line = vm::ghostLine,
+                    bringBack = vm::bringBack,
+                    layToRest = vm::layToRest,
+                    turnOn = vm::turnOnGhosts,
+                    dismissOffer = vm::dismissGhostOffer,
+                ),
             )
         }
     }

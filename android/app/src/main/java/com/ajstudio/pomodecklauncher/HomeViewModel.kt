@@ -13,6 +13,7 @@ import com.ajstudio.pomodecklauncher.ai.Pomo
 import com.ajstudio.pomodecklauncher.ai.Source
 import com.ajstudio.pomodecklauncher.data.AppEntry
 import com.ajstudio.pomodecklauncher.data.Apps
+import com.ajstudio.pomodecklauncher.data.Ghosts
 import com.ajstudio.pomodecklauncher.data.Memory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,6 +31,10 @@ data class HomeState(
     val asking: Boolean = false,
     val goal: String = "",
     val onDeviceStatus: String = "",
+    /** packageName -> last used time, for apps shown as ghosts. */
+    val ghosts: Map<String, Long> = emptyMap(),
+    /** Show the one-time "turn on ghost apps" offer. */
+    val ghostOffer: Boolean = false,
 )
 
 class HomeViewModel(app: Application) : AndroidViewModel(app) {
@@ -48,13 +53,17 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         if (loadingApps) return
         loadingApps = true
         viewModelScope.launch {
-            val (apps, dock) = withContext(Dispatchers.Default) {
+            val (apps, dock, ghosts) = withContext(Dispatchers.Default) {
                 val all = Apps.load(ctx)
-                all to Apps.dock(ctx, all)
+                val d = Apps.dock(ctx, all)
+                val dockSet = d.map { it.component }.toSet()
+                val grid = all.filter { it.component !in dockSet }
+                Triple(grid, d, Ghosts.find(ctx, grid))
             }
-            // Dock apps are not repeated in the grid.
-            val dockSet = dock.map { it.component }.toSet()
-            _state.value = _state.value.copy(apps = apps.filter { it.component !in dockSet }, dock = dock)
+            _state.value = _state.value.copy(
+                apps = apps, dock = dock, ghosts = ghosts,
+                ghostOffer = !Ghosts.hasAccess(ctx) && !Ghosts.offerDismissed(ctx),
+            )
             loadingApps = false
         }
     }
@@ -113,6 +122,30 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun dismiss() { _state.value = _state.value.copy(plan = null, answer = null) }
+
+    // --- Ghost apps ---
+    fun turnOnGhosts() { ctx.startActivity(Ghosts.accessIntent(ctx)) }
+
+    fun dismissGhostOffer() {
+        Ghosts.dismissOffer(ctx)
+        _state.value = _state.value.copy(ghostOffer = false)
+    }
+
+    fun bringBack(app: AppEntry) {
+        Ghosts.keep(ctx, app.component.packageName)
+        _state.value = _state.value.copy(
+            ghosts = _state.value.ghosts - app.component.packageName,
+            pomoLine = AiReply("${app.label} is back. I won't ghost it again.", Source.LOCAL),
+        )
+    }
+
+    fun layToRest(app: AppEntry) {
+        // Android's own uninstall screen; the user confirms there. The list refreshes on return.
+        ctx.startActivity(Ghosts.uninstallIntent(app.component.packageName))
+    }
+
+    fun ghostLine(app: AppEntry): String =
+        Ghosts.line(app.label, _state.value.ghosts[app.component.packageName] ?: 0L)
 }
 
 fun Source.label(): String = when (this) {
