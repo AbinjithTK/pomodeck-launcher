@@ -45,7 +45,7 @@ fun PauseScreen(label: String, usedMin: Int, limitMin: Int, onOpenAnyway: () -> 
             Text(LimitCopy.pauseLine(label, usedMin), fontFamily = Serif, fontSize = 30.sp, lineHeight = 36.sp,
                 color = TextMain, textAlign = TextAlign.Center)
             Spacer(Modifier.height(18.dp))
-            Text("$usedMin min today  ·  your limit is $limitMin", fontFamily = Mono, fontSize = 13.sp, color = TextMuted)
+            Text("$usedMin min today  ·  your limit is $limitMin min", fontFamily = Mono, fontSize = 13.sp, color = TextMuted)
             Spacer(Modifier.weight(1f))
             Text("Open anyway", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = Bg, textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().background(Green, RoundedCornerShape(99.dp))
