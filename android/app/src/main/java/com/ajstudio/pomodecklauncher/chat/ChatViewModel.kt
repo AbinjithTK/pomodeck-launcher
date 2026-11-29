@@ -72,13 +72,35 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private fun cloudKey(tid: Long) = "chat.cloud.$tid"
     private fun chipLocal() = LOCAL_CHIP
 
+    /** A thread to show on the next [open] (set by the floating Pomo's "Open chat"). Used once. */
+    @Volatile var startThread: Long? = null
+
     /** Called each time the chat opens. */
     fun open() {
         viewModelScope.launch {
             val (apps, threads) = withContext(Dispatchers.IO) { Apps.load(ctx) to store.threads() }
             entries = apps
             _ui.value = ChatUi(threads = threads)
-            if (threads.isEmpty()) newThread()
+            val want = startThread?.also { startThread = null }
+            if (want != null && threads.any { it.id == want }) showThread(want)
+            else if (threads.isEmpty()) newThread()
+        }
+    }
+
+    /**
+     * The floating Pomo's quick ask: a new thread, the same lanes as the chat, then [done] with the thread id and Pomo's
+     * reply line. Changes still wait behind their Confirm card in the thread, so nothing is changed from the overlay.
+     */
+    fun quickAsk(text: String, done: (threadId: Long, answer: String) -> Unit) {
+        val t = text.trim()
+        if (t.isEmpty()) return
+        viewModelScope.launch {
+            val (apps, id) = withContext(Dispatchers.IO) { Apps.load(ctx) to store.createThread(t.take(28), System.currentTimeMillis()) }
+            entries = apps
+            showThread(id)
+            sendIn(id, t)
+            val answer = _ui.value.messages.lastOrNull { it.role == "pomo" }?.text ?: HINT
+            done(id, answer)
         }
     }
 
@@ -143,14 +165,19 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         if (t.isEmpty() || _ui.value.busy) return
         _ui.value = _ui.value.copy(busy = true)
         viewModelScope.launch {
-            try {
-                val prev = withContext(Dispatchers.IO) { store.messages(tid).filter { it.role == "user" }.map { it.text } }
-                if (prev.isEmpty()) withContext(Dispatchers.IO) { store.renameThread(tid, t.take(28)) }
-                post(tid, "user", t, null)
-                respond(tid, t, prev)
-            } finally {
-                _ui.value = _ui.value.copy(busy = false, threads = withContext(Dispatchers.IO) { store.threads() })
-            }
+            sendIn(tid, t)
+        }
+    }
+
+    private suspend fun sendIn(tid: Long, t: String) {
+        _ui.value = _ui.value.copy(busy = true)
+        try {
+            val prev = withContext(Dispatchers.IO) { store.messages(tid).filter { it.role == "user" }.map { it.text } }
+            if (prev.isEmpty()) withContext(Dispatchers.IO) { store.renameThread(tid, t.take(28)) }
+            post(tid, "user", t, null)
+            respond(tid, t, prev)
+        } finally {
+            _ui.value = _ui.value.copy(busy = false, threads = withContext(Dispatchers.IO) { store.threads() })
         }
     }
 

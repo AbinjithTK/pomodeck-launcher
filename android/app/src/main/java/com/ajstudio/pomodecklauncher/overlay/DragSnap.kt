@@ -18,6 +18,7 @@ class DragTouch(
     private val onTap: () -> Unit,
     private val onRelease: (vx: Float, vy: Float) -> Unit,
     private val onStart: () -> Unit = {},
+    private val onLongPress: (() -> Unit)? = null,
 ) : View.OnTouchListener {
     private val slop = ViewConfiguration.get(view.context).scaledTouchSlop
     private var tracker: VelocityTracker? = null
@@ -26,6 +27,8 @@ class DragTouch(
     private var downX = 0f
     private var downY = 0f
     private var dragging = false
+    private var longDone = false
+    private val longRun = Runnable { if (!dragging) { longDone = true; onLongPress?.invoke() } }
 
     init { view.setOnTouchListener(this) }
 
@@ -33,19 +36,21 @@ class DragTouch(
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 tracker?.recycle(); tracker = VelocityTracker.obtain().also { it.addMovement(e) }
-                lastX = e.rawX; lastY = e.rawY; downX = lastX; downY = lastY; dragging = false
+                lastX = e.rawX; lastY = e.rawY; downX = lastX; downY = lastY; dragging = false; longDone = false
+                if (onLongPress != null) v.postDelayed(longRun, ViewConfiguration.getLongPressTimeout().toLong())
             }
             MotionEvent.ACTION_MOVE -> {
                 tracker?.addMovement(e)
                 if (!dragging && (kotlin.math.abs(e.rawX - downX) > slop || kotlin.math.abs(e.rawY - downY) > slop)) {
-                    dragging = true; onStart()
+                    dragging = true; v.removeCallbacks(longRun); onStart()
                 }
                 if (dragging) onDrag(e.rawX - lastX, e.rawY - lastY)
                 lastX = e.rawX; lastY = e.rawY
             }
             MotionEvent.ACTION_UP -> {
                 tracker?.addMovement(e)
-                if (dragging) {
+                v.removeCallbacks(longRun)
+                if (longDone) { /* the long press already ran */ } else if (dragging) {
                     tracker?.computeCurrentVelocity(1000)
                     onRelease(tracker?.xVelocity ?: 0f, tracker?.yVelocity ?: 0f)
                 } else {
@@ -54,6 +59,7 @@ class DragTouch(
                 tracker?.recycle(); tracker = null
             }
             MotionEvent.ACTION_CANCEL -> {
+                v.removeCallbacks(longRun)
                 if (dragging) onRelease(0f, 0f)
                 tracker?.recycle(); tracker = null
             }

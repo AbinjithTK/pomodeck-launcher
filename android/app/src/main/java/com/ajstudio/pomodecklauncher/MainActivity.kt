@@ -23,6 +23,9 @@ class MainActivity : ComponentActivity() {
     private val chatVm: com.ajstudio.pomodecklauncher.chat.ChatViewModel by viewModels()
     private val limitsVm: com.ajstudio.pomodecklauncher.ui.LimitsViewModel by viewModels()
 
+    private var openChatRoute: ((com.ajstudio.pomodecklauncher.overlay.ChatRoute) -> Unit)? = null
+    private var pendingRoute: com.ajstudio.pomodecklauncher.overlay.ChatRoute? = null
+
     private val notifPermission = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {
         vm.notificationsAnswered(it)
     }
@@ -49,9 +52,11 @@ class MainActivity : ComponentActivity() {
             var pause by remember { mutableStateOf<Pair<com.ajstudio.pomodecklauncher.data.AppEntry, com.ajstudio.pomodecklauncher.domain.LimitGate.Result.Pause>?>(null) }
             androidx.compose.runtime.DisposableEffect(Unit) {
                 vm.onOpenChat = { chatOpen = true }
+                openChatRoute = { r -> chatVm.startThread = r.threadId; if (chatOpen) chatVm.open() else chatOpen = true }
+                pendingRoute?.let { pendingRoute = null; openChatRoute?.invoke(it) }
                 vm.onPause = { app, r -> pause = app to r }
                 chatVm.onOpenInsight = { insightOpen = true }
-                onDispose { vm.onOpenChat = null; vm.onPause = null; chatVm.onOpenInsight = null }
+                onDispose { openChatRoute = null; vm.onOpenChat = null; vm.onPause = null; chatVm.onOpenInsight = null }
             }
             // A launcher has nowhere to go "back" to; Back just closes Pomo's bubble.
             BackHandler(enabled = !deckOpen && !chatOpen && !insightOpen && pause == null) { if (state.editing) vm.setEditing(false) else vm.dismiss() }
@@ -98,14 +103,20 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        takeOverlayAsk(intent)
+        takeChatRoute(intent)
     }
 
-    /** Text typed in the floating Pomo goes through the same ask path as the home bubble. */
-    private fun takeOverlayAsk(intent: android.content.Intent?) {
-        val t = intent?.getStringExtra(com.ajstudio.pomodecklauncher.overlay.PomoOverlayService.EXTRA_ASK) ?: return
-        intent.removeExtra(com.ajstudio.pomodecklauncher.overlay.PomoOverlayService.EXTRA_ASK)
-        vm.submit(t)
+    /** The floating Pomo asks for the chat through extras. Unknown or missing extras do nothing. */
+    private fun takeChatRoute(intent: android.content.Intent?) {
+        intent ?: return
+        val r = com.ajstudio.pomodecklauncher.overlay.ChatRoute.from(
+            if (intent.hasExtra(com.ajstudio.pomodecklauncher.overlay.ChatRoute.EXTRA_OPEN_CHAT)) intent.getBooleanExtra(com.ajstudio.pomodecklauncher.overlay.ChatRoute.EXTRA_OPEN_CHAT, false) else null,
+            if (intent.hasExtra(com.ajstudio.pomodecklauncher.overlay.ChatRoute.EXTRA_THREAD)) intent.getLongExtra(com.ajstudio.pomodecklauncher.overlay.ChatRoute.EXTRA_THREAD, 0L) else null,
+        )
+        intent.removeExtra(com.ajstudio.pomodecklauncher.overlay.ChatRoute.EXTRA_OPEN_CHAT)
+        intent.removeExtra(com.ajstudio.pomodecklauncher.overlay.ChatRoute.EXTRA_THREAD)
+        r ?: return
+        openChatRoute?.invoke(r) ?: run { pendingRoute = r }
     }
 
     override fun onResume() {
@@ -116,6 +127,6 @@ class MainActivity : ComponentActivity() {
         vm.onHomeShown()
         vm.refreshApps()
         com.ajstudio.pomodecklauncher.data.LimitNotifier.runAsync(this)
-        takeOverlayAsk(intent)
+        takeChatRoute(intent)
     }
 }

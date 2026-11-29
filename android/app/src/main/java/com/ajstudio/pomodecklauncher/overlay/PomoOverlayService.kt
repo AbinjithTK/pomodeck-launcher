@@ -156,7 +156,7 @@ class PomoOverlayService : Service() {
                     override fun getOutline(v: View, o: Outline) { o.setOval(0, 0, v.width, v.height) }
                 }
             }
-            contentDescription = "Pomo. Tap to ask, drag to move."
+            contentDescription = "Pomo. Tap to open chat, hold to ask quickly, drag to move."
         }
         // The Rive view swallows touches, so a plain view on top takes the taps and drags.
         val face = runCatching {
@@ -187,7 +187,8 @@ class PomoOverlayService : Service() {
                 lp.x += dx.roundToInt(); lp.y = clampTop(lp.y + dy.roundToInt()); topPx = lp.y
                 runCatching { wm.updateViewLayout(root, lp) }
             },
-            onTap = { toggleAsk() },
+            onTap = { removeAsk(); openChat(null) },
+            onLongPress = { toggleAsk() },
             onRelease = { vx, _ -> release(vx) },
             onStart = { removeAsk() },
         )
@@ -344,13 +345,62 @@ class PomoOverlayService : Service() {
         if (!tucked && screenOn) playRive("sleep")
     }
 
-    /** The launcher's own ask path takes it from here, with the same cloud consent rules. */
+    /**
+     * User-initiated (a tap on our own window), so Android lets this service start the activity. On Xiaomi/MIUI the
+     * phone can still block it: Settings > Apps > Manage apps > PomoDeck > Other permissions > "Display pop-up windows
+     * while running in the background" must be allowed (the Deck's floating Pomo steps already ask for it).
+     */
+    private fun openChat(threadId: Long?) {
+        val i = Intent(this, MainActivity::class.java)
+            .putExtra(ChatRoute.EXTRA_OPEN_CHAT, true)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        if (threadId != null) i.putExtra(ChatRoute.EXTRA_THREAD, threadId)
+        runCatching { startActivity(i) }
+    }
+
+    private val chat by lazy { com.ajstudio.pomodecklauncher.chat.ChatViewModel(application) }
+
+    /** The one-line ask runs through the chat core (offline, on-device, cloud only with consent) and saves a thread. */
     private fun handOff(text: String) {
-        startActivity(
-            Intent(this, MainActivity::class.java)
-                .putExtra(EXTRA_ASK, text)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
-        )
+        showAnswer("Thinking...", null)
+        chat.quickAsk(text) { id, answer -> showAnswer(answer, id) }
+    }
+
+    /** A small card with Pomo's reply line. "Open chat" opens the thread that holds the question and the answer. */
+    private fun showAnswer(text: String, threadId: Long?) {
+        val lpB = bubbleLp ?: return
+        removeAsk()
+        val pad = (12 * dp).roundToInt()
+        fun btn(label: String, fill: Int, fg: Int, onClick: () -> Unit) = TextView(this).apply {
+            this.text = label; textSize = 14f; setTypeface(typeface, Typeface.BOLD); setTextColor(fg); gravity = Gravity.CENTER
+            background = GradientDrawable().apply { setColor(fill); cornerRadius = 99 * dp }
+            setPadding((18 * dp).roundToInt(), pad, (18 * dp).roundToInt(), pad)
+            isClickable = true; setOnClickListener { onClick() }
+        }
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply { setColor(Color.parseColor("#E8EAED")); cornerRadius = 22 * dp }
+            setPadding(pad, pad, pad, pad)
+            contentDescription = "Pomo's answer"
+            addView(TextView(context).apply {
+                this.text = text.take(300); textSize = 14f; setTextColor(Color.parseColor("#040507")); maxLines = 6
+                setPadding(0, 0, 0, pad)
+            })
+            if (threadId != null) addView(LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END
+                addView(btn("Close", Color.parseColor("#D3D7DD"), Color.parseColor("#040507")) { removeAsk() })
+                addView(btn("Open chat", GREEN, Color.parseColor("#02140B")) { removeAsk(); openChat(threadId) },
+                    LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = (8 * dp).roundToInt() })
+            })
+        }
+        val w = minOf(screenW - (24 * dp).roundToInt(), (300 * dp).roundToInt())
+        val lp = params(w, WindowManager.LayoutParams.WRAP_CONTENT).apply {
+            x = ((screenW - w) / 2f).roundToInt()
+            val below = lpB.y + sizePx + (8 * dp).roundToInt()
+            y = if (below + 160 * dp < screenH / 2) below else (24 * dp).roundToInt().coerceAtLeast(lpB.y - (160 * dp).roundToInt())
+        }
+        ask = root
+        runCatching { wm.addView(root, lp) }
     }
 
     // --- Hidden while our own home screen is in front, so there are never two Pomos ---
@@ -428,7 +478,6 @@ class PomoOverlayService : Service() {
         const val ACTION_HIDE = "com.ajstudio.pomodecklauncher.overlay.HIDE"
         const val ACTION_HIDE_TODAY = "com.ajstudio.pomodecklauncher.overlay.HIDE_TODAY"
         const val ACTION_SHOW = "com.ajstudio.pomodecklauncher.overlay.SHOW"
-        const val EXTRA_ASK = "pomo_ask_text"
         private const val CHANNEL = "pomo-overlay"
         private const val NOTIF_ID = 4102
         private const val FLING = 900f  // dp per second toward an edge
