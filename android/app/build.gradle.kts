@@ -88,6 +88,8 @@ dependencies {
     implementation("com.google.firebase:firebase-ai:18.2.0")
     implementation("com.google.firebase:firebase-ai-ondevice:16.0.0-beta08")
     implementation("com.google.firebase:firebase-appcheck-debug:20.1.0")
+    // Remote Config for routing values. 24.0.1 depends on firebase-common 23.0.0, the version already resolved here.
+    implementation("com.google.firebase:firebase-config:24.0.1")
     // FunctionCallPart.args is a map of JsonElement, so the compiler needs this on the classpath.
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1")
 

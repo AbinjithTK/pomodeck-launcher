@@ -4,6 +4,9 @@ package com.ajstudio.pomodecklauncher.domain
 object Warm {
     const val CANT_REACH = "I can't reach my helper right now. Try again in a bit."
     const val NOT_SET_UP = "My helper isn't switched on in this copy yet."
+    const val MODEL_GETTING_READY = "Getting the on-device model ready. Try again in a few minutes."
+    const val ON_DEVICE_BUSY = "On-device is busy, try again in a moment."
+    const val CLOUD_PAUSED = "My cloud helper is paused for this. I can still use what is on your phone."
     const val ASK_CLOUD = "I'd need my cloud helper for this. Send just this question?"
     fun retryLater(goal: String) = "I can't reach my helper right now. I'll try $goal again later."
 }

@@ -74,7 +74,7 @@ object TaskRunner {
                     }
                     is Next.RunSmall -> {
                         val plan = steps.firstOrNull { it.kind == StepKind.THINK_BIG && it.state == StepState.DONE }?.result
-                        if (!think(store, task, n.step, HybridAi.ask(TaskPrompts.small(task.goal, n.step.text, plan)), homeShowing, out)) {
+                        if (!think(store, task, n.step, HybridAi.ask(TaskPrompts.small(task.goal, n.step.text, plan), com.ajstudio.pomodecklauncher.ai.Job.TASK), homeShowing, out)) {
                             wakeAt(now + RETRY_MS); break@loop
                         }
                     }

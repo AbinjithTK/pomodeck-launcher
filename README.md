@@ -21,10 +21,12 @@ All model calls are in `android/app/src/main/java/com/ajstudio/pomodecklauncher/
 
 | What | Mode | Where |
 |---|---|---|
-| Open questions and short lines | `PREFER_ON_DEVICE` | [HybridAi.kt:36-40](android/app/src/main/java/com/ajstudio/pomodecklauncher/ai/HybridAi.kt#L36-L40) |
-| Typed asks and wording built from usage | `ONLY_ON_DEVICE` | [HybridAi.kt:44-49](android/app/src/main/java/com/ajstudio/pomodecklauncher/ai/HybridAi.kt#L44-L49), [99-118](android/app/src/main/java/com/ajstudio/pomodecklauncher/ai/HybridAi.kt#L99-L118) |
-| Goal plans and chat tool calls | `ONLY_IN_CLOUD` | [HybridAi.kt:54-58](android/app/src/main/java/com/ajstudio/pomodecklauncher/ai/HybridAi.kt#L54-L58), [76-80](android/app/src/main/java/com/ajstudio/pomodecklauncher/ai/HybridAi.kt#L76-L80) |
-| The chip that shows the real `inferenceSource` | none | [HybridAi.kt:103, 116, 125](android/app/src/main/java/com/ajstudio/pomodecklauncher/ai/HybridAi.kt#L121-L125) |
+| Open questions and short lines | `PREFER_ON_DEVICE` | [HybridAi.kt:41-45](android/app/src/main/java/com/ajstudio/pomodecklauncher/ai/HybridAi.kt#L41-L45), [139-148](android/app/src/main/java/com/ajstudio/pomodecklauncher/ai/HybridAi.kt#L139-L148) |
+| Typed asks and wording built from usage | `ONLY_ON_DEVICE` | [HybridAi.kt:50-54](android/app/src/main/java/com/ajstudio/pomodecklauncher/ai/HybridAi.kt#L50-L54), [104-136](android/app/src/main/java/com/ajstudio/pomodecklauncher/ai/HybridAi.kt#L104-L136) |
+| Goal plans and chat tool calls | `ONLY_IN_CLOUD` | [HybridAi.kt:59-63](android/app/src/main/java/com/ajstudio/pomodecklauncher/ai/HybridAi.kt#L59-L63), [82-86](android/app/src/main/java/com/ajstudio/pomodecklauncher/ai/HybridAi.kt#L82-L86) |
+| The chip that shows the real `inferenceSource` (compared as the SDK enum) | none | [OnDevice.kt `sourceOf`](android/app/src/main/java/com/ajstudio/pomodecklauncher/ai/OnDevice.kt), [HybridAi.kt:108, 123, 145](android/app/src/main/java/com/ajstudio/pomodecklauncher/ai/HybridAi.kt#L108) |
+| On-device state: ready, downloading, busy (quota), unsupported, error, from `OnDeviceModelStatus` and the SDK exception types | none | [OnDevice.kt](android/app/src/main/java/com/ajstudio/pomodecklauncher/ai/OnDevice.kt), [HybridAi.kt:116-137](android/app/src/main/java/com/ajstudio/pomodecklauncher/ai/HybridAi.kt#L116-L137) |
+| Remote Config: cloud model name, on-device prompt token cap, which jobs may use the cloud (defaults in code) | none | [AiConfig.kt](android/app/src/main/java/com/ajstudio/pomodecklauncher/ai/AiConfig.kt), [PomoApp.kt](android/app/src/main/java/com/ajstudio/pomodecklauncher/PomoApp.kt) |
 | App Check debug provider | none | [PomoApp.kt:25](android/app/src/main/java/com/ajstudio/pomodecklauncher/PomoApp.kt#L25) |
 | Browser version with the same setting | `PREFER_ON_DEVICE` | `web/nano/app.js` |
 

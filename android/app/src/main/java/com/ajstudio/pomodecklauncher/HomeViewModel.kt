@@ -358,7 +358,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         // Say the hand-written line at once, then swap in the model's line if one answers.
         say(Pomo.localLine(hour, goal), Kind.IDLE, mood = mood, ttlMs = 9_000)
         viewModelScope.launch {
-            val reply = HybridAi.ask(Pomo.lineFor(hour, cloudMemory(Pomo.partOfDay(hour))))
+            val reply = HybridAi.ask(Pomo.lineFor(hour, cloudMemory(Pomo.partOfDay(hour))), com.ajstudio.pomodecklauncher.ai.Job.LINE)
             if (reply.error == null && reply.text.isNotBlank()) {
                 say(reply.text, Kind.IDLE, mood = mood, chip = reply.source.label(), ttlMs = 9_000)
             }
@@ -403,7 +403,8 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                     say(Warm.ASK_CLOUD, Kind.PROMPT,
                         listOf(SayButton("Send", SayAction.SendAsk, primary = true), SayButton("Keep it here", SayAction.KeepAsk)),
                         mood = Mood.CALM)
-                } else say(reply.error ?: Warm.CANT_REACH, Kind.REPLY, listOf(SayButton("Thanks", SayAction.Dismiss)), mood = Mood.CONCERNED)
+                } else say(reply.error ?: Warm.CANT_REACH, Kind.REPLY, listOf(SayButton("Thanks", SayAction.Dismiss)),
+                    mood = if (reply.device == com.ajstudio.pomodecklauncher.ai.OnDevice.Downloading || reply.device == com.ajstudio.pomodecklauncher.ai.OnDevice.Busy) Mood.CALM else Mood.CONCERNED)
             }
         }
     }

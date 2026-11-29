@@ -1,0 +1,77 @@
+package com.ajstudio.pomodecklauncher.ai
+
+import android.util.Log
+import com.ajstudio.pomodecklauncher.BuildConfig
+import com.google.firebase.Firebase
+import com.google.firebase.remoteconfig.FirebaseRemoteConfig
+import com.google.firebase.remoteconfig.remoteConfig
+import com.google.firebase.remoteconfig.remoteConfigSettings
+
+/** Jobs that may use the cloud. A job not in the set stays on the phone. */
+enum class Job(val key: String) { LINE("line"), ASK("ask"), CHAT("chat"), TASK("task") }
+
+/** Plain values read from Remote Config. Sanitised in [Routing.of] so a bad value can never break the app. */
+data class Routing(val cloudModel: String, val tokenCap: Int, val cloudJobs: Set<Job>) {
+    fun allows(job: Job) = job in cloudJobs
+
+    /** shortcut: 4 characters per token, a rough guess; use the SDK's countTokens if exact budgets matter. */
+    fun fitsOnDevice(prompt: String) = prompt.length / 4 <= tokenCap
+
+    companion object {
+        const val KEY_MODEL = "cloud_model"
+        const val KEY_TOKEN_CAP = "ondevice_prompt_token_cap"
+        const val KEY_CLOUD_JOBS = "cloud_jobs"
+        const val DEFAULT_TOKEN_CAP = 2500
+        const val DEFAULT_JOBS = "line,ask,chat,task"
+
+        /** "none" turns the cloud off for every job. Blank or unknown words fall back to the default list. */
+        fun parseJobs(csv: String): Set<Job> {
+            val words = csv.lowercase().split(',').map { it.trim() }.filter { it.isNotEmpty() }
+            if (words == listOf("none")) return emptySet()
+            val jobs = Job.values().filter { it.key in words }.toSet()
+            return if (jobs.isEmpty()) parseJobs(DEFAULT_JOBS) else jobs
+        }
+
+        fun of(model: String, cap: Long, jobs: String, defaultModel: String): Routing = Routing(
+            cloudModel = model.trim().ifEmpty { defaultModel },
+            tokenCap = if (cap in 200..8000) cap.toInt() else DEFAULT_TOKEN_CAP,
+            cloudJobs = parseJobs(jobs),
+        )
+    }
+}
+
+/**
+ * Firebase Remote Config for routing. Defaults live in code (the model name comes from local.properties through
+ * BuildConfig), so the app behaves the same with no template published and with no network.
+ * shortcut: a fetched value is used from the next time a model is built (the models are created on first use), not mid-session.
+ */
+object AiConfig {
+    @Volatile var routing: Routing = Routing.of("", 0, Routing.DEFAULT_JOBS, BuildConfig.CLOUD_MODEL)
+        private set
+
+    /** Starts one fetch in the background. Never blocks and never throws; any failure leaves the defaults. */
+    fun start() {
+        runCatching {
+            val rc = Firebase.remoteConfig
+            rc.setConfigSettingsAsync(remoteConfigSettings {
+                minimumFetchIntervalInSeconds = if (BuildConfig.DEBUG) 60 else 12 * 3600
+                fetchTimeoutInSeconds = 10
+            })
+            rc.setDefaultsAsync(mapOf(
+                Routing.KEY_MODEL to BuildConfig.CLOUD_MODEL,
+                Routing.KEY_TOKEN_CAP to Routing.DEFAULT_TOKEN_CAP.toLong(),
+                Routing.KEY_CLOUD_JOBS to Routing.DEFAULT_JOBS,
+            )).addOnCompleteListener { read(rc) } // last activated values, if any
+            rc.fetchAndActivate().addOnCompleteListener { t ->
+                if (t.isSuccessful) read(rc) else Log.i("AiConfig", "Remote Config fetch failed, keeping defaults")
+            }
+        }.onFailure { Log.i("AiConfig", "Remote Config not started, keeping defaults") }
+    }
+
+    private fun read(rc: FirebaseRemoteConfig) {
+        runCatching {
+            routing = Routing.of(rc.getString(Routing.KEY_MODEL), rc.getLong(Routing.KEY_TOKEN_CAP),
+                rc.getString(Routing.KEY_CLOUD_JOBS), BuildConfig.CLOUD_MODEL)
+        }
+    }
+}

@@ -24,6 +24,8 @@ class PomoApp : Application() {
             // Firebase console > App Check > Manage debug tokens. Accepted for submissions.
             Firebase.appCheck.installAppCheckProviderFactory(DebugAppCheckProviderFactory.getInstance())
             HybridAi.configured = true
+            // Routing values from Remote Config, fetched once in the background. Defaults apply until then.
+            com.ajstudio.pomodecklauncher.ai.AiConfig.start()
         }
         // Pomo's animated face. If the native library fails to load, PomoFace falls back to a circle.
         runCatching { app.rive.runtime.kotlin.core.Rive.init(this) }
