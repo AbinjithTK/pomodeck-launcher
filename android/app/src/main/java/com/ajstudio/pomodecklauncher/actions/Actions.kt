@@ -10,6 +10,7 @@ import android.widget.Toast
 import com.ajstudio.pomodecklauncher.data.AppEntry
 import com.ajstudio.pomodecklauncher.data.Apps
 import com.ajstudio.pomodecklauncher.domain.TaskTemplates
+import com.ajstudio.pomodecklauncher.home.Reorder
 
 sealed class Action {
     data class Alarm(val hour: Int, val minute: Int, val label: String) : Action()
@@ -23,6 +24,8 @@ sealed class Action {
     data class Forget(val query: String) : Action()
     /** Start a "Working on" task for this goal. */
     data class StartTask(val goal: String) : Action()
+    /** Move an app on the home screen, the same as dragging it. Only after the person presses Move, and Undo takes it back. */
+    data class MoveApp(val app: AppEntry, val spot: Reorder.Spot) : Action()
 }
 
 data class Plan(val title: String, val detail: String, val action: Action, val button: String)
@@ -49,6 +52,15 @@ object LocalParser {
         prefixed(t, "goal")?.let { return Plan("Set goal", it, Action.SetGoal(it), "Set") }
         prefixed(t, "remember")?.removeLeading("that ")?.let { return Plan("Remember this", it, Action.Remember(it), "Remember") }
         prefixed(t, "forget")?.let { return Plan("Forget this", it, Action.Forget(it), "Forget") }
+
+        moveAsk(t)?.let { (name, spot) ->
+            val app = matchApp(name.lowercase(), apps, exactOnly = false) ?: return@let
+            val s = if (spot is Reorder.Spot.Beside) {
+                val other = matchApp(spot.name.lowercase(), apps, exactOnly = false)?.takeIf { it != app } ?: return@let
+                Reorder.Spot.Beside(other.label)
+            } else spot
+            return Plan("Move ${app.label}", where(s), Action.MoveApp(app, s), "Move")
+        }
 
         if (lower.contains("timer") || lower.startsWith("set ") || lower.contains("break")) {
             minutesRe.find(lower)?.let {
@@ -89,6 +101,35 @@ object LocalParser {
             }
         }
         return null
+    }
+
+    private val moveRe = Regex("""^(?:move|put|place)\s+(.+?)\s+(?:(next to|beside|after)\s+(.+)|(?:to|in|into|on|onto)\s+(?:the\s+)?(.+))$""", ic)
+    private val pageRe = Regex("""^(?:page\s+(\d+)|(\w+)\s+page)$""", ic)
+
+    /** "move Maps to the dock", "put Notes on page 2", "move Clock next to Calendar". The app name and where, or null. */
+    fun moveAsk(t: String): Pair<String, Reorder.Spot>? {
+        val m = moveRe.find(t.trim().trimEnd('.', '!')) ?: return null
+        val name = m.groupValues[1].trim().removePrefix("the ").ifBlank { return null }
+        if (m.groupValues[2].isNotEmpty()) return name to Reorder.Spot.Beside(m.groupValues[3].trim().removePrefix("the "))
+        val dest = m.groupValues[4].trim().lowercase()
+        val spot = when {
+            dest == "dock" || dest == "bottom bar" -> Reorder.Spot.Dock
+            dest in setOf("front", "top", "start", "first place", "beginning") -> Reorder.Spot.First
+            else -> pageRe.find(dest)?.let { p ->
+                val n = p.groupValues[1].toIntOrNull() ?: ordinals[p.groupValues[2]] ?: return null
+                Reorder.Spot.Page(n.coerceIn(1, 20))
+            } ?: return null
+        }
+        return name to spot
+    }
+
+    private val ordinals = mapOf("first" to 1, "second" to 2, "third" to 3, "fourth" to 4, "fifth" to 5, "last" to 20)
+
+    private fun where(s: Reorder.Spot) = when (s) {
+        Reorder.Spot.Dock -> "To the dock"
+        Reorder.Spot.First -> "To the first place on page 1"
+        is Reorder.Spot.Page -> if (s.n >= 20) "To the last page" else "To the start of page ${s.n}"
+        is Reorder.Spot.Beside -> "Next to ${s.name}"
     }
 
     private fun String.removeLeading(p: String): String? =
@@ -162,7 +203,7 @@ object ActionRunner {
                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                     )
                 }
-                is Action.Note, is Action.SetGoal, is Action.Remember, is Action.Forget, is Action.StartTask -> Unit // handled in the view model
+                is Action.Note, is Action.SetGoal, is Action.Remember, is Action.Forget, is Action.StartTask, is Action.MoveApp -> Unit // handled in the view model
             }
         } catch (e: ActivityNotFoundException) {
             Toast.makeText(context, "No app on this phone can do that", Toast.LENGTH_SHORT).show()

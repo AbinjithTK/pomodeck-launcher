@@ -61,6 +61,15 @@ import com.ajstudio.pomodecklauncher.data.Essential
 import com.ajstudio.pomodecklauncher.home.EditActions
 import com.ajstudio.pomodecklauncher.home.EditHome
 import com.ajstudio.pomodecklauncher.home.EssentialsBar
+import com.ajstudio.pomodecklauncher.home.LiftBridge
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import com.ajstudio.pomodecklauncher.home.Reorder
 import com.ajstudio.pomodecklauncher.home.homeCaps
 import com.ajstudio.pomodecklauncher.data.AppEntry
@@ -94,10 +103,54 @@ fun HomeScreen(
 ) {
     val still = reducedMotion()
     var searching by remember { mutableStateOf(false) }
-    Box(Modifier.fillMaxSize().grainBackground()) {
+    // Press and hold an app, then drag: it lifts and edit mode opens under the same finger.
+    // Hold and let go without moving: Pomo asks what to do with it, as before.
+    val lift = remember { LiftBridge() }
+    val hold = remember { HoldTrack() }
+    var rootOrigin by remember { mutableStateOf(Offset.Zero) }
+    val editingNow by rememberUpdatedState(state.editing)
+    val longPressNow by rememberUpdatedState(onLongPress)
+    val startEdit by rememberUpdatedState(edit.start)
+    // A tile's own long-press marks it; with no finger down (a screen reader action) it asks at once.
+    val tileLong: (AppEntry, Boolean) -> Unit = { app, dock ->
+        if (hold.pressing) { hold.pending = app to dock } else { onLongPress(app) }
+    }
+    Box(
+        Modifier.fillMaxSize().grainBackground()
+            .onGloballyPositioned { rootOrigin = it.boundsInRoot().topLeft }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    if (editingNow) return@awaitEachGesture
+                    hold.pressing = true; hold.pending = null
+                    var lifted = false
+                    try {
+                        while (true) {
+                            val ev = awaitPointerEvent(PointerEventPass.Initial)
+                            val c = ev.changes.firstOrNull { it.id == down.id } ?: break
+                            val up = c.changedToUpIgnoreConsumed() || !c.pressed
+                            val p = hold.pending
+                            if (p == null) { if (up) break else continue }
+                            // From here this finger is moving an app: the pager and swipe-to-search stay still.
+                            c.consume()
+                            if (up) break
+                            if (!lifted && (c.position - down.position).getDistance() > viewConfiguration.touchSlop) {
+                                lifted = true
+                                lift.start(p.first, p.second, c.position + rootOrigin)
+                                startEdit()
+                            }
+                            if (lifted) lift.move(c.position + rootOrigin)
+                        }
+                    } finally { hold.pressing = false }
+                    val p = hold.pending
+                    hold.pending = null
+                    if (lifted) lift.drop() else if (p != null) longPressNow(p.first)
+                }
+            },
+    ) {
         if (state.editing) EditHome(
             state, still, Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(),
-            edit.commit, edit.undo, edit.done,
+            edit.commit, edit.undo, edit.done, lift,
         ) else Column(
             Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
                 // Long-press on empty space edits the home screen. App tiles take their own long-press first.
@@ -138,7 +191,7 @@ fun HomeScreen(
                                             } else {
                                                 AppTile(app, showLabel = true, ghost = pkg in state.ghosts, still = still,
                                                     original = state.look.icons == IconStyle.ORIGINAL, halloween = state.look.halloween,
-                                                    onLongClick = { onLongPress(app) }) { onLaunch(app) }
+                                                    onLongClick = { tileLong(app, false) }) { onLaunch(app) }
                                             }
                                         }
                                     }
@@ -151,7 +204,7 @@ fun HomeScreen(
                 }
             }
             EssentialsBar(state.essentials, editing = false, onTap = { id -> if (id == Essential.DECK) onOpenDeck() else searching = true })
-            Box(Modifier.padding(horizontal = 16.dp)) { Dock(state.dock, state.look.icons == IconStyle.ORIGINAL, onLaunch, onLongPress) }
+            Box(Modifier.padding(horizontal = 16.dp)) { Dock(state.dock, state.look.icons == IconStyle.ORIGINAL, onLaunch) { tileLong(it, true) } }
         }
 
         AllAppsSheet(
@@ -172,6 +225,12 @@ fun HomeScreen(
                 .padding(bottom = 104.dp),
         )
     }
+}
+
+/** Whether a finger is down on the home screen, and which app (and whether from the dock) its long-press picked. */
+private class HoldTrack {
+    var pressing = false
+    var pending: Pair<AppEntry, Boolean>? = null
 }
 
 internal val ClockHeight = 150.dp

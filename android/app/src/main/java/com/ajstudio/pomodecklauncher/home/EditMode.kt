@@ -32,6 +32,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -126,6 +127,22 @@ fun EssentialsBar(
     }
 }
 
+/**
+ * Carries a press and hold that started on the normal home screen into edit mode, so the icon is
+ * already under the finger when edit mode opens. Positions are in root coordinates.
+ */
+class LiftBridge {
+    var app: AppEntry? = null; private set
+    var fromDock = false; private set
+    var pos = Offset.Zero; private set
+    internal var onMove: ((Offset) -> Unit)? = null
+    internal var onDrop: (() -> Unit)? = null
+
+    fun start(a: AppEntry, dock: Boolean, p: Offset) { app = a; fromDock = dock; pos = p }
+    fun move(p: Offset) { pos = p; onMove?.invoke(p) }
+    fun drop() { onDrop?.invoke(); app = null }
+}
+
 private sealed class Held {
     data class Icon(val app: AppEntry, val fromDock: Boolean) : Held()
     data class Chip(val id: String) : Held()
@@ -152,6 +169,7 @@ fun EditHome(
     state: HomeState, still: Boolean, modifier: Modifier,
     onCommit: (grid: List<AppEntry>, dock: List<AppEntry>, essentials: List<Essential>) -> Unit,
     onUndo: () -> Unit, onDone: () -> Unit,
+    lift: LiftBridge? = null,
 ) {
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
@@ -247,6 +265,14 @@ fun EditHome(
         if (a.grid != o.apps || a.dock != o.dock || essNow != o.essentials) commit(a.grid, a.dock, essNow)
     }
 
+    // A hold that began on the normal home screen: pick the icon up at once and follow that finger.
+    if (lift != null) DisposableEffect(lift) {
+        lift.onMove = { p -> lift.app?.let { a -> if (held == null) held = Held.Icon(a, lift.fromDock); moveTo(p - origin) } }
+        lift.onDrop = { if (held != null) drop() }
+        lift.app?.let { held = Held.Icon(it, lift.fromDock); pos = lift.pos - origin }
+        onDispose { lift.onMove = null; lift.onDrop = null }
+    }
+
     // Hold at a side edge while dragging an icon to turn the page.
     LaunchedEffect(held != null, edgeZone, pager.currentPage) {
         if (held is Held.Icon && edgeZone != 0) {
@@ -307,11 +333,12 @@ fun EditHome(
                                 )
                                 val lifted = (held as? Held.Icon)?.app == app
                                 Box(
-                                    Modifier.offset { at }.size(cellW, HomeCell).graphicsLayer { alpha = if (lifted) 0f else 1f }
-                                        .wiggle(still, i),
+                                    Modifier.offset { at }.size(cellW, HomeCell).then(if (lifted) Modifier else Modifier.wiggle(still, i)),
                                     contentAlignment = Alignment.TopCenter,
                                 ) {
-                                    AppTile(app, showLabel = true, ghost = false, still = true, original = original, halloween = false) {}
+                                    // The place it will land: a faint outline while the icon floats above.
+                                    if (lifted) Box(Modifier.padding(top = 2.dp).size(56.dp).border(1.5.dp, Green.copy(alpha = 0.55f), RoundedCornerShape(18.dp)))
+                                    else AppTile(app, showLabel = true, ghost = false, still = true, original = original, halloween = false) {}
                                 }
                             }
                         }
@@ -344,11 +371,18 @@ fun EditHome(
             Box(Modifier.padding(horizontal = 16.dp)) { EditDock(dock, original, hoverDock, (held as? Held.Icon)?.takeIf { it.fromDock }?.app, still, dockRects) }
         }
 
-        // The icon under the finger.
+        // The icon under the finger: lifted, a little larger, hovering. Reduced motion keeps it still.
         (held as? Held.Icon)?.let { h ->
+            val hover = if (still) 0f else rememberInfiniteTransition(label = "hover").animateFloat(
+                initialValue = -2.5f, targetValue = 2.5f,
+                animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Reverse), label = "bob",
+            ).value
             Box(
-                Modifier.offset { IntOffset((pos.x - 40.dp.toPx()).roundToInt(), (pos.y - 40.dp.toPx()).roundToInt()) }
-                    .size(80.dp, 90.dp).graphicsLayer { scaleX = 1.12f; scaleY = 1.12f; alpha = 0.95f },
+                Modifier.offset { IntOffset((pos.x - 40.dp.toPx()).roundToInt(), (pos.y - 52.dp.toPx()).roundToInt()) }
+                    .size(80.dp, 90.dp).graphicsLayer {
+                        scaleX = 1.18f; scaleY = 1.18f; alpha = 0.92f
+                        translationY = hover.dp.toPx(); rotationZ = hover * 0.8f
+                    },
                 contentAlignment = Alignment.TopCenter,
             ) { AppTile(h.app, showLabel = !h.fromDock, still = true, original = original, tint = if (h.fromDock) Green else TextMain, halloween = false) {} }
         }

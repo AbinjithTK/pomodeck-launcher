@@ -73,4 +73,20 @@ class ReorderTest {
         assertEquals(listOf("g1", "d1", "g2"), out.grid); assertEquals(listOf("d2"), out.dock)
         assertEquals(listOf("d2", "d1"), Reorder.inDock(a, 0, 1).dock)
     }
+
+    @Test fun `an ask places an app the way a drag would`() {
+        val a = Arrangement((1..12).map { "g$it" }, listOf("d1"))
+        val id = { s: String -> s }
+        assertEquals(listOf("d1", "g3"), Reorder.place(a, "g3", Reorder.Spot.Dock, caps, id)!!.dock)
+        assertEquals("g9", Reorder.place(a, "g9", Reorder.Spot.First, caps, id)!!.grid[0])
+        assertEquals(4, Reorder.place(a, "g1", Reorder.Spot.Page(2), caps, id)!!.grid.indexOf("g1"))
+        assertEquals(11, Reorder.place(a, "g1", Reorder.Spot.Page(20), caps, id)!!.grid.indexOf("g1"))
+        val beside = Reorder.place(a, "g1", Reorder.Spot.Beside("G5"), caps, id)!!.grid
+        assertEquals(beside.indexOf("g5") + 1, beside.indexOf("g1"))
+        val out = Reorder.place(a, "d1", Reorder.Spot.First, caps, id)!!
+        assertEquals("d1", out.grid[0]); assertEquals(emptyList<String>(), out.dock)
+        assertNull(Reorder.place(Arrangement(listOf("x"), (1..5).map { "d$it" }), "x", Reorder.Spot.Dock, caps, id))
+        assertNull(Reorder.place(a, "nope", Reorder.Spot.First, caps, id))
+        assertNull(Reorder.place(a, "g1", Reorder.Spot.Beside("missing"), caps, id))
+    }
 }

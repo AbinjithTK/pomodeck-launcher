@@ -1,5 +1,6 @@
 package com.ajstudio.pomodecklauncher.actions
 
+import com.ajstudio.pomodecklauncher.home.Reorder.Spot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -38,5 +39,15 @@ class LocalParserTest {
         assertEquals(Action.Forget("goal"), p("forget: goal")!!.action)
         assertNull(p("remember:"))
         assertNull(p("forget"))
+    }
+
+    @Test fun `move asks name the app and the place`() {
+        assertEquals("Maps" to Spot.Dock, LocalParser.moveAsk("move Maps to the dock"))
+        assertEquals("Notes" to Spot.Page(2), LocalParser.moveAsk("put Notes on page 2"))
+        assertEquals("Notes" to Spot.Page(2), LocalParser.moveAsk("move Notes to the second page"))
+        assertEquals("Clock" to Spot.Beside("Calendar"), LocalParser.moveAsk("move Clock next to Calendar."))
+        assertEquals("Chrome" to Spot.First, LocalParser.moveAsk("move Chrome to the front"))
+        assertNull(LocalParser.moveAsk("move on with my day"))
+        assertNull(LocalParser.moveAsk("what should I move to"))
     }
 }

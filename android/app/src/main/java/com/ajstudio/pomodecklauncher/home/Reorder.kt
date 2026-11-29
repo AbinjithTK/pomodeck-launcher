@@ -72,4 +72,35 @@ object Reorder {
     }
 
     fun <T> inDock(a: Arrangement<T>, from: Int, slot: Int) = a.copy(dock = move(a.dock, from, slot))
+
+    /** Where a typed ask ("move Maps to the dock") puts an app. Page numbers start at 1. */
+    sealed class Spot {
+        object Dock : Spot()
+        object First : Spot()
+        data class Page(val n: Int) : Spot()
+        data class Beside(val name: String) : Spot()
+    }
+
+    /**
+     * The same move a drag would make, for an ask. Null when it cannot be done: the app is not on the
+     * home screen, the dock is full, or the app to sit beside is not in the grid.
+     */
+    fun <T> place(a: Arrangement<T>, item: T, spot: Spot, caps: Caps, label: (T) -> String): Arrangement<T>? {
+        val inDock = item in a.dock
+        if (!inDock && item !in a.grid) return null
+        val grid = a.grid.filter { it != item }
+        val dock = a.dock.filter { it != item }
+        fun at(i: Int) = Arrangement(grid.toMutableList().also { it.add(i.coerceIn(0, it.size), item) }, dock)
+        return when (spot) {
+            Spot.Dock -> when {
+                inDock -> a
+                dock.size >= Layout.MAX_DOCK -> null
+                else -> Arrangement(grid, dock + item)
+            }
+            Spot.First -> at(0)
+            is Spot.Page -> at(pageStart(spot.n - 1, caps))
+            is Spot.Beside -> grid.indexOfFirst { label(it).equals(spot.name, ignoreCase = true) }
+                .takeIf { it >= 0 }?.let { at(it + 1) }
+        }
+    }
 }

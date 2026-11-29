@@ -371,6 +371,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 say("Got it: ${a.goal}. I'll keep it in mind.", Kind.REACTION, mood = Mood.HAPPY, ttlMs = 5_000)
             }
             is Action.StartTask -> startTask(a.goal)
+            is Action.MoveApp -> moveApp(a)
             else -> { publish(); ActionRunner.run(ctx, a) }
         }
     }
@@ -409,6 +410,26 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         val before = com.ajstudio.pomodecklauncher.data.Resolved(s.apps, s.dock, s.essentials)
         _state.value = s.copy(apps = grid, dock = dock, essentials = essentials, undoAvailable = true)
         viewModelScope.launch(Dispatchers.IO) { layouts.commit(before, com.ajstudio.pomodecklauncher.data.Resolved(grid, dock, essentials)) }
+    }
+
+    /** A typed "move X to ..." that the person confirmed. Same store and Undo as a drag. */
+    private fun moveApp(a: Action.MoveApp) {
+        val s = _state.value
+        val c = caps ?: com.ajstudio.pomodecklauncher.home.Reorder.Caps(s.look.columns * 3, s.look.columns * 5)
+        val next = com.ajstudio.pomodecklauncher.home.Reorder.place(
+            com.ajstudio.pomodecklauncher.home.Reorder.Arrangement(s.apps, s.dock), a.app, a.spot, c) { it.label }
+        when {
+            next == null -> say(
+                if (a.spot is com.ajstudio.pomodecklauncher.home.Reorder.Spot.Dock) "The dock holds five apps. Move one out first?"
+                else "I couldn't find a place for ${a.app.label} there.",
+                Kind.REACTION, mood = Mood.CONCERNED, ttlMs = 5_000)
+            next.grid == s.apps && next.dock == s.dock -> say("${a.app.label} is already there.", Kind.REACTION, mood = Mood.CALM, ttlMs = 4_000)
+            else -> {
+                commitLayout(next.grid, next.dock, s.essentials)
+                say("Moved ${a.app.label}. To put it back, long-press empty space and press Undo last change.",
+                    Kind.REACTION, mood = Mood.HAPPY, ttlMs = 6_000)
+            }
+        }
     }
 
     fun undoLayout() {
