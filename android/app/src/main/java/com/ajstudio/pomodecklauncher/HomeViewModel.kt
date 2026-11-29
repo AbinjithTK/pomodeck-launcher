@@ -21,6 +21,11 @@ import com.ajstudio.pomodecklauncher.domain.HauntLines
 import com.ajstudio.pomodecklauncher.domain.HauntTracker
 import com.ajstudio.pomodecklauncher.domain.Insight
 import com.ajstudio.pomodecklauncher.domain.Kind
+import com.ajstudio.pomodecklauncher.domain.Learning
+import com.ajstudio.pomodecklauncher.domain.MemKind
+import com.ajstudio.pomodecklauncher.domain.Recall
+import com.ajstudio.pomodecklauncher.domain.Route
+import com.ajstudio.pomodecklauncher.domain.goal
 import com.ajstudio.pomodecklauncher.domain.Mood
 import com.ajstudio.pomodecklauncher.domain.Say
 import com.ajstudio.pomodecklauncher.domain.SayAction
@@ -58,7 +63,17 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     private val speech = SpeechQueue()
     private var plan: Plan? = null
     private var insight: Insight? = null
-    private val _state = MutableStateFlow(HomeState(goal = Memory.goal(app), haunted = store.haunted()))
+    /** Set while the "haunt it?" offer from a long-press is showing, so accept and dismiss can be learned. */
+    private var hauntOffer = false
+    private val _state = MutableStateFlow(HomeState(goal = store.goal(), haunted = store.haunted()))
+
+    /** What Pomo remembers that may go in a prompt which can reach the cloud: goal text only. */
+    private suspend fun cloudMemory(prompt: String) =
+        withContext(Dispatchers.IO) { Recall.pick(store.all(), prompt, Route.CLOUD_POSSIBLE) }
+
+    private fun learn(key: String, accepted: Boolean) {
+        runCatching { Learning.record(store, key, accepted, System.currentTimeMillis()) }
+    }
     val state: StateFlow<HomeState> = _state
 
     // --- Speech bubble ---
@@ -84,7 +99,9 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     fun dismiss() {
         _state.value.say?.let { s ->
             if (s.kind == Kind.REPLY) plan = null
-            if (s.kind == Kind.NOTICE && insight != null) insight = null
+            if (s.kind == Kind.NOTICE) insight?.let { learn(Learning.insightKey(it.kind), false); insight = null }
+            if (s.kind == Kind.PROMPT && hauntOffer) learn(Learning.HAUNT_OFFER, false)
+            if (s.kind == Kind.PROMPT) hauntOffer = false
             speech.dismiss(s.kind)
         }
         publish()
@@ -95,7 +112,11 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         val app = { pkg: String -> (_state.value.apps + _state.value.dock).firstOrNull { it.component.packageName == pkg } }
         when (a) {
             is SayAction.OpenApp -> { dismiss(); app(a.pkg)?.let { openAnyway(it) } }
-            is SayAction.Haunt -> { dismiss(); app(a.pkg)?.let { setHaunted(it, true) } }
+            is SayAction.Haunt -> {
+                if (hauntOffer) learn(Learning.HAUNT_OFFER, true)
+                hauntOffer = false
+                dismiss(); app(a.pkg)?.let { setHaunted(it, true) }
+            }
             is SayAction.Unhaunt -> { dismiss(); app(a.pkg)?.let { setHaunted(it, false) } }
             is SayAction.BringBack -> { dismiss(); app(a.pkg)?.let { bringBack(it) } }
             is SayAction.LayToRest -> { dismiss(); ctx.startActivity(Ghosts.uninstallIntent(a.pkg)) }
@@ -178,7 +199,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         // Say the hand-written line at once, then swap in the model's line if one answers.
         say(Pomo.localLine(hour, goal), Kind.IDLE, mood = mood, ttlMs = 9_000)
         viewModelScope.launch {
-            val reply = HybridAi.ask(Pomo.lineFor(hour, goal))
+            val reply = HybridAi.ask(Pomo.lineFor(hour, cloudMemory(Pomo.partOfDay(hour))))
             if (reply.error == null && reply.text.isNotBlank()) {
                 say(reply.text, Kind.IDLE, mood = mood, chip = reply.source.label(), ttlMs = 9_000)
             }
@@ -200,7 +221,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         _state.value = _state.value.copy(asking = true)
         say("Let me think...", Kind.REPLY, mood = Mood.TALK)
         viewModelScope.launch {
-            val reply = HybridAi.ask(Pomo.askPrompt(t, _state.value.goal))
+            val reply = HybridAi.ask(Pomo.askPrompt(t, cloudMemory(t)))
             _state.value = _state.value.copy(asking = false)
             say(reply.error ?: reply.text, Kind.REPLY, listOf(SayButton("Thanks", SayAction.Dismiss)),
                 mood = if (reply.error != null) Mood.CALM else Mood.HAPPY, chip = reply.source.label())
@@ -216,6 +237,16 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 Memory.addNote(ctx, a.text)
                 say("Saved. That's ${Memory.noteCount(ctx)} notes so far.", Kind.REACTION, mood = Mood.HAPPY, ttlMs = 4_000)
             }
+            is Action.Remember -> {
+                store.add(MemKind.FACT, a.text, System.currentTimeMillis())
+                say("I'll remember that.", Kind.REACTION, mood = Mood.HAPPY, ttlMs = 4_000)
+            }
+            is Action.Forget -> {
+                val n = store.forget(a.query)
+                _state.value = _state.value.copy(goal = store.goal())
+                say(if (n == 0) "I don't have anything like that." else "Forgotten. That was $n ${if (n == 1) "thing" else "things"}.",
+                    Kind.REACTION, mood = Mood.CALM, ttlMs = 4_000)
+            }
             is Action.SetGoal -> {
                 Memory.setGoal(ctx, a.goal)
                 _state.value = _state.value.copy(goal = a.goal)
@@ -228,6 +259,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     // --- Long-press: Pomo asks what to do with an app ---
     fun longPress(app: AppEntry) {
         val pkg = app.component.packageName
+        hauntOffer = false
         when {
             pkg in _state.value.ghosts -> say(
                 Ghosts.line(app.label, _state.value.ghosts[pkg] ?: 0L), Kind.PROMPT,
@@ -242,7 +274,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 mood = Mood.SPOOKY,
             )
             else -> say(
-                HauntLines.offerHaunt(app.label), Kind.PROMPT,
+                HauntLines.offerHaunt(app.label).also { hauntOffer = true }, Kind.PROMPT,
                 listOf(SayButton("Haunt it", SayAction.Haunt(pkg), primary = true), SayButton("Cancel", SayAction.Dismiss)),
                 mood = Mood.SPOOKY,
             )
@@ -332,7 +364,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             insight = i
             val buttons = when (i.action) {
                 is SuggestedAction.Haunt -> listOf(SayButton("Haunt it", SayAction.ApplyInsight, primary = true), SayButton("Not now", SayAction.Dismiss))
-                else -> listOf(SayButton("Got it", SayAction.Dismiss))
+                else -> listOf(SayButton("Got it", SayAction.ApplyInsight))
             }
             say(i.text, Kind.NOTICE, buttons, mood = Mood.CALM, chip = Source.LOCAL.label())
         }
@@ -340,6 +372,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun applyInsight() {
         val i = insight ?: return dismiss()
+        learn(Learning.insightKey(i.kind), true)
         insight = null
         speech.dismiss(Kind.NOTICE)
         when (val a = i.action) {

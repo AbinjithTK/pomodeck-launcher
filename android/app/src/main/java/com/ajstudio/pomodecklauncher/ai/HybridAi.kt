@@ -55,10 +55,10 @@ object HybridAi {
     }
 
     /** Rewords an insight in Pomo's voice on the phone. Null if there is no on-device model. */
-    suspend fun phraseOnDevice(fact: String): String? {
+    suspend fun phraseOnDevice(fact: String, remembered: String = ""): String? {
         if (!configured) return null
         return try {
-            val r = deviceOnly.generateContent(Pomo.rephrasePrompt(fact))
+            val r = deviceOnly.generateContent(Pomo.rephrasePrompt(fact, remembered))
             if (r.inferenceSource.toString() != "ON_DEVICE") null else r.text?.trim()?.takeIf { it.length in 8..220 }
         } catch (e: Exception) { null }
     }

@@ -21,6 +21,8 @@ class AgentContext(
     /** How many apps are ghosts right now (computed by the launcher). */
     val ghostCount: Int = 0,
     val windDownHour: Int = 23,
+    /** What Pomo has learned works; used only to rank insights. */
+    val memory: MemoryStore? = null,
 ) {
     private var cache: List<Session>? = null
 
@@ -147,13 +149,14 @@ class Orchestrator(
 
     suspend fun run(ctx: AgentContext, phrase: (suspend (Insight) -> String?)? = null): Report {
         val failed = ArrayList<String>()
+        val weight = Learning.weights(ctx.memory)
         val found = agents.flatMap { a ->
             try { a.run(ctx) } catch (e: Exception) { failed += a.id; emptyList() }
         }
         val fresh = found
             .filter { i -> ctx.store.lastInsightAt(i.key)?.let { ctx.now - it >= cooldownMs } ?: true }
             .groupBy { it.key }.map { (_, v) -> v.maxBy { it.score } }
-            .sortedByDescending { it.score }
+            .sortedByDescending { it.score + RANK_STEP * weight(it.kind) }
         val worded = fresh.map { i ->
             val better = phrase?.let { runCatching { it(i) }.getOrNull() }
             if (better.isNullOrBlank()) i else i.copy(text = better.trim())
@@ -164,6 +167,8 @@ class Orchestrator(
     }
 
     companion object {
+        /** How much one net accept or dismiss moves an insight type in the ranking. */
+        const val RANK_STEP = 0.1
         fun defaultAgents(): List<Agent> = listOf(
             CheckingHabitAgent(), LateNightAgent(), PeakDistractionAgent(),
             FocusProgressAgent(), HauntEffectAgent(), GhostsAgent(),

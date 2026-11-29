@@ -8,6 +8,13 @@ import com.ajstudio.pomodecklauncher.domain.Dodge
 import com.ajstudio.pomodecklauncher.domain.EventType
 import com.ajstudio.pomodecklauncher.domain.Insight
 import com.ajstudio.pomodecklauncher.domain.InsightKind
+import com.ajstudio.pomodecklauncher.domain.MemKind
+import com.ajstudio.pomodecklauncher.domain.MemSource
+import com.ajstudio.pomodecklauncher.domain.MemoryItem
+import com.ajstudio.pomodecklauncher.domain.MemoryStore
+import com.ajstudio.pomodecklauncher.domain.Sensitivity
+import com.ajstudio.pomodecklauncher.domain.forgets
+import com.ajstudio.pomodecklauncher.domain.sensitivityOf
 import com.ajstudio.pomodecklauncher.domain.SuggestedAction
 import com.ajstudio.pomodecklauncher.domain.UsageEvent
 import com.ajstudio.pomodecklauncher.domain.UsageStore
@@ -18,12 +25,15 @@ import com.ajstudio.pomodecklauncher.domain.UsageStore
  * and is excluded from cloud backup.
  */
 class SqliteUsageStore private constructor(context: Context) :
-    SQLiteOpenHelper(context, "usage.db", null, 1), UsageStore {
+    SQLiteOpenHelper(context, "usage.db", null, 2), UsageStore, MemoryStore {
 
     companion object {
         @Volatile private var instance: SqliteUsageStore? = null
         fun get(c: Context) = instance ?: synchronized(this) {
-            instance ?: SqliteUsageStore(c.applicationContext).also { instance = it }
+            instance ?: SqliteUsageStore(c.applicationContext).also {
+                instance = it
+                LegacyMemory.importOnce(c.applicationContext, it)
+            }
         }
     }
 
@@ -34,9 +44,85 @@ class SqliteUsageStore private constructor(context: Context) :
         db.execSQL("CREATE TABLE haunted(pkg TEXT PRIMARY KEY)")
         db.execSQL("CREATE TABLE insights(k TEXT NOT NULL, kind TEXT NOT NULL, pkg TEXT, score REAL, text TEXT, action TEXT, at INTEGER NOT NULL)")
         db.execSQL("CREATE TABLE meta(k TEXT PRIMARY KEY, v TEXT)")
+        createMemories(db)
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+    private fun createMemories(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS memories(id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, text TEXT NOT NULL, " +
+            "source TEXT NOT NULL, sensitivity TEXT NOT NULL, weight REAL NOT NULL, created INTEGER NOT NULL, updated INTEGER NOT NULL)")
+    }
+
+    /** Version 1 had no memories table. Each step only adds; nothing existing is touched. Later versions get their own step. */
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) createMemories(db)
+    }
+
+    // --- MemoryStore ---
+    override fun all(): List<MemoryItem> =
+        readableDatabase.rawQuery("SELECT id, kind, text, source, sensitivity, weight, created, updated FROM memories ORDER BY updated DESC", null).use { c ->
+            buildList {
+                while (c.moveToNext()) {
+                    val kind = runCatching { MemKind.valueOf(c.getString(1)) }.getOrNull() ?: continue
+                    add(MemoryItem(
+                        c.getLong(0), kind, c.getString(2),
+                        runCatching { MemSource.valueOf(c.getString(3)) }.getOrDefault(MemSource.TOLD),
+                        runCatching { Sensitivity.valueOf(c.getString(4)) }.getOrDefault(Sensitivity.DEVICE_ONLY),
+                        c.getDouble(5), c.getLong(6), c.getLong(7),
+                    ))
+                }
+            }
+        }
+
+    override fun add(kind: MemKind, text: String, now: Long): Long =
+        writableDatabase.insert("memories", null, ContentValues().apply {
+            put("kind", kind.name); put("text", text); put("source", MemSource.TOLD.name)
+            put("sensitivity", sensitivityOf(kind).name); put("weight", 1.0); put("created", now); put("updated", now)
+        })
+
+    override fun setGoal(text: String, now: Long) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.delete("memories", "kind = ?", arrayOf(MemKind.GOAL.name))
+            if (text.isNotBlank()) add(MemKind.GOAL, text.trim(), now)
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+    }
+
+    override fun forget(query: String): Int {
+        val ids = all().filter { forgets(it, query) }.map { it.id }
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            for (id in ids) db.delete("memories", "id = ?", arrayOf(id.toString()))
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+        return ids.size
+    }
+
+    override fun bump(text: String, delta: Double, now: Long) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val cur = db.rawQuery("SELECT id, weight FROM memories WHERE kind = ? AND text = ?", arrayOf(MemKind.WORKS.name, text)).use { c ->
+                if (c.moveToFirst()) c.getLong(0) to c.getDouble(1) else null
+            }
+            if (cur == null) {
+                db.insert("memories", null, ContentValues().apply {
+                    put("kind", MemKind.WORKS.name); put("text", text); put("source", MemSource.LEARNED.name)
+                    put("sensitivity", Sensitivity.DEVICE_ONLY.name)
+                    put("weight", delta.coerceIn(-MemoryStore.LIMIT, MemoryStore.LIMIT)); put("created", now); put("updated", now)
+                })
+            } else {
+                db.update("memories", ContentValues().apply {
+                    put("weight", (cur.second + delta).coerceIn(-MemoryStore.LIMIT, MemoryStore.LIMIT)); put("updated", now)
+                }, "id = ?", arrayOf(cur.first.toString()))
+            }
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+    }
+
+    override fun clearAll() { writableDatabase.delete("memories", null, null) }
 
     override fun events(from: Long, to: Long): List<UsageEvent> =
         readableDatabase.rawQuery("SELECT pkg, type, ts FROM events WHERE ts >= ? AND ts < ? ORDER BY ts",

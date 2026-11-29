@@ -15,6 +15,8 @@ import com.ajstudio.pomodecklauncher.data.SqliteUsageStore
 import com.ajstudio.pomodecklauncher.data.UsageIngestor
 import com.ajstudio.pomodecklauncher.domain.AgentContext
 import com.ajstudio.pomodecklauncher.domain.Orchestrator
+import com.ajstudio.pomodecklauncher.domain.Recall
+import com.ajstudio.pomodecklauncher.domain.Route
 import com.ajstudio.pomodecklauncher.domain.RoleModel
 import java.time.ZoneId
 import java.util.concurrent.TimeUnit
@@ -46,9 +48,10 @@ object AgentRunner {
             roles = RoleModel(categories(c, labels.keys), essentials = dock),
             labels = { labels[it] ?: it },
             ghostCount = Ghosts.find(c, apps.filter { it.component.packageName !in dock }).size,
+            memory = store,
         )
         val phrase: (suspend (com.ajstudio.pomodecklauncher.domain.Insight) -> String?)? =
-            if (foreground) { i -> HybridAi.phraseOnDevice(i.text) } else null
+            if (foreground) { i -> HybridAi.phraseOnDevice(i.text, Recall.pick(store.all(), i.text, Route.ON_DEVICE_ONLY)) } else null
         return Orchestrator().run(ctx, phrase)
     }
 

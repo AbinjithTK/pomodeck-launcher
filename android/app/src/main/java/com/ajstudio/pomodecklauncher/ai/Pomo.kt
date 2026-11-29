@@ -16,18 +16,20 @@ If the user mentions self-harm or a health emergency, reply kindly and suggest c
         else -> "late night"
     }
 
-    fun lineFor(hour: Int, goal: String): String {
-        val goalPart = if (goal.isBlank()) "The user has not set a goal." else "The user's goal: $goal."
-        return CHARACTER + "\nIt is ${partOfDay(hour)}. $goalPart\n" +
+    /** [remembered] comes from Recall.pick for a route that may reach the cloud, so it holds goal text only. */
+    fun lineFor(hour: Int, remembered: String): String {
+        val goalPart = remembered.ifBlank { "The user has not set a goal." }
+        return CHARACTER + "\nIt is ${partOfDay(hour)}.\n$goalPart\n" +
             "Write ONE sentence (max 20 words) Pomo would say on the home screen right now. Text only."
     }
 
-    fun askPrompt(userText: String, goal: String): String =
-        CHARACTER + (if (goal.isBlank()) "" else "\nThe user's goal: $goal.") +
+    fun askPrompt(userText: String, remembered: String): String =
+        CHARACTER + (if (remembered.isBlank()) "" else "\n$remembered") +
             "\nThe user typed: \"$userText\"\nReply in at most 2 short sentences."
 
-    fun rephrasePrompt(fact: String): String =
-        CHARACTER + "\nRewrite this observation as one friendly sentence (max 25 words). " +
+    /** [remembered] may hold notes and facts: this prompt only ever runs on the phone. */
+    fun rephrasePrompt(fact: String, remembered: String = ""): String =
+        CHARACTER + (if (remembered.isBlank()) "" else "\n$remembered") + "\nRewrite this observation as one friendly sentence (max 25 words). " +
             "Keep every number exactly. No advice beyond one gentle question.\nObservation: $fact"
 
     /** Used when no model is available yet. Same voice, written by hand. */

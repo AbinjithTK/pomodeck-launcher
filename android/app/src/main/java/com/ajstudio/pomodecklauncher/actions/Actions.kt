@@ -18,6 +18,8 @@ sealed class Action {
     data class WebSearch(val query: String) : Action()
     data class Note(val text: String) : Action()
     data class SetGoal(val goal: String) : Action()
+    data class Remember(val text: String) : Action()
+    data class Forget(val query: String) : Action()
 }
 
 data class Plan(val title: String, val detail: String, val action: Action, val button: String)
@@ -39,6 +41,8 @@ object LocalParser {
 
         prefixed(t, "note")?.let { return Plan("Save note", it, Action.Note(it), "Save") }
         prefixed(t, "goal")?.let { return Plan("Set goal", it, Action.SetGoal(it), "Set") }
+        prefixed(t, "remember")?.removeLeading("that ")?.let { return Plan("Remember this", it, Action.Remember(it), "Remember") }
+        prefixed(t, "forget")?.let { return Plan("Forget this", it, Action.Forget(it), "Forget") }
 
         if (lower.contains("timer") || lower.startsWith("set ") || lower.contains("break")) {
             minutesRe.find(lower)?.let {
@@ -80,6 +84,9 @@ object LocalParser {
         }
         return null
     }
+
+    private fun String.removeLeading(p: String): String? =
+        (if (startsWith(p, ignoreCase = true)) substring(p.length).trim() else this).ifBlank { null }
 
     private fun prefixed(t: String, word: String): String? {
         val l = t.lowercase()
@@ -149,7 +156,7 @@ object ActionRunner {
                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                     )
                 }
-                is Action.Note, is Action.SetGoal -> Unit // handled in the view model
+                is Action.Note, is Action.SetGoal, is Action.Remember, is Action.Forget -> Unit // handled in the view model
             }
         } catch (e: ActivityNotFoundException) {
             Toast.makeText(context, "No app on this phone can do that", Toast.LENGTH_SHORT).show()

@@ -30,4 +30,13 @@ class LocalParserTest {
     @Test fun `plain questions go to the model`() {
         assertNull(p("what should I study first?"))
     }
+
+    @Test fun `remember and forget commands`() {
+        assertEquals(Action.Remember("I am vegetarian"), p("remember: I am vegetarian")!!.action)
+        assertEquals(Action.Remember("exam is on Tuesday"), p("remember that exam is on Tuesday")!!.action)
+        assertEquals(Action.Forget("vegetarian"), p("forget vegetarian")!!.action)
+        assertEquals(Action.Forget("goal"), p("forget: goal")!!.action)
+        assertNull(p("remember:"))
+        assertNull(p("forget"))
+    }
 }
