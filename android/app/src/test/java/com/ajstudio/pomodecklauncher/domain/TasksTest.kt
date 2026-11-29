@@ -180,7 +180,7 @@ class SchemaTest {
     }
 
     @Test fun `upgrades never drop, delete or rewrite existing data`() {
-        for (old in 1..3) for (s in Schema.upgrade(old, 4)) {
+        for (old in 1..4) for (s in Schema.upgrade(old, 5)) {
             val u = s.uppercase()
             assertTrue(s, listOf("DROP ", "DELETE ", "ALTER ", "UPDATE ", "INSERT ").none { u.contains(it) })
         }
@@ -189,9 +189,17 @@ class SchemaTest {
     @Test fun `from version 1 every later table is added in order, and a current database changes nothing`() {
         val sql = Schema.upgrade(1, 4)
         assertTrue(sql[0].contains("memories(") && sql[1].contains("helpers(") && sql[2].contains("tasks("))
-        assertTrue(Schema.upgrade(4, 4).isEmpty())
+        assertTrue(Schema.upgrade(5, 5).isEmpty())
         assertEquals(Schema.upgrade(1), Schema.fresh())
-        assertEquals(4, Schema.VERSION)
+        assertEquals(5, Schema.VERSION)
+    }
+
+    @Test fun `upgrade from 4 to 5 only creates the layout table and leaves every other table alone`() {
+        val sql = Schema.upgrade(4, 5)
+        assertEquals(1, sql.size)
+        assertTrue(sql[0].startsWith("CREATE TABLE IF NOT EXISTS layout("))
+        assertTrue(listOf("events", "memories", "helpers", "tasks", "haunted").none { sql[0].contains(it) })
+        assertEquals(Schema.upgrade(1, 5).last(), sql[0])
     }
 
     @Test fun `version 2 databases get helpers and tasks but not memories again`() {

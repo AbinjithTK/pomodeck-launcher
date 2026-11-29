@@ -83,6 +83,11 @@ data class HomeState(
     val picks: List<String> = emptyList(),
     /** How the home screen looks, from the Deck. */
     val look: LookPrefs = LookPrefs(),
+    /** Edit mode: the person is arranging the home screen. */
+    val editing: Boolean = false,
+    val essentials: List<com.ajstudio.pomodecklauncher.data.Essential> = com.ajstudio.pomodecklauncher.data.Essential.default(),
+    /** There is a change from the last 24 hours to take back. */
+    val undoAvailable: Boolean = false,
 )
 
 /** One "Working on" card in the Deck. */
@@ -113,6 +118,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     private val ctx get() = getApplication<Application>()
     private val store = SqliteUsageStore.get(app)
     private val tracker = HauntTracker()
+    private val layouts = com.ajstudio.pomodecklauncher.data.LayoutStore<AppEntry>(store, key = { it.component.flattenToString() })
     private val speech = SpeechQueue()
     private var plan: Plan? = null
     private var insight: Insight? = null
@@ -178,6 +184,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             SayAction.ConfirmPlan -> confirmPlan()
             SayAction.ApplyInsight -> applyInsight()
             SayAction.Dismiss -> dismiss()
+            SayAction.EditHome -> { dismiss(); setEditing(true) }
             SayAction.SendAsk -> { val q = pendingAsk; pendingAsk = null; dismiss(); if (q != null) sendAsk(q) }
             SayAction.KeepAsk -> dismiss()
             SayAction.AskNotifications -> { dismiss(); askNotifications() }
@@ -193,15 +200,13 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         if (loadingApps) return
         loadingApps = true
         viewModelScope.launch {
-            val (apps, dock, ghosts) = withContext(Dispatchers.Default) {
+            val (r, ghosts, undo) = withContext(Dispatchers.Default) {
                 val all = Apps.load(ctx)
-                val d = Apps.dock(ctx, all)
-                val dockSet = d.map { it.component }.toSet()
-                val grid = all.filter { it.component !in dockSet }
-                Triple(grid, d, Ghosts.find(ctx, grid))
+                val res = layouts.resolve(all, Apps.dock(ctx, all))
+                Triple(res, Ghosts.find(ctx, res.grid), layouts.undoAvailable())
             }
             rawGhosts = ghosts
-            _state.value = _state.value.copy(apps = apps, dock = dock, ghosts = ghostsShown())
+            _state.value = _state.value.copy(apps = r.grid, dock = r.dock, essentials = r.essentials, undoAvailable = undo, ghosts = ghostsShown())
             loadingApps = false
             refreshPicks()
             // Not over the grid on the very first visit: the offer waits for the second time home is shown.
@@ -357,20 +362,38 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             pkg in _state.value.ghosts -> say(
                 Ghosts.line(app.label, _state.value.ghosts[pkg] ?: 0L), Kind.PROMPT,
                 listOf(SayButton("Bring back", SayAction.BringBack(pkg), primary = true),
-                    SayButton("Lay to rest", SayAction.LayToRest(pkg)), SayButton("Leave it", SayAction.Dismiss)),
+                    SayButton("Lay to rest", SayAction.LayToRest(pkg)), SayButton("Edit home", SayAction.EditHome), SayButton("Leave it", SayAction.Dismiss)),
                 mood = Mood.SPOOKY,
             )
             pkg in _state.value.haunted -> say(
                 HauntLines.haunted(app.label), Kind.PROMPT,
                 listOf(SayButton("Open now", SayAction.OpenApp(pkg), primary = true),
-                    SayButton("Stop haunting", SayAction.Unhaunt(pkg)), SayButton("Cancel", SayAction.Dismiss)),
+                    SayButton("Stop haunting", SayAction.Unhaunt(pkg)), SayButton("Edit home", SayAction.EditHome), SayButton("Cancel", SayAction.Dismiss)),
                 mood = Mood.SPOOKY,
             )
             else -> say(
                 HauntLines.offerHaunt(app.label).also { hauntOffer = true }, Kind.PROMPT,
-                listOf(SayButton("Haunt it", SayAction.Haunt(pkg), primary = true), SayButton("Cancel", SayAction.Dismiss)),
+                listOf(SayButton("Haunt it", SayAction.Haunt(pkg), primary = true), SayButton("Edit home", SayAction.EditHome), SayButton("Cancel", SayAction.Dismiss)),
                 mood = Mood.SPOOKY,
             )
+        }
+    }
+
+    // --- Edit home (see home/EditMode.kt) ---
+    fun setEditing(on: Boolean) { _state.value = _state.value.copy(editing = on) }
+
+    /** A drop or a button change in edit mode: show it now, save it, and keep the old arrangement for Undo. */
+    fun commitLayout(grid: List<AppEntry>, dock: List<AppEntry>, essentials: List<com.ajstudio.pomodecklauncher.data.Essential>) {
+        val s = _state.value
+        val before = com.ajstudio.pomodecklauncher.data.Resolved(s.apps, s.dock, s.essentials)
+        _state.value = s.copy(apps = grid, dock = dock, essentials = essentials, undoAvailable = true)
+        viewModelScope.launch(Dispatchers.IO) { layouts.commit(before, com.ajstudio.pomodecklauncher.data.Resolved(grid, dock, essentials)) }
+    }
+
+    fun undoLayout() {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { layouts.undo() }
+            refreshApps()
         }
     }
 

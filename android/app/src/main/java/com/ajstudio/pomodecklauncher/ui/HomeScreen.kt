@@ -56,6 +56,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ajstudio.pomodecklauncher.HomeState
+import com.ajstudio.pomodecklauncher.data.Essential
+import com.ajstudio.pomodecklauncher.home.EditActions
+import com.ajstudio.pomodecklauncher.home.EditHome
+import com.ajstudio.pomodecklauncher.home.EssentialsBar
+import com.ajstudio.pomodecklauncher.home.Reorder
+import com.ajstudio.pomodecklauncher.home.homeCaps
 import com.ajstudio.pomodecklauncher.data.AppEntry
 import com.ajstudio.pomodecklauncher.data.Apps
 import com.ajstudio.pomodecklauncher.domain.HauntTracker
@@ -83,14 +89,18 @@ fun HomeScreen(
     preview: (String) -> Plan?,
     onRunPlan: (Plan) -> Unit,
     onOpenDeck: () -> Unit,
+    edit: EditActions,
 ) {
     val still = reducedMotion()
     var searching by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxSize().grainBackground()) {
-        Column(
+        if (state.editing) EditHome(
+            state, still, Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(),
+            edit.commit, edit.undo, edit.done,
+        ) else Column(
             Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
-                // Long-press on empty space opens the Deck. App tiles take their own long-press first.
-                .pointerInput(Unit) { detectTapGestures(onLongPress = { onOpenDeck() }) }
+                // Long-press on empty space edits the home screen. App tiles take their own long-press first.
+                .pointerInput(Unit) { detectTapGestures(onLongPress = { edit.start() }) }
                 // Swipe down anywhere on the home screen to search.
                 .pointerInput(Unit) {
                     var pull = 0f
@@ -105,12 +115,8 @@ fun HomeScreen(
                 // The first page also holds the clock, so it takes fewer rows.
                 val cell = 102.dp
                 val cols = state.look.columns
-                val rows = (maxHeight / cell).toInt().coerceAtLeast(1)
-                val firstRows = ((maxHeight - ClockHeight) / cell).toInt().coerceAtLeast(1)
-                val pages = remember(state.apps, rows, firstRows, cols) {
-                    val first = state.apps.take(firstRows * cols)
-                    listOf(first) + state.apps.drop(first.size).chunked(rows * cols)
-                }
+                val caps = homeCaps(maxHeight, cols)
+                val pages = remember(state.apps, caps) { Reorder.pages(state.apps, caps) }
                 val pager = rememberPagerState { pages.size }
                 Column(Modifier.fillMaxSize()) {
                     HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth(), beyondViewportPageCount = 1) { page ->
@@ -138,6 +144,7 @@ fun HomeScreen(
                     PageDots(pages.size, pager.currentPage)
                 }
             }
+            EssentialsBar(state.essentials, editing = false, onTap = { id -> if (id == Essential.DECK) onOpenDeck() else searching = true })
             Box(Modifier.padding(horizontal = 16.dp)) { Dock(state.dock, state.look.icons == IconStyle.ORIGINAL, onLaunch, onLongPress) }
         }
 
@@ -147,7 +154,7 @@ fun HomeScreen(
             onClose = { searching = false }, still = still, onOpenDeck = { searching = false; onOpenDeck() },
         )
 
-        PomoLayer(
+        if (!state.editing) PomoLayer(
             say = state.say,
             asking = state.asking,
             onAction = onAction,
@@ -161,10 +168,10 @@ fun HomeScreen(
     }
 }
 
-private val ClockHeight = 150.dp
+internal val ClockHeight = 150.dp
 
 @Composable
-private fun PageDots(count: Int, current: Int) {
+internal fun PageDots(count: Int, current: Int) {
     if (count < 2) { Spacer(Modifier.height(8.dp)); return }
     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.Center) {
         repeat(count) { i ->
@@ -177,7 +184,7 @@ private fun PageDots(count: Int, current: Int) {
 }
 
 @Composable
-private fun Clock() {
+internal fun Clock() {
     val now by produceState(Date()) {
         while (true) { value = Date(); delay(60_000 - System.currentTimeMillis() % 60_000) }
     }
@@ -246,7 +253,7 @@ internal fun AppTile(
 }
 
 @Composable
-private fun reducedMotion(): Boolean {
+internal fun reducedMotion(): Boolean {
     val context = LocalContext.current
     return remember {
         android.provider.Settings.Global.getFloat(

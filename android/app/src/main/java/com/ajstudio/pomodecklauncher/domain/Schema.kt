@@ -5,7 +5,10 @@ package com.ajstudio.pomodecklauncher.domain
  * existing is dropped or rewritten, so an upgrade keeps all data. Pure, so a test can check it.
  */
 object Schema {
-    const val VERSION = 4
+    const val VERSION = 5
+
+    /** The home arrangement: a few key and text rows (see data/LayoutStore.kt). */
+    private val layout = "CREATE TABLE IF NOT EXISTS layout(k TEXT PRIMARY KEY, v TEXT NOT NULL)"
 
     private val memories = "CREATE TABLE IF NOT EXISTS memories(id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, text TEXT NOT NULL, " +
         "source TEXT NOT NULL, sensitivity TEXT NOT NULL, weight REAL NOT NULL, created INTEGER NOT NULL, updated INTEGER NOT NULL)"
@@ -25,6 +28,7 @@ object Schema {
         if (old < 2 && new >= 2) add(memories)
         if (old < 3 && new >= 3) add(helpers)
         if (old < 4 && new >= 4) addAll(tasks)
+        if (old < 5 && new >= 5) add(layout)
     }
 
     /** What a fresh install adds on top of the version 1 tables. */

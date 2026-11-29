@@ -21,6 +21,7 @@ sealed class SayAction {
     object ConfirmPlan : SayAction()
     object ApplyInsight : SayAction()
     object Dismiss : SayAction()
+    object EditHome : SayAction()
     /** Pomo asked to show notifications; the user said yes or "Not now" (never ask again). */
     object AskNotifications : SayAction()
     /** The person chose to send one typed question to the cloud, or to keep it on the phone. */

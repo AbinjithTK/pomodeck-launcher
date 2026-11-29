@@ -1,0 +1,383 @@
+package com.ajstudio.pomodecklauncher.home
+
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateIntOffsetAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import kotlinx.coroutines.withTimeoutOrNull
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.ajstudio.pomodecklauncher.HomeState
+import com.ajstudio.pomodecklauncher.data.AppEntry
+import com.ajstudio.pomodecklauncher.data.Essential
+import com.ajstudio.pomodecklauncher.data.Layout
+import com.ajstudio.pomodecklauncher.domain.IconStyle
+import com.ajstudio.pomodecklauncher.ui.AppTile
+import com.ajstudio.pomodecklauncher.ui.Bg
+import com.ajstudio.pomodecklauncher.ui.ClockHeight
+import com.ajstudio.pomodecklauncher.ui.Clock
+import com.ajstudio.pomodecklauncher.ui.Green
+import com.ajstudio.pomodecklauncher.ui.PageDots
+import com.ajstudio.pomodecklauncher.ui.Separator
+import com.ajstudio.pomodecklauncher.ui.Surface1
+import com.ajstudio.pomodecklauncher.ui.Surface2
+import com.ajstudio.pomodecklauncher.ui.TextMain
+import com.ajstudio.pomodecklauncher.ui.TextMuted
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+/** What the home screen needs to start, change, undo and leave edit mode. */
+class EditActions(
+    val start: () -> Unit,
+    val commit: (grid: List<AppEntry>, dock: List<AppEntry>, essentials: List<Essential>) -> Unit,
+    val undo: () -> Unit,
+    val done: () -> Unit,
+)
+
+val HomeCell = 102.dp
+/** Space kept free under the last row: page dots in normal mode, Undo and Done in edit mode. */
+val HomeReserve = 56.dp
+
+/** How many icons fit on the first page (with the clock) and on later pages. Same in both modes, so entering edit mode moves nothing. */
+fun homeCaps(maxHeight: Dp, cols: Int): Reorder.Caps {
+    val h = maxHeight - HomeReserve
+    val rows = (h / HomeCell).toInt().coerceAtLeast(1)
+    val firstRows = ((h - ClockHeight) / HomeCell).toInt().coerceAtLeast(1)
+    return Reorder.Caps(firstRows * cols, rows * cols)
+}
+
+private fun label(id: String) = when (id) { Essential.SEARCH -> "Search"; Essential.ASK -> "Ask Pomo"; else -> "Deck" }
+
+/** The quick buttons. In edit mode a tap shows or hides one, and a drag reorders them. */
+@Composable
+fun EssentialsBar(
+    list: List<Essential>, editing: Boolean, onTap: (String) -> Unit,
+    rects: MutableMap<String, Rect>? = null, dragging: String? = null,
+) {
+    Row(Modifier.fillMaxWidth().height(44.dp).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically) {
+        list.filter { editing || it.shown }.forEach { e ->
+            val off = !e.shown
+            val text = label(e.id) + if (off) ", hidden" else ""
+            Box(
+                Modifier.onGloballyPositioned { rects?.put(e.id, it.boundsInRoot()) }
+                    .graphicsLayer { alpha = if (e.id == dragging) 0.6f else if (off) 0.45f else 1f }
+                    .background(Surface2, RoundedCornerShape(99.dp))
+                    .border(1.dp, if (editing && !e.locked) Green else Separator, RoundedCornerShape(99.dp))
+                    .clickable { onTap(e.id) }
+                    .padding(horizontal = 16.dp, vertical = 9.dp)
+                    .semantics { contentDescription = if (editing) (if (e.locked) "$text, always shown" else "$text, tap to ${if (off) "show" else "hide"}") else text },
+            ) { Text(text, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = if (off) TextMuted else TextMain) }
+        }
+    }
+}
+
+private sealed class Held {
+    data class Icon(val app: AppEntry, val fromDock: Boolean) : Held()
+    data class Chip(val id: String) : Held()
+}
+
+/** Gentle tilt while editing. Reduced motion keeps it still. */
+@Composable
+private fun Modifier.wiggle(still: Boolean, seed: Int): Modifier {
+    if (still) return this
+    val a by rememberInfiniteTransition(label = "wiggle").animateFloat(
+        initialValue = -1.5f, targetValue = 1.5f,
+        animationSpec = infiniteRepeatable(tween(140 + (seed % 4) * 20, easing = LinearEasing), RepeatMode.Reverse), label = "tilt",
+    )
+    return graphicsLayer { rotationZ = a }
+}
+
+/**
+ * Edit mode for the home screen. Icons wiggle. Press and hold an icon, then drag it: others ease aside,
+ * the page turns when you hold it at a side edge, and dropping it on a dock slot puts it in the dock.
+ * Only a drop changes anything, and every change can be undone.
+ */
+@Composable
+fun EditHome(
+    state: HomeState, still: Boolean, modifier: Modifier,
+    onCommit: (grid: List<AppEntry>, dock: List<AppEntry>, essentials: List<Essential>) -> Unit,
+    onUndo: () -> Unit, onDone: () -> Unit,
+) {
+    val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+    var grid by remember(state.apps) { mutableStateOf(state.apps) }
+    var dock by remember(state.dock) { mutableStateOf(state.dock) }
+    var ess by remember(state.essentials) { mutableStateOf(state.essentials) }
+    var held by remember { mutableStateOf<Held?>(null) }
+    var pos by remember { mutableStateOf(Offset.Zero) }
+    var hoverDock by remember { mutableIntStateOf(-1) }
+    var edgeZone by remember { mutableIntStateOf(0) }
+    var origin by remember { mutableStateOf(Offset.Zero) }
+    var width by remember { mutableStateOf(1f) }
+    var pagerRect by remember { mutableStateOf(Rect.Zero) }
+    val dockRects = remember { HashMap<Int, Rect>() }
+    val chipRects = remember { HashMap<String, Rect>() }
+    val cols = state.look.columns
+    val caps = remember(pagerRect, cols) { homeCaps(with(density) { pagerRect.height.toDp() }, cols) }
+    val pagesNow = Reorder.pages(grid, caps)
+    val pager = rememberPagerState { pagesNow.size }
+    val original = state.look.icons == IconStyle.ORIGINAL
+
+    // Latest values for the gesture, which is set up once.
+    val gridNow by rememberUpdatedState(grid)
+    val dockNow by rememberUpdatedState(dock)
+    val essNow by rememberUpdatedState(ess)
+    val capsNow by rememberUpdatedState(caps)
+    val pageNow by rememberUpdatedState(pager.currentPage)
+    val commit by rememberUpdatedState(onCommit)
+    val orig by rememberUpdatedState(state)
+
+    fun local(r: Rect) = r.translate(-origin)
+
+    fun gridSlot(p: Offset): Pair<Int, Int>? {
+        val page = pageNow
+        val r = local(pagerRect)
+        val hPad = with(density) { 16.dp.toPx() }
+        val cellW = (r.width - 2 * hPad) / cols
+        val top = if (page == 0) with(density) { ClockHeight.toPx() } else 0f
+        val rows = if (page == 0) capsNow.first / cols else capsNow.rest / cols
+        val s = Reorder.slotAt(p.x - r.left - hPad, p.y - r.top, cols, cellW, with(density) { HomeCell.toPx() }, top, rows) ?: return null
+        return page to s
+    }
+
+    fun hit(p: Offset): Held? {
+        chipRects.entries.firstOrNull { local(it.value).contains(p) }?.let { return Held.Chip(it.key) }
+        dockRects.entries.firstOrNull { it.key < dockNow.size && local(it.value).contains(p) }?.let { return Held.Icon(dockNow[it.key], true) }
+        if (!local(pagerRect).contains(p)) return null
+        val (page, s) = gridSlot(p) ?: return null
+        val i = Reorder.pageStart(page, capsNow) + s
+        return gridNow.getOrNull(i)?.takeIf { i < Reorder.pageStart(page, capsNow) + (if (page == 0) capsNow.first else capsNow.rest) }?.let { Held.Icon(it, false) }
+    }
+
+    fun moveTo(p: Offset) {
+        pos = p
+        edgeZone = if (held is Held.Icon) Reorder.edge(p.x, width, with(density) { 44.dp.toPx() }) else 0
+        when (val h = held) {
+            is Held.Chip -> {
+                val cur = essNow.indexOfFirst { it.id == h.id }
+                val over = chipRects.entries.firstOrNull { it.key != h.id && local(it.value).contains(p) }?.key
+                val to = essNow.indexOfFirst { it.id == over }
+                if (cur >= 0 && to >= 0) ess = Essential.shift(essNow, h.id, to - cur)
+            }
+            is Held.Icon -> {
+                hoverDock = dockRects.entries.firstOrNull { local(it.value).contains(p) }?.key ?: -1
+                if (!h.fromDock && hoverDock < 0 && local(pagerRect).contains(p)) {
+                    val (page, s) = gridSlot(p) ?: return
+                    val cur = gridNow.indexOf(h.app)
+                    val target = Reorder.indexFor(page, s, capsNow, gridNow.size)
+                    if (cur >= 0 && target != cur) grid = Reorder.move(gridNow, cur, target)
+                }
+            }
+            null -> {}
+        }
+    }
+
+    fun drop() {
+        val h = held
+        var a = Reorder.Arrangement(gridNow, dockNow)
+        if (h is Held.Icon) {
+            if (h.fromDock) {
+                val from = dockNow.indexOf(h.app)
+                if (hoverDock >= 0) a = Reorder.inDock(a, from, hoverDock)
+                else gridSlot(pos)?.takeIf { local(pagerRect).contains(pos) }?.let { (page, s) ->
+                    a = Reorder.dockToGrid(a, from, Reorder.indexFor(page, s, capsNow, gridNow.size, dragging = false))
+                }
+            } else if (hoverDock >= 0) {
+                a = Reorder.gridToDock(a, gridNow.indexOf(h.app), hoverDock)
+            }
+        }
+        held = null; hoverDock = -1; edgeZone = 0
+        grid = a.grid; dock = a.dock
+        val o = orig
+        if (a.grid != o.apps || a.dock != o.dock || essNow != o.essentials) commit(a.grid, a.dock, essNow)
+    }
+
+    // Hold at a side edge while dragging an icon to turn the page.
+    LaunchedEffect(held != null, edgeZone, pager.currentPage) {
+        if (held is Held.Icon && edgeZone != 0) {
+            kotlinx.coroutines.delay(550)
+            val to = (pager.currentPage + edgeZone).coerceIn(0, (pager.pageCount - 1).coerceAtLeast(0))
+            if (to != pager.currentPage) { if (still) pager.scrollToPage(to) else pager.animateScrollToPage(to) }
+        }
+    }
+
+    Box(
+        modifier
+            .onGloballyPositioned { origin = it.boundsInRoot().topLeft; width = it.size.width.toFloat() }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    val start = hit(down.position) ?: return@awaitEachGesture
+                    // Chips can also be tapped, so only a hold starts a drag. Icons need a hold too, so a swipe still turns the page.
+                    // Our own hold check: the tiles underneath also listen for clicks, which cancels the stock long-press helper.
+                    val slop = viewConfiguration.touchSlop
+                    var cancelled = false
+                    val held0 = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                        while (true) {
+                            val ev = awaitPointerEvent(PointerEventPass.Initial)
+                            val c = ev.changes.firstOrNull { it.id == down.id }
+                            if (c == null || !c.pressed || (c.position - down.position).getDistance() > slop) { cancelled = true; break }
+                        }
+                    }
+                    if (cancelled || held0 != null) return@awaitEachGesture
+                    held = start
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    moveTo(down.position)
+                    while (true) {
+                        val ev = awaitPointerEvent(PointerEventPass.Initial)
+                        val c = ev.changes.firstOrNull { it.id == down.id } ?: break
+                        c.consume()
+                        if (c.changedToUpIgnoreConsumed() || !c.pressed) break
+                        moveTo(c.position)
+                    }
+                    drop()
+                }
+            },
+    ) {
+        Column(Modifier.fillMaxSize()) {
+            BoxWithConstraints(
+                Modifier.weight(1f).fillMaxWidth().onGloballyPositioned { pagerRect = it.boundsInRoot() },
+            ) {
+                val cellW = (maxWidth - 32.dp) / cols
+                HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
+                    val items = pagesNow.getOrElse(page) { emptyList() }
+                    Box(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+                        if (page == 0) Clock()
+                        val top = if (page == 0) ClockHeight else 0.dp
+                        items.forEachIndexed { i, app ->
+                            androidx.compose.runtime.key(app.component.flattenToString()) {
+                                val target = with(density) { IntOffset((cellW * (i % cols)).roundToPx(), (top + HomeCell * (i / cols)).roundToPx()) }
+                                val at by animateIntOffsetAsState(
+                                    target, if (still) snap() else spring(stiffness = Spring.StiffnessMediumLow), label = "slot",
+                                )
+                                val lifted = (held as? Held.Icon)?.app == app
+                                Box(
+                                    Modifier.offset { at }.size(cellW, HomeCell).graphicsLayer { alpha = if (lifted) 0f else 1f }
+                                        .wiggle(still, i),
+                                    contentAlignment = Alignment.TopCenter,
+                                ) {
+                                    AppTile(app, showLabel = true, ghost = false, still = true, original = original, halloween = false) {}
+                                }
+                            }
+                        }
+                    }
+                }
+                Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Bg.copy(alpha = 0.85f)), horizontalAlignment = Alignment.CenterHorizontally) {
+                    PageDots(pagesNow.size, pager.currentPage)
+                    Row(Modifier.height(40.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        val can = state.undoAvailable
+                        Text(
+                            "Undo last change", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = if (can) TextMain else TextMuted,
+                            modifier = Modifier.graphicsLayer { alpha = if (can) 1f else 0.5f }
+                                .background(Surface2, RoundedCornerShape(99.dp)).border(1.dp, Separator, RoundedCornerShape(99.dp))
+                                .then(if (can) Modifier.clickable { onUndo() } else Modifier)
+                                .padding(horizontal = 16.dp, vertical = 9.dp),
+                        )
+                        Text(
+                            "Done", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Bg,
+                            modifier = Modifier.background(Green, RoundedCornerShape(99.dp)).clickable { onDone() }.padding(horizontal = 28.dp, vertical = 9.dp),
+                        )
+                    }
+                }
+            }
+            EssentialsBar(ess, editing = true, onTap = { id ->
+                if (held == null) {
+                    val next = Essential.toggle(ess, id)
+                    if (next != ess) { ess = next; onCommit(grid, dock, next) }
+                }
+            }, rects = chipRects, dragging = (held as? Held.Chip)?.id)
+            Box(Modifier.padding(horizontal = 16.dp)) { EditDock(dock, original, hoverDock, (held as? Held.Icon)?.takeIf { it.fromDock }?.app, still, dockRects) }
+        }
+
+        // The icon under the finger.
+        (held as? Held.Icon)?.let { h ->
+            Box(
+                Modifier.offset { IntOffset((pos.x - 40.dp.toPx()).roundToInt(), (pos.y - 40.dp.toPx()).roundToInt()) }
+                    .size(80.dp, 90.dp).graphicsLayer { scaleX = 1.12f; scaleY = 1.12f; alpha = 0.95f },
+                contentAlignment = Alignment.TopCenter,
+            ) { AppTile(h.app, showLabel = !h.fromDock, still = true, original = original, tint = if (h.fromDock) Green else TextMain, halloween = false) {} }
+        }
+    }
+}
+
+/** Five dock places. Empty places are outlines. */
+@Composable
+private fun EditDock(
+    apps: List<AppEntry>, original: Boolean, hover: Int, lifted: AppEntry?, still: Boolean,
+    rects: MutableMap<Int, Rect>,
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 10.dp)
+            .background(Surface1, RoundedCornerShape(30.dp)).border(1.dp, Separator, RoundedCornerShape(30.dp))
+            .padding(vertical = 12.dp),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+    ) {
+        repeat(Layout.MAX_DOCK) { i ->
+            val app = apps.getOrNull(i)
+            Box(
+                Modifier.size(60.dp).onGloballyPositioned { rects[i] = it.boundsInRoot() },
+                contentAlignment = Alignment.Center,
+            ) {
+                if (hover == i) Box(Modifier.size(60.dp).border(2.dp, Green, RoundedCornerShape(20.dp)))
+                if (app != null) {
+                    Box(Modifier.graphicsLayer { alpha = if (app == lifted) 0f else 1f }.wiggle(still, i)) {
+                        AppTile(app, showLabel = false, tint = Green, still = true, original = original) {}
+                    }
+                } else Box(Modifier.size(56.dp).border(1.dp, Separator, RoundedCornerShape(18.dp)))
+            }
+        }
+    }
+}

@@ -37,7 +37,7 @@ import com.ajstudio.pomodecklauncher.domain.UsageStore
  * and is excluded from cloud backup.
  */
 class SqliteUsageStore private constructor(context: Context) :
-    SQLiteOpenHelper(context, "usage.db", null, Schema.VERSION), UsageStore, MemoryStore, HelperStore, TaskStore {
+    SQLiteOpenHelper(context, "usage.db", null, Schema.VERSION), UsageStore, MemoryStore, HelperStore, TaskStore, LayoutStorage {
 
     companion object {
         @Volatile private var instance: SqliteUsageStore? = null
@@ -63,6 +63,12 @@ class SqliteUsageStore private constructor(context: Context) :
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         Schema.upgrade(oldVersion, newVersion).forEach { db.execSQL(it) }
     }
+    // --- LayoutStorage (home arrangement) ---
+    override fun layoutGet(k: String): String? =
+        readableDatabase.rawQuery("SELECT v FROM layout WHERE k = ?", arrayOf(k)).use { if (it.moveToFirst()) it.getString(0) else null }
+    override fun layoutPut(k: String, v: String) { writableDatabase.execSQL("INSERT OR REPLACE INTO layout(k, v) VALUES(?, ?)", arrayOf(k, v)) }
+    override fun layoutRemove(k: String) { writableDatabase.execSQL("DELETE FROM layout WHERE k = ?", arrayOf(k)) }
+
     // --- MemoryStore ---
     override fun all(): List<MemoryItem> =
         readableDatabase.rawQuery("SELECT id, kind, text, source, sensitivity, weight, created, updated FROM memories ORDER BY updated DESC", null).use { c ->

@@ -1,0 +1,75 @@
+package com.ajstudio.pomodecklauncher.home
+
+import com.ajstudio.pomodecklauncher.data.Layout
+
+/**
+ * Pure maths for moving icons in edit mode. The grid is one ordered list; pages are cut from it
+ * by how many icons fit (the first page holds the clock, so it fits fewer). Moving an icon to
+ * another page is just a move in that list, so nothing else changes place except by easing aside.
+ */
+object Reorder {
+    /** Slots on page 0 and on every later page. */
+    data class Caps(val first: Int, val rest: Int)
+
+    fun <T> move(list: List<T>, from: Int, to: Int): List<T> {
+        if (from !in list.indices) return list
+        val t = to.coerceIn(0, list.lastIndex)
+        if (t == from) return list
+        return list.toMutableList().also { it.add(t, it.removeAt(from)) }
+    }
+
+    fun <T> pages(list: List<T>, caps: Caps): List<List<T>> {
+        val first = list.take(caps.first)
+        return listOf(first) + list.drop(first.size).chunked(caps.rest.coerceAtLeast(1))
+    }
+
+    fun pageStart(page: Int, caps: Caps) = if (page <= 0) 0 else caps.first + (page - 1) * caps.rest
+
+    fun pageOf(index: Int, caps: Caps) =
+        if (index < caps.first) 0 else 1 + (index - caps.first) / caps.rest.coerceAtLeast(1)
+
+    /** The list index for a drop on [slot] of [page]. Never past the last icon, so no gaps. */
+    fun indexFor(page: Int, slot: Int, caps: Caps, size: Int, dragging: Boolean = true): Int {
+        val cap = if (page == 0) caps.first else caps.rest
+        val raw = pageStart(page, caps) + slot.coerceIn(0, (cap - 1).coerceAtLeast(0))
+        return raw.coerceIn(0, (if (dragging) size - 1 else size).coerceAtLeast(0))
+    }
+
+    /** Which slot a point falls in on a page, or null outside the icons. [top] is where the first row starts. */
+    fun slotAt(x: Float, y: Float, cols: Int, cellW: Float, cellH: Float, top: Float, rows: Int): Int? {
+        if (x < 0f || y < top || cellW <= 0f) return null
+        val c = (x / cellW).toInt()
+        val r = ((y - top) / cellH).toInt()
+        if (c >= cols || r >= rows) return null
+        return r * cols + c
+    }
+
+    /** -1 for the left edge, 1 for the right edge, 0 elsewhere. */
+    fun edge(x: Float, width: Float, zone: Float): Int = when {
+        x < zone -> -1
+        x > width - zone -> 1
+        else -> 0
+    }
+
+    data class Arrangement<T>(val grid: List<T>, val dock: List<T>)
+
+    /** Grid icon [gridIdx] dropped on dock slot [slot]. An occupied slot swaps, an empty one takes it (up to 5). */
+    fun <T> gridToDock(a: Arrangement<T>, gridIdx: Int, slot: Int): Arrangement<T> {
+        if (gridIdx !in a.grid.indices) return a
+        val item = a.grid[gridIdx]
+        return if (slot in a.dock.indices) {
+            Arrangement(a.grid.toMutableList().also { it[gridIdx] = a.dock[slot] }, a.dock.toMutableList().also { it[slot] = item })
+        } else if (a.dock.size < Layout.MAX_DOCK) {
+            Arrangement(a.grid.toMutableList().also { it.removeAt(gridIdx) }, a.dock + item)
+        } else a
+    }
+
+    /** Dock icon [dockIdx] dropped on grid index [gridIdx]. It leaves the dock and takes that place. */
+    fun <T> dockToGrid(a: Arrangement<T>, dockIdx: Int, gridIdx: Int): Arrangement<T> {
+        if (dockIdx !in a.dock.indices) return a
+        val item = a.dock[dockIdx]
+        return Arrangement(a.grid.toMutableList().also { it.add(gridIdx.coerceIn(0, it.size), item) }, a.dock.toMutableList().also { it.removeAt(dockIdx) })
+    }
+
+    fun <T> inDock(a: Arrangement<T>, from: Int, slot: Int) = a.copy(dock = move(a.dock, from, slot))
+}
