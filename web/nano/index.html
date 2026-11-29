@@ -1,0 +1,45 @@
+﻿<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pomo on this device</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <header>
+    <span class="dot" aria-hidden="true"></span>
+    <h1>Pomo</h1>
+    <span id="chip" class="chip idle" role="status" aria-live="polite">Ready</span>
+  </header>
+
+  <section class="card" aria-label="Ask Pomo">
+    <form id="form">
+      <label for="ask">Tell Pomo what you want to get done</label>
+      <textarea id="ask" rows="3" maxlength="300">I want to finish my cover letter today, but I keep checking my phone.</textarea>
+      <button id="send" type="submit">Ask Pomo</button>
+    </form>
+    <div id="answer" class="answer" aria-live="polite">Pomo will answer here.</div>
+    <p id="meta" class="meta"></p>
+  </section>
+
+  <section class="card" aria-label="Check on-device">
+    <h2>Check on-device</h2>
+    <p id="check-status" class="status">Not checked yet.</p>
+    <div class="row">
+      <button id="check" type="button" class="ghost">Check this browser</button>
+      <button id="download" type="button" class="ghost" hidden>Download the model</button>
+    </div>
+    <progress id="progress" max="1" value="0" hidden></progress>
+    <ol class="how">
+      <li>Use Chrome on a desktop, version 139 or newer.</li>
+      <li>Open chrome://flags/#prompt-api-for-gemini-nano-multimodal-input and set it to Enabled.</li>
+      <li>Restart Chrome, then press Check this browser.</li>
+      <li>If it says downloadable, press Download the model. It needs free disk space.</li>
+    </ol>
+  </section>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>
