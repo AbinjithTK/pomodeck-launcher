@@ -64,10 +64,11 @@ object PrivacyCopy {
     val onPhone = listOf(
         "Which apps you open and for how long",
         "Your notes and what you ask Pomo to remember",
-        "What you type into the ask box",
+        "What you type into the ask box, unless you tap Send on a question",
         "Your helpers, your look settings and your haunted apps",
     )
-    const val CLOUD = "Only your goal text, and only when Pomo asks the model for a line. Never your notes, your apps or your usage."
+    const val CLOUD = "Your goal text, when Pomo writes a line for the home screen. A typed question only when you tap Send on that one question. " +
+        "Working on steps send your goal and the step wording, and a check-in may add the plan Pomo wrote. Never your notes, your apps or your usage."
     const val DELETE_WARNING = "This removes memories, usage history, insights, dodges, haunted apps, helpers and tasks from this phone. It cannot be undone."
 
     fun countLines(c: DataCounts): List<Pair<String, Int>> = listOf(

@@ -1,11 +1,10 @@
 package com.ajstudio.pomodecklauncher.ai
 
 import com.ajstudio.pomodecklauncher.BuildConfig
+import com.ajstudio.pomodecklauncher.domain.Warm
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
-import com.google.firebase.ai.ondevice.FirebaseAIOnDevice
-import com.google.firebase.ai.ondevice.OnDeviceModelStatus
 import com.google.firebase.ai.InferenceMode
 import com.google.firebase.ai.OnDeviceConfig
 import com.google.firebase.ai.type.GenerativeBackend
@@ -14,7 +13,11 @@ import com.google.firebase.ai.type.PublicPreviewAPI
 /** Where an answer came from. Shown on the chip; never guessed. */
 enum class Source { ON_DEVICE, CLOUD, LOCAL, NONE }
 
-data class AiReply(val text: String, val source: Source, val error: String? = null)
+/**
+ * [error] is always a short, warm line that is safe to show. Raw library text never leaves this file.
+ * [unavailable] is true when the phone has no on-device model, so the caller can offer the cloud.
+ */
+data class AiReply(val text: String, val source: Source, val error: String? = null, val unavailable: Boolean = false)
 
 /**
  * One place for all model calls. Every call is single-turn and short, so it can run on
@@ -30,19 +33,6 @@ object HybridAi {
                 modelName = BuildConfig.CLOUD_MODEL,
                 onDeviceConfig = OnDeviceConfig(mode = InferenceMode.PREFER_ON_DEVICE),
             )
-    }
-
-    /** Human-readable on-device status for the settings / debug line. */
-    suspend fun onDeviceStatus(): String = try {
-        when (FirebaseAIOnDevice.checkStatus()) {
-            OnDeviceModelStatus.AVAILABLE -> "Gemini Nano ready"
-            OnDeviceModelStatus.DOWNLOADABLE -> "Gemini Nano can be downloaded"
-            OnDeviceModelStatus.DOWNLOADING -> "Gemini Nano downloading"
-            OnDeviceModelStatus.UNAVAILABLE -> "No on-device model on this phone, using cloud"
-            else -> "On-device status unknown"
-        }
-    } catch (e: Exception) {
-        "On-device check failed: ${e.message}"
     }
 
     /** ONLY_ON_DEVICE: used for anything built from usage data, which must not leave the phone. */
@@ -64,9 +54,9 @@ object HybridAi {
     }
 
     suspend fun askCloud(prompt: String): AiReply {
-        if (!configured) return AiReply("", Source.NONE, "AI is not set up yet (add Firebase keys to local.properties).")
+        if (!configured) return AiReply("", Source.NONE, Warm.NOT_SET_UP)
         return try { AiReply(cloudOnly.generateContent(prompt).text?.trim().orEmpty(), Source.CLOUD) }
-        catch (e: Exception) { AiReply("", Source.NONE, e.message ?: "Something went wrong") }
+        catch (e: Exception) { AiReply("", Source.NONE, Warm.CANT_REACH) }
     }
 
     /** Rewords an insight in Pomo's voice on the phone. Null if there is no on-device model. */
@@ -78,8 +68,22 @@ object HybridAi {
         } catch (e: Exception) { null }
     }
 
+    /**
+     * ONLY_ON_DEVICE for typed asks: the text never leaves the phone here. When the phone has no
+     * on-device model the reply says so ([AiReply.unavailable]) and the caller asks the person first.
+     */
+    suspend fun askOnDevice(prompt: String): AiReply {
+        if (!configured) return AiReply("", Source.NONE, Warm.NOT_SET_UP)
+        return try {
+            val r = deviceOnly.generateContent(prompt)
+            val text = r.text?.trim().orEmpty()
+            if (r.inferenceSource.toString() != "ON_DEVICE" || text.isBlank()) AiReply("", Source.NONE, Warm.CANT_REACH, unavailable = true)
+            else AiReply(text, Source.ON_DEVICE)
+        } catch (e: Exception) { AiReply("", Source.NONE, Warm.CANT_REACH, unavailable = true) }
+    }
+
     suspend fun ask(prompt: String): AiReply {
-        if (!configured) return AiReply("", Source.NONE, "AI is not set up yet (add Firebase keys to local.properties).")
+        if (!configured) return AiReply("", Source.NONE, Warm.NOT_SET_UP)
         return try {
             val response = model.generateContent(prompt)
             val source = when (response.inferenceSource.toString()) {
@@ -88,7 +92,7 @@ object HybridAi {
             }
             AiReply(response.text?.trim().orEmpty(), source)
         } catch (e: Exception) {
-            AiReply("", Source.NONE, e.message ?: "Something went wrong")
+            AiReply("", Source.NONE, Warm.CANT_REACH)
         }
     }
 }

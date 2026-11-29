@@ -91,9 +91,10 @@ fun HauntedTile(app: AppEntry, onTap: () -> HauntTracker.Result, onLongPress: ()
         val dist = with(density) { (34 + 14 * n).dp.toPx() }
         launch { flicker.animateTo(0.15f, tween(90)); flicker.animateTo(0.85f, tween(140)); flicker.animateTo(0.3f, tween(90)); flicker.animateTo(1f, tween(220)) }
         launch { tilt.animateTo(if (dir.x > 0) 10f else -10f, tween(180)); tilt.animateTo(0f, spring(Spring.DampingRatioMediumBouncy)) }
-        offset.animateTo(dir * dist, spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow))
-        delay(700)
-        offset.animateTo(Offset.Zero, spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessVeryLow))
+        // Slips away and is back in about 600 ms, so three quick taps can still land on it.
+        offset.animateTo(dir * dist, tween(160))
+        delay(120)
+        offset.animateTo(Offset.Zero, spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium))
     }
 
     // Resting: a quick sideways "no" shiver, then it settles.

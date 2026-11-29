@@ -18,6 +18,8 @@ import com.ajstudio.pomodecklauncher.data.Memory
 import com.ajstudio.pomodecklauncher.data.SqliteUsageStore
 import com.ajstudio.pomodecklauncher.data.TaskNotifier
 import com.ajstudio.pomodecklauncher.data.TaskRunner
+import com.ajstudio.pomodecklauncher.domain.AskConsent
+import com.ajstudio.pomodecklauncher.domain.Warm
 import com.ajstudio.pomodecklauncher.domain.DataCounts
 import com.ajstudio.pomodecklauncher.domain.StepAction
 import com.ajstudio.pomodecklauncher.domain.StepKind
@@ -88,6 +90,8 @@ data class TaskView(
     val ask: TaskStep?,
     val plan: String?,
     val latest: String?,
+    /** A cloud step failed and will be tried again later. */
+    val retrying: Boolean = false,
 )
 
 /** Everything the Deck shows. Loaded when the Deck opens and after each change. */
@@ -145,7 +149,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             if (s.kind == Kind.REPLY) plan = null
             if (s.kind == Kind.NOTICE) insight?.let { learn(Learning.insightKey(it.kind), false); insight = null }
             if (s.kind == Kind.PROMPT && hauntOffer) learn(Learning.HAUNT_OFFER, false)
-            if (s.kind == Kind.PROMPT) hauntOffer = false
+            if (s.kind == Kind.PROMPT) { hauntOffer = false; pendingAsk = null }
             speech.dismiss(s.kind)
         }
         publish()
@@ -169,6 +173,8 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             SayAction.ConfirmPlan -> confirmPlan()
             SayAction.ApplyInsight -> applyInsight()
             SayAction.Dismiss -> dismiss()
+            SayAction.SendAsk -> { val q = pendingAsk; pendingAsk = null; dismiss(); if (q != null) sendAsk(q) }
+            SayAction.KeepAsk -> dismiss()
             SayAction.AskNotifications -> { dismiss(); askNotifications() }
             SayAction.SkipNotifications -> { store.setMeta(TaskNotifier.DECLINED, "1"); dismiss() }
             is SayAction.TaskDo -> { dismiss(); doStep(a.stepId, skip = false) }
@@ -257,6 +263,9 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** A typed question waiting for the person to choose Send or Keep it here. Cleared by any other answer. */
+    private var pendingAsk: String? = null
+
     /** Typed into Pomo's bubble: first understood on the phone by rules (instant), else sent to the model. */
     fun submit(text: String) {
         val t = text.trim()
@@ -272,7 +281,30 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         _state.value = _state.value.copy(asking = true)
         say("Let me think...", Kind.REPLY, mood = Mood.TALK)
         viewModelScope.launch {
-            val reply = HybridAi.ask(Pomo.askPrompt(t, cloudMemory(t)))
+            // First only the phone: the typed words stay here (notes and facts may be used, they never leave).
+            val local = withContext(Dispatchers.IO) { Recall.pick(store.all(), t, Route.ON_DEVICE_ONLY) }
+            val reply = HybridAi.askOnDevice(Pomo.askPrompt(t, local))
+            _state.value = _state.value.copy(asking = false)
+            when (AskConsent.decide(onDeviceAvailable = reply.error == null, choice = null)) {
+                AskConsent.Decision.ANSWER_ON_DEVICE ->
+                    say(reply.text, Kind.REPLY, listOf(SayButton("Thanks", SayAction.Dismiss)), mood = Mood.HAPPY, chip = reply.source.label())
+                else -> if (reply.unavailable) {
+                    // No model on this phone. Ask each time; "Send" sends just this question plus the goal.
+                    pendingAsk = t
+                    say(Warm.ASK_CLOUD, Kind.PROMPT,
+                        listOf(SayButton("Send", SayAction.SendAsk, primary = true), SayButton("Keep it here", SayAction.KeepAsk)),
+                        mood = Mood.CALM)
+                } else say(reply.error ?: Warm.CANT_REACH, Kind.REPLY, listOf(SayButton("Thanks", SayAction.Dismiss)), mood = Mood.CALM)
+            }
+        }
+    }
+
+    /** The person tapped Send: this one question goes to the model with the goal text and nothing else. */
+    private fun sendAsk(q: String) {
+        _state.value = _state.value.copy(asking = true)
+        say("Let me think...", Kind.REPLY, mood = Mood.TALK)
+        viewModelScope.launch {
+            val reply = HybridAi.ask(Pomo.askPrompt(q, cloudMemory(q)))
             _state.value = _state.value.copy(asking = false)
             say(reply.error ?: reply.text, Kind.REPLY, listOf(SayButton("Thanks", SayAction.Dismiss)),
                 mood = if (reply.error != null) Mood.CALM else Mood.HAPPY, chip = reply.source.label())
@@ -478,11 +510,13 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         val now = System.currentTimeMillis()
         return store.tasks().filter { it.state != TaskState.CANCELLED }.take(10).map { t ->
             val s = store.steps(t.id)
+            val retrying = store.meta(TaskRunner.retryKey(t.id)) == "1"
             TaskView(
-                t, TaskText.status(t, s, now),
+                t, TaskText.status(t, s, now, retrying),
                 TaskEngine.current(s)?.takeIf { it.kind == StepKind.APP && t.state == TaskState.ACTIVE },
                 s.firstOrNull { it.kind == StepKind.THINK_BIG && it.state == StepState.DONE }?.result,
                 s.lastOrNull { it.kind == StepKind.THINK_SMALL && it.state == StepState.DONE }?.result,
+                retrying && t.state == TaskState.ACTIVE,
             )
         }
     }
@@ -527,7 +561,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 when (s.kind) {
                     TaskRunner.SurfaceKind.RESULT -> say(s.text, Kind.REACTION, listOf(SayButton("Got it", SayAction.Dismiss, primary = true)),
                         mood = Mood.HAPPY, chip = s.source?.label())
-                    else -> say(s.text, Kind.REACTION, mood = Mood.CALM, ttlMs = 7_000)
+                    else -> say(s.text, Kind.REACTION, mood = Mood.CALM, ttlMs = if (s.kind == TaskRunner.SurfaceKind.FAILED) 12_000 else 7_000)
                 }
             }
             o.surfaces.firstOrNull { it.kind == TaskRunner.SurfaceKind.ASK }?.let { s ->

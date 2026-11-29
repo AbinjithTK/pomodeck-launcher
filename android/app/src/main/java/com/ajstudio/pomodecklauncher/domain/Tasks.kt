@@ -114,14 +114,14 @@ object TaskText {
     }
 
     /** One plain line for the Deck, e.g. "Step 3 of 9. Waiting until 09:00." */
-    fun status(task: TaskItem, steps: List<TaskStep>, now: Long): String {
+    fun status(task: TaskItem, steps: List<TaskStep>, now: Long, retrying: Boolean = false): String {
         val total = steps.size
         val done = TaskEngine.doneCount(steps)
         return when (task.state) {
             TaskState.DONE -> "Done."
             TaskState.CANCELLED -> "Stopped."
             TaskState.PAUSED -> "Paused at step ${done + 1} of $total."
-            TaskState.ACTIVE -> when (val n = TaskEngine.next(task, steps, homeShowing = true, now = now)) {
+            TaskState.ACTIVE -> if (retrying) "Step ${done + 1} of $total. Waiting to retry." else when (val n = TaskEngine.next(task, steps, homeShowing = true, now = now)) {
                 is Next.AskUser -> "Step ${done + 1} of $total. Waiting for you: ${n.step.text}"
                 is Next.WaitUntil, is Next.StartWait, is Next.WaitDue -> "Step ${done + 1} of $total. " + step(TaskEngine.current(steps)!!) + "."
                 else -> "Step ${done + 1} of $total. " + (TaskEngine.current(steps)?.let { step(it) } ?: "Finishing") + "."

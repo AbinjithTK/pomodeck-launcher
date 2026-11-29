@@ -23,6 +23,9 @@ sealed class SayAction {
     object Dismiss : SayAction()
     /** Pomo asked to show notifications; the user said yes or "Not now" (never ask again). */
     object AskNotifications : SayAction()
+    /** The person chose to send one typed question to the cloud, or to keep it on the phone. */
+    object SendAsk : SayAction()
+    object KeepAsk : SayAction()
     object SkipNotifications : SayAction()
     /** The user agreed to, or skipped, an app step of a task. */
     data class TaskDo(val stepId: Long) : SayAction()

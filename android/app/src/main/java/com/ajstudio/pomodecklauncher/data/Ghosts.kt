@@ -70,7 +70,6 @@ object Ghosts {
     fun line(label: String, lastUsed: Long): String {
         if (lastUsed == 0L) return "$label hasn't been opened in over two months."
         val month = java.text.SimpleDateFormat("MMMM", java.util.Locale.getDefault()).format(java.util.Date(lastUsed))
-        val days = ((System.currentTimeMillis() - lastUsed) / DAY).toInt()
-        return "$label hasn't been opened since $month, $days days ago."
+        return "$label hasn't been opened since $month."
     }
 }

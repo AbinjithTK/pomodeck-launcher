@@ -29,6 +29,7 @@ import com.ajstudio.pomodecklauncher.domain.TaskPrompts
 import com.ajstudio.pomodecklauncher.domain.TaskState
 import com.ajstudio.pomodecklauncher.domain.TaskStep
 import com.ajstudio.pomodecklauncher.domain.WaitSpec
+import com.ajstudio.pomodecklauncher.domain.Warm
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.time.ZoneId
@@ -42,6 +43,7 @@ import java.util.concurrent.TimeUnit
 object TaskRunner {
     private val lock = Mutex()
     private const val RETRY_MS = 15 * 60_000L
+    fun retryKey(taskId: Long) = "task.retry.$taskId"
 
     enum class SurfaceKind { ASK, RESULT, NEEDS_HOME, DONE, FAILED }
 
@@ -94,9 +96,11 @@ object TaskRunner {
 
     private fun think(store: SqliteUsageStore, task: TaskItem, step: TaskStep, reply: AiReply, homeShowing: Boolean, out: MutableList<Surface>): Boolean {
         if (reply.error != null || reply.text.isBlank()) {
-            if (homeShowing) out += Surface(SurfaceKind.FAILED, task, step, "I could not reach the model for ${task.goal}. I will try again soon.")
+            store.setMeta(retryKey(task.id), "1")
+            if (homeShowing) out += Surface(SurfaceKind.FAILED, task, step, Warm.retryLater(task.goal))
             return false
         }
+        store.setMeta(retryKey(task.id), "0")
         val text = TaskPrompts.clean(reply.text)
         store.updateStep(step.id, StepState.DONE, text, 0)
         out += Surface(SurfaceKind.RESULT, task, step, text, reply.source)
