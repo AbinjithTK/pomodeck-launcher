@@ -2,6 +2,8 @@ package com.ajstudio.pomodecklauncher.ui
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -10,32 +12,29 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.ajstudio.pomodecklauncher.data.AppEntry
 import com.ajstudio.pomodecklauncher.data.Apps
 import com.ajstudio.pomodecklauncher.domain.HauntTracker
@@ -44,65 +43,64 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** The one run an app makes when it first goes to its ghost spot. Cells are on the page; [to] is where the tile sits. */
+data class GhostTrip(val from: RunAway.Cell, val via: RunAway.Cell, val to: RunAway.Cell, val cellW: Dp, val cellH: Dp)
+
 /**
- * A haunted app. Tapping it makes the real icon run away from the finger: it runs 2 to 4 cells across the
- * home screen, hides for a moment, and runs back to its own spot (see home/RunAway.kt). The run is only a draw
- * offset: the grid, the saved order and Undo never change, and the touch area stays where the icon lives, so
- * three quick taps still open the app. Once opened it rests for a while: a tap then dims it briefly and Pomo
- * offers "Open anyway". Long-press always offers "Open now". Off when animations are off.
- *
- * [col], [row], [cols], [rows] place the icon in its page; [cellW] and [cellH] are one cell. With [col] below 0
- * (search) it takes a short run sideways instead.
+ * A haunted app. With [avatar] on (the home grid) it is drawn as a small ghost that keeps the app's name; the
+ * grid places it in its ghost spot and the neighbour in its real cell. When [trip] is set, the real icon first
+ * runs past a few neighbours, turns into the ghost and settles in the spot (see home/RunAway.kt), once. With
+ * animations off it simply appears as the ghost. With [avatar] off (All apps) the app keeps its icon and wears
+ * a small ghost badge. The touch area is always the tile's own cell, so three quick taps still open the app,
+ * and a long-press offers "Stop haunting" (through [onLongPress]). Nothing here changes the saved order.
  */
 @Composable
 fun HauntedTile(
     app: AppEntry, onTap: () -> HauntTracker.Result, onLongPress: () -> Unit, still: Boolean,
-    col: Int = -1, row: Int = -1, cols: Int = 4, rows: Int = 4, cellW: Dp = 80.dp, cellH: Dp = 102.dp,
+    avatar: Boolean = false, original: Boolean = false, trip: GhostTrip? = null, onRan: () -> Unit = {},
 ) {
     val context = LocalContext.current
-    val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val argb = TextMain.toArgb()
-    val icon by produceState<ImageBitmap?>(null, app.component) {
-        value = withContext(Dispatchers.Default) { Apps.icon(context, app, argb) }
+    val icon by produceState<ImageBitmap?>(null, app.component, argb, original) {
+        value = withContext(Dispatchers.Default) { Apps.icon(context, app, argb, original = original) }
     }
     val dim = remember { Animatable(1f) }
-    val tileSize = 56.dp
-    // Idle: a still, slightly dimmed icon. Nothing runs by itself, so haunted apps cost no battery on the home screen.
-    val idle = 0.82f
+    val bump = remember { Animatable(1f) }
+    val clock = remember { Animatable(RunAway.RUN_MS.toFloat()) }
+    var started by remember { mutableStateOf(false) }
 
-    // The run: time in ms along RunAway's path. Only read in the draw phase.
-    val clock = remember { Animatable(0f) }
-    var plan by remember { androidx.compose.runtime.mutableStateOf(RunAway.Plan(0f, 0f)) }
-    fun run(tap: Offset) {
-        if (still || clock.isRunning) return
-        val half = with(density) { tileSize.toPx() } / 2f
-        val fx = (tap.x - half) / with(density) { cellW.toPx() }
-        val fy = (tap.y - half) / with(density) { cellH.toPx() }
-        plan = RunAway.plan(col, row, cols, rows, fx, fy)
-        scope.launch {
+    LaunchedEffect(trip) {
+        if (trip == null) return@LaunchedEffect
+        if (!still) {
+            started = true
             clock.snapTo(0f)
-            clock.animateTo(RunAway.TOTAL_MS.toFloat(), tween(RunAway.TOTAL_MS, easing = LinearEasing))
-            clock.snapTo(0f)
+            clock.animateTo(RunAway.RUN_MS.toFloat(), tween(RunAway.RUN_MS, easing = LinearEasing))
+            started = false
         }
+        onRan()
     }
+    val running = trip != null && !still
+    val ms = if (running) (if (started) clock.value.toInt() else 0) else RunAway.RUN_MS
+    val g = if (!avatar) 0f else if (running) RunAway.morph(ms) else 1f
 
-    // Resting: it dims briefly and comes back. No movement.
-    fun rest() = scope.launch {
-        dim.animateTo(0.45f, tween(140)); dim.animateTo(1f, tween(420))
+    // Tapping answers with a small hop, so a tap is always seen (also in All apps). Nothing travels.
+    fun hop() = scope.launch {
+        if (still) return@launch
+        bump.animateTo(0.88f, tween(80)); bump.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMedium))
     }
+    fun rest() = scope.launch { dim.animateTo(0.45f, tween(140)); dim.animateTo(1f, tween(420)) }
 
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(vertical = 2.dp)) {
-        // The touch area is this outer box and never moves; only the icon inside it is drawn displaced.
         Box(
             Modifier
-                .size(tileSize)
-                .semantics { contentDescription = "${app.label}, haunted. Long-press to open now." }
+                .size(PlateSize)
+                .semantics { contentDescription = "${app.label}, haunted. Long-press for Stop haunting or Open now." }
                 .pointerInput(app.component) {
                     detectTapGestures(
-                        onTap = { pos ->
+                        onTap = {
                             when (onTap()) {
-                                is HauntTracker.Result.Dodge -> run(pos)
+                                is HauntTracker.Result.Dodge -> hop()
                                 is HauntTracker.Result.Resting -> rest()
                                 HauntTracker.Result.Open -> Unit
                             }
@@ -115,18 +113,22 @@ fun HauntedTile(
             Box(
                 Modifier
                     .graphicsLayer {
-                        val (cx, cy) = RunAway.at(plan, clock.value.toInt())
-                        translationX = cx * cellW.toPx(); translationY = cy * cellH.toPx()
-                        alpha = dim.value * if (clock.isRunning) 1f else idle
+                        if (trip != null && running) {
+                            val (cx, cy) = RunAway.at(trip.from, trip.via, trip.to, ms)
+                            translationX = cx * trip.cellW.toPx(); translationY = cy * trip.cellH.toPx()
+                        }
+                        scaleX = bump.value; scaleY = bump.value; alpha = dim.value
                     }
-                    .size(tileSize)
-                    .background(Surface2, RoundedCornerShape(18.dp))
-                    .border(1.dp, Separator, RoundedCornerShape(18.dp)),
+                    .size(PlateSize)
+                    .background(Surface2.copy(alpha = 1f - g), RoundedCornerShape(PlateRadius))
+                    .border(1.dp, Separator.copy(alpha = 1f - g), RoundedCornerShape(PlateRadius)),
                 contentAlignment = Alignment.Center,
-            ) { IconToGhost(icon, 0f) }
+            ) {
+                IconToGhost(icon, g, iconSize = 34.dp, box = PlateSize, original = original)
+                if (!avatar) GhostSprite(Modifier.align(Alignment.TopEnd).offset(4.dp, (-4).dp).size(22.dp))
+            }
         }
         Spacer(Modifier.height(6.dp))
-        Text(app.label, fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = TextMuted,
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        TileLabel(app.label)
     }
 }

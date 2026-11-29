@@ -64,25 +64,28 @@ class HomeFavTest {
         assertEquals(Visemes.REST, Visemes.at(s, 99))
     }
 
-    @Test fun `the run goes 2 to 4 cells, stays on the grid, takes under 2 seconds and ends at home`() {
-        assertTrue(RunAway.TOTAL_MS in 1200..1800)
+    @Test fun `the run passes 2 to 3 cells, stays on the grid, takes under 2 seconds and ends in the ghost cell`() {
+        assertTrue(RunAway.RUN_MS in 1200..1800)
         for (cols in 3..5) for (rows in 2..5) for (col in 0 until cols) for (row in 0 until rows) {
-            val p = RunAway.plan(col, row, cols, rows, 0.2f, -0.1f)
-            val d = kotlin.math.abs(p.dx) + kotlin.math.abs(p.dy)
-            assertTrue("$col,$row of $cols x $rows", d in 2f..4f)
-            assertTrue(col + p.dx >= 0 && col + p.dx <= cols - 1 && row + p.dy >= 0 && row + p.dy <= rows - 1)
-            var last = 0f to 0f
-            for (t in 0..RunAway.TOTAL_MS step 10) {
-                val (x, y) = RunAway.at(p, t)
-                assertTrue(col + x >= -0.4f && col + x <= cols - 0.6f && row + y >= -0.4f && row + y <= rows - 0.6f)
-                if (t > 0) assertTrue("no jumps", kotlin.math.abs(x - last.first) < 0.35f && kotlin.math.abs(y - last.second) < 0.35f)
+            val toCol = if (col + 1 < cols) col + 1 else col - 1
+            val from = RunAway.Cell(col.toFloat(), row.toFloat()); val to = RunAway.Cell(toCol.toFloat(), row.toFloat())
+            val v = RunAway.via(col, row, toCol, row, cols, rows)
+            val d = kotlin.math.abs(v.col - col) + kotlin.math.abs(v.row - row)
+            assertTrue("$col,$row of $cols x $rows", d in 2f..3f)
+            assertTrue(v.col in 0f..(cols - 1f) && v.row in 0f..(rows - 1f))
+            assertEquals(from.col - to.col, RunAway.at(from, v, to, 0).first, 0.001f)
+            var last = RunAway.at(from, v, to, 0)
+            for (t in 10..RunAway.RUN_MS step 10) {
+                val (x, y) = RunAway.at(from, v, to, t)
+                assertTrue(to.col + x >= -0.4f && to.col + x <= cols - 0.6f && to.row + y >= -0.4f && to.row + y <= rows - 0.6f)
+                assertTrue("no jumps", kotlin.math.abs(x - last.first) < 0.35f && kotlin.math.abs(y - last.second) < 0.35f)
                 last = x to y
             }
-            assertEquals(0f to 0f, RunAway.at(p, RunAway.TOTAL_MS))
+            assertEquals(0f to 0f, RunAway.at(from, v, to, RunAway.RUN_MS))
+            assertEquals(0f, RunAway.morph(0), 0f); assertEquals(1f, RunAway.morph(RunAway.RUN_MS), 0f)
         }
         assertFalse(RunAway.enabled(0f))
     }
-
     @Test fun `a run-away dodge writes nothing, so the saved order and undo are untouched`() {
         val legacy = store.resolve(apps, listOf("a"))
         store.commit(legacy, Resolved(listOf("b", "c"), listOf("a"), legacy.essentials, favs = true))

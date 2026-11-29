@@ -92,6 +92,8 @@ data class HomeState(
     val ghosts: Map<String, Long> = emptyMap(),
     /** Apps the user chose to haunt: they slip away from the finger before opening. */
     val haunted: Set<String> = emptySet(),
+    /** Where each haunted app's ghost is drawn (grid index). Drawing only: the real order never reads it. */
+    val spots: Map<String, Int> = emptyMap(),
     /** Packages Pomo suggests at the top of search, from your own usage around this hour. */
     val picks: List<String> = emptyList(),
     /** How the home screen looks, from the Deck. */
@@ -150,13 +152,14 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     private val ctx get() = getApplication<Application>()
     private val store = SqliteUsageStore.get(app)
     private val tracker = HauntTracker()
+    private val spotStore = com.ajstudio.pomodecklauncher.data.SqliteHauntSpots(store)
     private val layouts = com.ajstudio.pomodecklauncher.data.LayoutStore<AppEntry>(store, key = { it.component.flattenToString() })
     private val speech = SpeechQueue()
     private var plan: Plan? = null
     private var insight: Insight? = null
     /** Set while the "haunt it?" offer from a long-press is showing, so accept and dismiss can be learned. */
     private var hauntOffer = false
-    private val _state = MutableStateFlow(HomeState(goal = store.goal(), haunted = store.haunted(), look = LookPrefs.from(store::meta)))
+    private val _state = MutableStateFlow(HomeState(goal = store.goal(), haunted = store.haunted(), spots = spotStore.spots(), look = LookPrefs.from(store::meta)))
 
     /** What Pomo remembers that may go in a prompt which can reach the cloud: goal text only. */
     private suspend fun cloudMemory(prompt: String) =
@@ -656,15 +659,21 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     private fun setHaunted(app: AppEntry, on: Boolean) {
         val pkg = app.component.packageName
         store.setHaunted(pkg, on)
-        if (!on) tracker.wake(pkg)
+        if (!on) { tracker.wake(pkg); spotStore.clearSpot(pkg) }
         insight = null
         speech.dismiss(Kind.NOTICE)
-        _state.value = _state.value.copy(haunted = store.haunted())
+        _state.value = _state.value.copy(haunted = store.haunted(), spots = spotStore.spots())
         say(
             if (on) "${app.label} is haunted now. Tap it and see. Long-press opens it straight away."
             else "${app.label} is back to normal.",
             Kind.REACTION, mood = if (on) Mood.SPOOKY else Mood.HAPPY, ttlMs = 5_000,
         )
+    }
+
+    /** The home screen picked a cell for a haunted app's ghost. Saved once; only the drawing reads it. */
+    fun setHauntSpot(pkg: String, slot: Int) {
+        _state.value = _state.value.copy(spots = _state.value.spots + (pkg to slot))
+        viewModelScope.launch(Dispatchers.IO) { spotStore.setSpot(pkg, slot) }
     }
 
     private fun logDodge(pkg: String, at: Long, opened: Boolean) {
@@ -691,9 +700,9 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     /** One tap: nothing haunted, no ghosts, no spooky style. Always available. */
     fun turnOffHaunting() {
         val was = _state.value.haunted
-        viewModelScope.launch(Dispatchers.IO) { was.forEach { store.setHaunted(it, false) } }
+        viewModelScope.launch(Dispatchers.IO) { was.forEach { store.setHaunted(it, false); spotStore.clearSpot(it) } }
         was.forEach { tracker.wake(it) }
-        _state.value = _state.value.copy(haunted = emptySet())
+        _state.value = _state.value.copy(haunted = emptySet(), spots = emptyMap())
         setLook(_state.value.look.hauntingOff())
         say("Done. Nothing is haunted and no ghosts are showing.", Kind.REACTION, mood = Mood.CALM, ttlMs = 5_000)
     }

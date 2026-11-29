@@ -24,6 +24,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -92,9 +94,12 @@ class EditActions(
     val caps: (Reorder.Caps) -> Unit = {},
 )
 
-val HomeCell = 102.dp
+val HomeCell = 108.dp
 /** Space kept free under the last row: page dots in normal mode, Undo and Done in edit mode. */
 val HomeReserve = 56.dp
+/** One dock place: the plate and its name. Normal and edit mode use the same size, so nothing moves. */
+val DockSlotW = 64.dp
+val DockSlotH = 88.dp
 
 /** How many icons fit on the first page (with the clock) and on later pages. Same in both modes, so entering edit mode moves nothing. */
 fun homeCaps(maxHeight: Dp, cols: Int): Reorder.Caps {
@@ -123,9 +128,15 @@ fun EssentialsBar(
                     .background(Surface2, RoundedCornerShape(99.dp))
                     .border(1.dp, if (editing && !e.locked) Green else Separator, RoundedCornerShape(99.dp))
                     .clickable { onTap(e.id) }
-                    .padding(horizontal = 16.dp, vertical = 9.dp)
+                    .padding(start = 11.dp, end = 14.dp, top = 9.dp, bottom = 9.dp)
                     .semantics { contentDescription = if (editing) (if (e.locked) "$text, always shown" else "$text, tap to ${if (off) "show" else "hide"}") else text },
-            ) { Text(text, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = if (off) TextMuted else TextMain) }
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    com.ajstudio.pomodecklauncher.ui.QuickGlyph(e.id, if (off) TextMuted else Green, Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(text, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = if (off) TextMuted else TextMain, maxLines = 1)
+                }
+            }
         }
     }
 }
@@ -381,8 +392,9 @@ fun EditHome(
                                     contentAlignment = Alignment.TopCenter,
                                 ) {
                                     // The place it will land: a faint outline while the icon floats above.
-                                    if (lifted) Box(Modifier.padding(top = 2.dp).size(56.dp).border(1.5.dp, Green.copy(alpha = 0.55f), RoundedCornerShape(18.dp)))
-                                    else AppTile(app, showLabel = true, ghost = false, still = true, original = original, halloween = false) {}
+                                    if (lifted) Box(Modifier.padding(top = 2.dp).size(com.ajstudio.pomodecklauncher.ui.PlateSize).border(1.5.dp, Green.copy(alpha = 0.55f), RoundedCornerShape(com.ajstudio.pomodecklauncher.ui.PlateRadius)))
+                                    else AppTile(app, showLabel = true, ghost = false, still = true, original = original, halloween = false,
+                                        haunted = app.component.packageName in state.haunted) {}
                                 }
                             }
                         }
@@ -457,15 +469,15 @@ private fun EditDock(
         repeat(Layout.MAX_DOCK) { i ->
             val app = apps.getOrNull(i)
             Box(
-                Modifier.size(60.dp).onGloballyPositioned { rects[i] = it.boundsInRoot() },
-                contentAlignment = Alignment.Center,
+                Modifier.size(DockSlotW, DockSlotH).onGloballyPositioned { rects[i] = it.boundsInRoot() },
+                contentAlignment = Alignment.TopCenter,
             ) {
-                if (hover == i) Box(Modifier.size(60.dp).border(2.dp, Green, RoundedCornerShape(20.dp)))
+                if (hover == i) Box(Modifier.size(com.ajstudio.pomodecklauncher.ui.PlateSize + 4.dp).border(2.dp, Green, RoundedCornerShape(com.ajstudio.pomodecklauncher.ui.PlateRadius + 2.dp)))
                 if (app != null) {
                     Box(Modifier.graphicsLayer { alpha = if (app == lifted) 0f else 1f }.wiggle(still, i)) {
-                        AppTile(app, showLabel = false, tint = Green, still = true, original = original) {}
+                        AppTile(app, showLabel = true, tint = Green, still = true, original = original) {}
                     }
-                } else Box(Modifier.size(56.dp).border(1.dp, Separator, RoundedCornerShape(18.dp)))
+                } else Box(Modifier.padding(top = 2.dp).size(com.ajstudio.pomodecklauncher.ui.PlateSize).border(1.dp, Separator, RoundedCornerShape(com.ajstudio.pomodecklauncher.ui.PlateRadius)))
             }
         }
     }

@@ -1,6 +1,13 @@
 package com.ajstudio.pomodecklauncher.ui
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+/** The rounded plate behind an app icon on home, and the type size of the name under it. */
+val PlateSize = 60.dp
+val PlateRadius = 21.dp
+val TileLabelSp = 12.sp
 
 // PomoDeck dark tokens (pomotroid/static/themes/pomodeck.json), with the background
 // taken further toward black for the launcher.

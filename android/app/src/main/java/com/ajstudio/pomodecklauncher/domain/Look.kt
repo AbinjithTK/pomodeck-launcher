@@ -1,5 +1,18 @@
 package com.ajstudio.pomodecklauncher.domain
 
+/** The name under every app tile and dock icon: 12sp at least, one line, cut with an ellipsis. */
+object TileText {
+    const val MIN_SP = 12f
+    const val MAX_LINES = 1
+    private const val GUARD = 48
+
+    /** One plain line: no line breaks or runs of spaces. The screen adds the ellipsis where the width ends. */
+    fun clean(name: String): String {
+        val one = name.replace(Regex("\\s+"), " ").trim()
+        return if (one.length > GUARD) one.take(GUARD - 1) + "\u2026" else one
+    }
+}
+
 enum class IconStyle { ONE_COLOUR, ORIGINAL }
 enum class GhostMode { FADE, LEAVE }
 enum class Side { RIGHT, LEFT }

@@ -87,6 +87,12 @@ import com.ajstudio.pomodecklauncher.home.homeCaps
 import com.ajstudio.pomodecklauncher.data.AppEntry
 import com.ajstudio.pomodecklauncher.data.Apps
 import com.ajstudio.pomodecklauncher.domain.HauntTracker
+import com.ajstudio.pomodecklauncher.domain.HauntSpots
+import com.ajstudio.pomodecklauncher.domain.TileText
+import com.ajstudio.pomodecklauncher.home.RunAway
+import com.ajstudio.pomodecklauncher.home.HomeCell
+import com.ajstudio.pomodecklauncher.home.DockSlotW
+import com.ajstudio.pomodecklauncher.home.DockSlotH
 import com.ajstudio.pomodecklauncher.domain.SayAction
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -115,8 +121,11 @@ fun HomeScreen(
     onRunPlan: (Plan) -> Unit,
     onOpenDeck: () -> Unit,
     edit: EditActions,
+    onHauntSpot: (String, Int) -> Unit = { _, _ -> },
 ) {
     val still = reducedMotion()
+    // Apps whose ghost has just been given a spot: they run there once.
+    val runNow = remember { androidx.compose.runtime.mutableStateListOf<String>() }
     var searching by remember { mutableStateOf(false) }
     var userPage by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
     // Press and hold an app, then drag: it lifts and edit mode opens under the same finger.
@@ -195,7 +204,7 @@ fun HomeScreen(
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                 // Pages like a normal home screen: as many rows as fit, 4 apps a row.
                 // The first page also holds the clock, so it takes fewer rows.
-                val cell = 102.dp
+                val cell = HomeCell
                 val cols = state.look.columns
                 val caps = homeCaps(maxHeight, cols)
                 val hopCell = (maxWidth - 32.dp) / cols
@@ -220,19 +229,46 @@ fun HomeScreen(
                         Box(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
                             if (page == 0) Clock()
                             val top = if (page == 0) ClockHeight else 0.dp
-                            // Each icon sits at its slot and glides when the order changes (a drop, an ask, a haunted app slipping away).
-                            pages[page].forEachIndexed { i, app ->
+                            val items = pages[page]
+                            val start = Reorder.pageStart(page, caps)
+                            val pkgs = items.map { it.component.packageName }
+                            val rows = ((items.size + cols - 1) / cols).coerceAtLeast(1)
+                            // Haunted ghosts sit in a neighbour cell, and that neighbour is drawn in the ghost's real cell. Drawing only:
+                            // the saved order, Undo, All apps and edit mode never read this, and a spot that no longer fits falls back.
+                            val moves = HauntSpots.valid(pkgs, start, cols, state.haunted, state.spots)
+                            val shown = HauntSpots.arrange(items, moves.mapKeys { pkgs.indexOf(it.key) })
+                            fun pick(pkg: String, known: Map<String, Int>): Boolean {
+                                val slot = HauntSpots.choose(pkgs, start, cols, state.haunted, known, pkg) ?: return false
+                                if (known[pkg] == slot) return false
+                                runNow.add(pkg); onHauntSpot(pkg, slot); return true
+                            }
+                            // Haunting just started: choose the spot once.
+                            androidx.compose.runtime.LaunchedEffect(pkgs, state.haunted, state.spots) {
+                                val known = state.spots.toMutableMap()
+                                for (p in pkgs) if (p in state.haunted && p !in known) {
+                                    HauntSpots.choose(pkgs, start, cols, state.haunted, known, p)?.let { known[p] = it; runNow.add(p); onHauntSpot(p, it) }
+                                }
+                            }
+                            // Each icon sits at its slot and glides when the order changes (a drop, an ask, a neighbour taking a ghost's cell).
+                            shown.forEachIndexed { i, app ->
                                 androidx.compose.runtime.key(app.component.flattenToString()) {
                                     val pkg = app.component.packageName
                                     val haunted = pkg in state.haunted
+                                    val running = pkg in runNow && pkg in moves
                                     val target = with(density) { IntOffset((hopCell * (i % cols)).roundToPx(), (top + cell * (i / cols)).roundToPx()) }
-                                    val at by animateIntOffsetAsState(target, if (still) snap() else spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessLow), label = "slot")
-                                    // A haunted tile draws above the others, so its ghost shows over the neighbours.
+                                    val at by animateIntOffsetAsState(target, if (still || running) snap() else spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessLow), label = "slot")
+                                    // A ghost draws above the others, so its run shows over the neighbours.
                                     Box(Modifier.offset { at }.size(hopCell, cell).zIndex(if (haunted) 1f else 0f), contentAlignment = Alignment.TopCenter) {
                                         if (haunted) {
-                                            HauntedTile(app, onTap = { onTapHaunted(app) }, onLongPress = { onLongPress(app) }, still = still,
-                                                col = i % cols, row = i / cols, cols = cols, rows = (pages[page].size + cols - 1) / cols,
-                                                cellW = hopCell, cellH = cell)
+                                            val real = pkgs.indexOf(pkg)
+                                            val trip = if (running) {
+                                                val v = RunAway.via(real % cols, real / cols, i % cols, i / cols, cols, rows)
+                                                GhostTrip(RunAway.Cell((real % cols).toFloat(), (real / cols).toFloat()), v,
+                                                    RunAway.Cell((i % cols).toFloat(), (i / cols).toFloat()), hopCell, cell)
+                                            } else null
+                                            HauntedTile(app, avatar = true, original = state.look.icons == IconStyle.ORIGINAL, still = still,
+                                                onTap = { if (pkg !in moves) pick(pkg, state.spots); onTapHaunted(app) },
+                                                onLongPress = { onLongPress(app) }, trip = trip, onRan = { runNow.remove(pkg) })
                                         } else {
                                             AppTile(app, showLabel = true, ghost = pkg in state.ghosts, still = still,
                                                 original = state.look.icons == IconStyle.ORIGINAL, halloween = state.look.halloween,
@@ -279,7 +315,7 @@ private class HoldTrack {
     var pending: Pair<AppEntry, Boolean>? = null
 }
 
-internal val ClockHeight = 150.dp
+internal val ClockHeight = 156.dp
 
 @Composable
 internal fun PageDots(count: Int, current: Int) {
@@ -299,11 +335,15 @@ internal fun Clock() {
     val now by produceState(Date()) {
         while (true) { value = Date(); delay(60_000 - System.currentTimeMillis() % 60_000) }
     }
-    Column(Modifier.height(ClockHeight).padding(start = 6.dp, top = 34.dp)) {
-        Text(SimpleDateFormat("HH:mm", Locale.getDefault()).format(now), fontSize = 68.sp, fontFamily = Serif,
-            fontWeight = FontWeight.Normal, color = TextMain, letterSpacing = (-1).sp, lineHeight = 70.sp)
-        Text(SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(now), fontSize = 15.sp,
-            fontWeight = FontWeight.Medium, color = TextMuted)
+    Column(Modifier.height(ClockHeight).padding(start = 6.dp, top = 26.dp)) {
+        Text(SimpleDateFormat("HH:mm", Locale.getDefault()).format(now), fontSize = 82.sp, fontFamily = Serif,
+            fontWeight = FontWeight.Normal, color = TextMain, letterSpacing = (-2).sp, lineHeight = 84.sp)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(7.dp).background(Green, RoundedCornerShape(99.dp)))
+            Spacer(Modifier.width(8.dp))
+            Text(SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(now).uppercase(), fontSize = 12.sp, fontFamily = Mono,
+                fontWeight = FontWeight.Medium, color = TextMuted, letterSpacing = 1.sp, maxLines = 1)
+        }
     }
 }
 
@@ -315,15 +355,17 @@ private fun Dock(
     if (apps.isEmpty()) return
     Row(
         Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 10.dp)
-            .background(Surface1, RoundedCornerShape(30.dp))
-            .border(1.dp, Separator, RoundedCornerShape(30.dp))
+            .background(Surface1, RoundedCornerShape(32.dp))
+            .border(1.dp, Separator, RoundedCornerShape(32.dp))
             .padding(vertical = 12.dp),
         horizontalArrangement = Arrangement.SpaceEvenly,
     ) {
         apps.forEach { a ->
             val pkg = a.component.packageName
-            AppTile(a, showLabel = false, tint = Green, still = true, original = original, usage = usage[pkg], heavy = pkg in heavy,
-                onLongClick = { onLongPress(a) }) { onLaunch(a) }
+            Box(Modifier.size(DockSlotW, DockSlotH), contentAlignment = Alignment.TopCenter) {
+                AppTile(a, showLabel = true, tint = Green, still = true, original = original, usage = usage[pkg], heavy = pkg in heavy,
+                    onLongClick = { onLongPress(a) }) { onLaunch(a) }
+            }
         }
     }
 }
@@ -336,6 +378,8 @@ internal fun AppTile(
     morph: Float = 0f,
     /** Time on screen today, as a share of an hour (null without Usage access). [heavy] outlines it in red. */
     usage: Float? = null, heavy: Boolean = false,
+    /** Wears a small ghost badge (edit mode, where haunted apps show in their real cell). */
+    haunted: Boolean = false,
     onLongClick: (() -> Unit)? = null, onClick: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -355,7 +399,7 @@ internal fun AppTile(
     val press = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val pressed by press.collectIsPressedAsState()
     val pressScale by androidx.compose.animation.core.animateFloatAsState(
-        if (pressed && !still) 0.93f else 1f, tween(if (pressed) 90 else 220, easing = FastOutSlowInEasing), label = "press")
+        if (pressed && !still) 0.92f else 1f, androidx.compose.animation.core.spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMedium), label = "press")
     Column(
         Modifier
             .combinedClickable(interactionSource = press, indication = null, onClick = onClick, onLongClick = onLongClick)
@@ -363,10 +407,10 @@ internal fun AppTile(
             .graphicsLayer { translationY = drift * density; alpha = if (ghost) 0.38f else 1f; scaleX = pressScale; scaleY = pressScale },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        val shape = RoundedCornerShape(18.dp)
+        val shape = RoundedCornerShape(PlateRadius)
         val heavyNow = heavy && morph == 0f
         Box(
-            Modifier.size(56.dp)
+            Modifier.size(PlateSize)
                 .then(
                     when {
                         morph > 0f -> Modifier.background(Surface2.copy(alpha = Surface2.alpha * (1f - morph)), shape)
@@ -378,8 +422,9 @@ internal fun AppTile(
                 .semantics { contentDescription = app.label + (if (ghost) ", ghost" else "") + (if (heavyNow) ", used a lot today" else "") },
             contentAlignment = Alignment.Center,
         ) {
-            if (morph > 0f) IconToGhost(icon, morph, original = original)
-            else icon?.let { Image(it, contentDescription = null, modifier = Modifier.size(if (original) 42.dp else 30.dp)) }
+            if (morph > 0f) IconToGhost(icon, morph, iconSize = 34.dp, box = PlateSize, original = original)
+            else icon?.let { Image(it, contentDescription = null, modifier = Modifier.size(if (original) 46.dp else 34.dp)) }
+            if (haunted && morph == 0f) GhostSprite(Modifier.align(Alignment.TopEnd).offset(4.dp, (-4).dp).size(20.dp))
         }
         // Today's time on screen: a short line under the icon, longer the more it was used. Red when it is a lot.
         if (usage != null && usage > 0.02f && morph == 0f) {
@@ -389,10 +434,17 @@ internal fun AppTile(
         }
         if (showLabel) {
             Spacer(Modifier.height(if (usage != null && usage > 0.02f && morph == 0f) 1.dp else 6.dp))
-            Text(app.label, fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = TextMuted,
-                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.graphicsLayer { alpha = 1f - morph })
+            TileLabel(app.label, Modifier.graphicsLayer { alpha = 1f - morph })
         }
     }
+}
+
+/** The name under a tile: 12sp, one line, cut with an ellipsis (see TileText). */
+@Composable
+internal fun TileLabel(name: String, modifier: Modifier = Modifier) {
+    Text(TileText.clean(name), fontSize = TileLabelSp, fontWeight = FontWeight.Medium, color = TextMain.copy(alpha = 0.82f),
+        maxLines = TileText.MAX_LINES, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        modifier = modifier.padding(horizontal = 2.dp))
 }
 
 @Composable
