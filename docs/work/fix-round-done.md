@@ -32,3 +32,10 @@ Code commit: a7feb29 on main (android/ paths only, not pushed).
 - The release-key APK was built and signature-checked but not installed (the Redmi has the debug-signed build).
 - Cloud may still fail until the Firebase project is fixed by the other chat; the bubbles now handle that with the warm line.
 - ONLY_ON_DEVICE failures that are not "no model" (for example a bad generation) are also treated as unavailable and offer Send, which still needs a tap each time.
+
+
+## Update: cloud check after the Firebase fix (15:41)
+- CLOUD_MODEL stays `gemini-3.5-flash-lite`; no code change.
+- On the Redmi, a fresh launch with the launcher resumed showed Pomo's home line "Good afternoon! Want to pick a tiny goal for the rest of the day?" with the blue dot and chip "cloud". So a real cloud answer with the real source chip works on the phone now.
+- That line came from the home-line path (goal text only), not from the Send consent path. I could not exercise Send: adb taps are blocked on MIUI (`INJECT_EVENTS` SecurityException), so I cannot type a question or tap Send from the PC.
+- Owner check for the Send path (about 30 seconds): tap Pomo, type "why is the sky blue", tap Ask. Pomo should say "I'd need my cloud helper for this. Send just this question?". Tap Send. The answer should arrive with the blue "cloud" chip. Repeat and tap Keep it here: nothing is sent.
