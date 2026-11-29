@@ -114,6 +114,8 @@ data class DeckState(
     val tasks: List<TaskView> = emptyList(),
     /** "Show Pomo over other apps" is on. */
     val overlay: Boolean = false,
+    /** Quiet check-ins (rules only, on the phone) are on. */
+    val checkins: Boolean = true,
 )
 
 class HomeViewModel(app: Application) : AndroidViewModel(app) {
@@ -266,6 +268,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { checkHelpers() }
         runTasks()
         runAgents() // AgentRunner throttles itself
+        sayQueuedCheckin()
         if (now - lastLineAt < 30 * 60_000) return
         lastLineAt = now
         val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
@@ -538,6 +541,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                     helpers = store.helpers(), memory = MemoryView.groups(store.all()), counts = DataCounts.of(store, store, store),
                     learn = LearnSwitch.isOn(store::meta), usageAccess = Ghosts.hasAccess(ctx), tasks = taskViews(),
                     overlay = OverlayState.isOn(store::meta),
+                    checkins = com.ajstudio.pomodecklauncher.domain.CheckIn.isOn(store::meta),
                 )
             }
         }
@@ -558,6 +562,17 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     fun forgetMemory(id: Long) = deckWork { store.remove(id) }
     fun setLearn(on: Boolean) = deckWork { store.setMeta(LearnSwitch.KEY, if (on) "1" else "0") }
     fun openUsageAccess() = ctx.startActivity(Ghosts.accessIntent(ctx))
+    fun setCheckins(on: Boolean) = deckWork {
+        store.setMeta(com.ajstudio.pomodecklauncher.domain.CheckIn.KEY_ON, if (on) "1" else "0")
+        if (!on) com.ajstudio.pomodecklauncher.data.CheckIns.clear(store)
+    }
+
+    /** A line queued by a background check-in, said once the next time home is shown. */
+    private fun sayQueuedCheckin() = viewModelScope.launch {
+        val line = withContext(Dispatchers.IO) { com.ajstudio.pomodecklauncher.data.CheckIns.take(ctx) } ?: return@launch
+        say(line, Kind.REACTION, listOf(SayButton("Got it", SayAction.Dismiss, primary = true)),
+            mood = Mood.CALM, chip = Source.LOCAL.label(), ttlMs = 20_000)
+    }
 
     // Floating Pomo (overlay/). Off until the person turns it on.
     fun setOverlay(on: Boolean) = deckWork {

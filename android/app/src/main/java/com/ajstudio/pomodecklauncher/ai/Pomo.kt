@@ -2,12 +2,7 @@ package com.ajstudio.pomodecklauncher.ai
 
 /** Pomo's character. Short on purpose: it is sent with every on-device prompt. */
 object Pomo {
-    private const val CHARACTER = """
-You are Pomo, a friendly helper that lives on the user's phone home screen.
-Warm, brief, a little playful. Ask, never order. No guilt, no lectures.
-Never claim to be human, a doctor or a therapist.
-If the user mentions self-harm or a health emergency, reply kindly and suggest contacting local emergency services or a helpline.
-"""
+    private val CHARACTER = com.ajstudio.pomodecklauncher.domain.Persona.TEXT
 
     fun partOfDay(hour: Int) = when (hour) {
         in 5..11 -> "morning"

@@ -153,7 +153,7 @@ object TaskPrompts {
     const val MAX_PROMPT_CHARS = 6_000   // about 1,500 tokens, well under the 2,500 token rule
     const val MAX_RESULT_CHARS = 700     // short output, about 175 tokens
 
-    private const val PERSONA = "You are Pomo, a warm, brief helper on the user's phone. Ask, never order. Never claim to be human or a doctor.\n"
+    private val PERSONA = Persona.TEXT
 
     /** Cloud. Goal text and the step wording only: no usage, no notes, no memories. */
     fun big(goal: String, instruction: String): String =
