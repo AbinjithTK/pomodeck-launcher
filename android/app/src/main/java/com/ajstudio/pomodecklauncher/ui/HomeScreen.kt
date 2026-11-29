@@ -5,6 +5,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -148,7 +150,7 @@ private fun AskBar(
         BasicTextField(
             value = value, onValueChange = onChange, singleLine = true,
             textStyle = TextStyle(color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.Medium),
-            cursorBrush = SolidColor(PomoRed),
+            cursorBrush = SolidColor(Green),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
             keyboardActions = KeyboardActions(onSend = { onSend() }),
             modifier = modifier.fillMaxWidth(),
@@ -204,9 +206,9 @@ private fun PlanCard(plan: Plan, onConfirm: () -> Unit, onDismiss: () -> Unit) {
 private fun Pill(text: String, filled: Boolean, onClick: () -> Unit) {
     Text(
         text, fontSize = 14.sp, fontWeight = FontWeight.Bold,
-        color = if (filled) Color.White else TextMain,
+        color = if (filled) Bg else TextMain,
         modifier = Modifier
-            .background(if (filled) PomoRed else Surface2, RoundedCornerShape(99.dp))
+            .background(if (filled) Green else Surface2, RoundedCornerShape(99.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 18.dp, vertical = 10.dp),
     )
@@ -222,7 +224,8 @@ fun PomoFace(sizeDp: Int) {
 @Composable
 private fun SourceChip(source: Source) {
     if (source == Source.NONE) return
-    val dot = if (source == Source.CLOUD) Color(0xFF6F9BFF) else Color(0xFF3DBB7A)
+    // On phone = PomoDeck green; cloud = PomoDeck long-round blue.
+    val dot = if (source == Source.CLOUD) Color(0xFF3C82E6) else Green
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(6.dp).background(dot, CircleShape))
         Spacer(Modifier.size(4.dp))
@@ -235,29 +238,35 @@ private fun Dock(apps: List<AppEntry>, onLaunch: (AppEntry) -> Unit) {
     if (apps.isEmpty()) return
     Row(
         Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 10.dp)
-            .background(Surface1, RoundedCornerShape(30.dp)).padding(vertical = 12.dp),
+            .background(Surface1, RoundedCornerShape(30.dp))
+            .border(1.dp, Separator, RoundedCornerShape(30.dp))
+            .padding(vertical = 12.dp),
         horizontalArrangement = Arrangement.SpaceEvenly,
     ) {
-        apps.forEach { AppTile(it, showLabel = false) { onLaunch(it) } }
+        apps.forEach { AppTile(it, showLabel = false, tint = Green) { onLaunch(it) } }
     }
 }
 
 @Composable
-private fun AppTile(app: AppEntry, showLabel: Boolean, onClick: () -> Unit) {
+private fun AppTile(app: AppEntry, showLabel: Boolean, tint: Color = TextMain, onClick: () -> Unit) {
     val context = LocalContext.current
-    val icon by produceState<ImageBitmap?>(null, app.component) {
-        value = withContext(Dispatchers.Default) { Apps.icon(context, app) }
+    val argb = tint.toArgb()
+    val icon by produceState<ImageBitmap?>(null, app.component, argb) {
+        value = withContext(Dispatchers.Default) { Apps.icon(context, app, argb) }
     }
     Column(
         Modifier.clickable(onClick = onClick).padding(vertical = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        val img = icon
-        if (img != null) Image(img, contentDescription = app.label, modifier = Modifier.size(52.dp))
-        else Box(Modifier.size(52.dp).background(Surface2, RoundedCornerShape(16.dp)))
+        Box(
+            Modifier.size(56.dp).background(Surface2, RoundedCornerShape(18.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            icon?.let { Image(it, contentDescription = app.label, modifier = Modifier.size(30.dp)) }
+        }
         if (showLabel) {
             Spacer(Modifier.height(6.dp))
-            Text(app.label, fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = TextMain,
+            Text(app.label, fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = TextMuted,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
