@@ -16,6 +16,19 @@ object TimeWaste {
     const val HEAVY_DAY = "heavy_day"
 
     private fun flaggable(role: AppRole) = role == AppRole.DISTRACTION || role == AppRole.NEUTRAL
+
+    /** shortcut: a name check, not a real home-app lookup; upgrade if a launcher ever lacks "launcher" in its package. */
+    private fun isLauncher(pkg: String) = pkg.contains("launcher", ignoreCase = true) || pkg.contains(".home", ignoreCase = true)
+
+    private fun ok(pkg: String, role: (String) -> AppRole) = flaggable(role(pkg)) && !isLauncher(pkg)
+
+    /** The app's label, or "an app" when there is none (never a raw package name). */
+    private fun name(pkg: String, label: (String) -> String): String {
+        val l = label(pkg).trim()
+        return if (l.isEmpty() || l == pkg || (!l.contains(' ') && l.count { it == '.' } >= 1 && l.all { it.isLowerCase() || it.isDigit() || it == '.' || it == '_' })) "an app" else l
+    }
+
+    private fun cap(s: String) = s.replaceFirstChar { it.uppercase() }
     private fun mins(ms: Long) = ((ms + 30_000) / 60_000).coerceAtLeast(1)
 
     /** Long time in one app between [fromHour] and [toHour] within the last [lookMs]. */
@@ -24,12 +37,12 @@ object TimeWaste {
         fromHour: Int = 23, toHour: Int = 5, minMs: Long = 20 * 60_000L, lookMs: Long = 3 * 3_600_000L,
     ): WasteHit? {
         val from = now - lookMs
-        val recent = sessions.filter { it.end > from && flaggable(role(it.pkg)) }
+        val recent = sessions.filter { it.end > from && ok(it.pkg, role) }
         val best = recent.groupBy { it.pkg }
             .mapValues { (_, l) -> Analytics.lateNightMs(l.map { if (it.start >= from) it else it.copy(start = from) }, zone, fromHour, toHour) }
             .maxByOrNull { it.value } ?: return null
         if (best.value < minMs) return null
-        return WasteHit(LATE_NIGHT, best.key, "It's late and ${label(best.key)} has had about ${mins(best.value)} minutes tonight. Want to call it a night?")
+        return WasteHit(LATE_NIGHT, best.key, "It's late and ${name(best.key, label)} has had about ${mins(best.value)} minutes tonight. Want to call it a night?")
     }
 
     /** The same app opened [minOpens] or more times with gaps under [windowMs], recently. */
@@ -37,9 +50,9 @@ object TimeWaste {
         sessions: List<Session>, now: Long, role: (String) -> AppRole, label: (String) -> String,
         minOpens: Int = 4, windowMs: Long = 10 * 60_000L, lookMs: Long = 60 * 60_000L,
     ): WasteHit? {
-        val recent = sessions.filter { it.start > now - lookMs && flaggable(role(it.pkg)) }
+        val recent = sessions.filter { it.start > now - lookMs && ok(it.pkg, role) }
         val (pkg, n) = Analytics.bursts(recent, windowMs, minOpens).maxByOrNull { it.second } ?: return null
-        return WasteHit(REOPEN, pkg, "You've opened ${label(pkg)} $n times in a short while. Looking for something in particular?")
+        return WasteHit(REOPEN, pkg, "You've opened ${name(pkg, label)} $n times in a short while. Looking for something in particular?")
     }
 
     /** One session of [minMs] or more that started within [lookMs]. */
@@ -47,9 +60,9 @@ object TimeWaste {
         sessions: List<Session>, now: Long, role: (String) -> AppRole, label: (String) -> String,
         minMs: Long = 45 * 60_000L, lookMs: Long = 3 * 3_600_000L,
     ): WasteHit? {
-        val s = sessions.filter { it.start > now - lookMs && it.durationMs >= minMs && flaggable(role(it.pkg)) }
+        val s = sessions.filter { it.start > now - lookMs && it.durationMs >= minMs && ok(it.pkg, role) }
             .maxByOrNull { it.durationMs } ?: return null
-        return WasteHit(LONG_SESSION, s.pkg, "${label(s.pkg)} has been open about ${mins(s.durationMs)} minutes in one go. Fancy a stretch?")
+        return WasteHit(LONG_SESSION, s.pkg, "${cap(name(s.pkg, label))} has been open about ${mins(s.durationMs)} minutes in one go. Fancy a stretch?")
     }
 
     /** Today's flaggable time is at least [factor] times the average of the earlier 7 days, and [minExtraMs] more. */
@@ -58,7 +71,7 @@ object TimeWaste {
         factor: Double = 1.5, minExtraMs: Long = 45 * 60_000L, minDays: Int = 3,
     ): WasteHit? {
         val today = Analytics.day(now, zone)
-        val perDay = Analytics.daily(sessions.filter { flaggable(role(it.pkg)) }, zone)
+        val perDay = Analytics.daily(sessions.filter { ok(it.pkg, role) }, zone)
             .groupBy { it.day }.mapValues { (_, l) -> l.sumOf { it.foregroundMs } }
         val earlier = perDay.filterKeys { it < today && it >= today.minusDays(7) }
         if (earlier.size < minDays) return null

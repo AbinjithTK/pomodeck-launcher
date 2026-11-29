@@ -20,7 +20,15 @@ interface ChatStore {
     companion object {
         const val MAX_THREADS = 30
         const val MAX_MESSAGES = 200
+        const val NEW_CHAT = "New chat"
     }
+}
+
+/** Removes threads still named "New chat" with nothing in them, so leaving without typing leaves nothing behind. Returns how many. */
+fun ChatStore.dropEmptyThreads(keep: Long? = null): Int {
+    val gone = threads().filter { it.id != keep && it.title == ChatStore.NEW_CHAT && messages(it.id).isEmpty() }
+    gone.forEach { deleteThread(it.id) }
+    return gone.size
 }
 
 data class AppLimit(val pkg: String, val minutesPerDay: Int, val enabled: Boolean)

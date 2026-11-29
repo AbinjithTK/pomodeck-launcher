@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
@@ -31,8 +33,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ajstudio.pomodecklauncher.domain.LimitCopy
 
@@ -41,6 +46,13 @@ private fun Pill(label: String, primary: Boolean = true, onClick: () -> Unit) =
     Text(label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (primary) Bg else TextMain,
         modifier = Modifier.then(if (primary) Modifier.background(Green, RoundedCornerShape(99.dp)) else Modifier.border(1.dp, Separator, RoundedCornerShape(99.dp)))
             .clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 9.dp))
+
+/** A 48dp touch target for the - and + on a limit row. */
+@Composable
+private fun StepButton(glyph: String, description: String, onClick: () -> Unit) =
+    Box(Modifier.size(48.dp).clickable(onClick = onClick).semantics { contentDescription = description }, contentAlignment = Alignment.Center) {
+        Text(glyph, fontSize = 22.sp, color = Green)
+    }
 
 @Composable
 private fun Panel(content: @Composable () -> Unit) =
@@ -64,6 +76,19 @@ private fun AccessNote(onTurnOn: () -> Unit) {
 fun LimitsSection(vm: LimitsViewModel, onOpenInsight: () -> Unit) {
     val ui by vm.ui.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { vm.refresh() }
+    var removing by remember { mutableStateOf<String?>(null) }
+    removing?.let { pkg ->
+        Dialog(onDismissRequest = { removing = null }) {
+            Column(Modifier.fillMaxWidth().background(Surface1, RoundedCornerShape(24.dp)).padding(20.dp)) {
+                Text("Remove this limit?", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = TextMain)
+                Spacer(Modifier.height(16.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Pill("Remove") { vm.remove(pkg); removing = null }
+                    Pill("Cancel", primary = false) { removing = null }
+                }
+            }
+        }
+    }
     SmallLabel("App limits")
     Panel {
         if (ui.limits.isEmpty()) {
@@ -76,11 +101,13 @@ fun LimitsSection(vm: LimitsViewModel, onOpenInsight: () -> Unit) {
                 Column(Modifier.weight(1f)) {
                     Text(l.label, fontSize = 15.sp, color = TextMain)
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("−", fontSize = 20.sp, color = Green, modifier = Modifier.clickable { vm.setMinutes(l.pkg, l.minutes - 5) }.padding(end = 10.dp, top = 4.dp, bottom = 4.dp))
+                        StepButton("\u2212", "Less time for ${l.label}") { vm.setMinutes(l.pkg, l.minutes - 5) }
                         Text("${l.minutes} min a day", fontFamily = Mono, fontSize = 12.sp, color = TextMuted)
-                        Text("+", fontSize = 20.sp, color = Green, modifier = Modifier.clickable { vm.setMinutes(l.pkg, l.minutes + 5) }.padding(start = 10.dp, top = 4.dp, bottom = 4.dp))
-                        Text("Remove", fontFamily = Mono, fontSize = 12.sp, color = TextMuted,
-                            modifier = Modifier.clickable { vm.remove(l.pkg) }.padding(start = 16.dp, top = 4.dp, bottom = 4.dp))
+                        StepButton("+", "More time for ${l.label}") { vm.setMinutes(l.pkg, l.minutes + 5) }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Box(Modifier.heightIn(min = 48.dp).clickable { removing = l.pkg }.padding(end = 16.dp), contentAlignment = Alignment.CenterStart) {
+                        Text("Remove", fontFamily = Mono, fontSize = 12.sp, color = TextMuted)
                     }
                 }
                 Switch(l.enabled, { vm.toggle(l.pkg, it) }, colors = SwitchDefaults.colors(

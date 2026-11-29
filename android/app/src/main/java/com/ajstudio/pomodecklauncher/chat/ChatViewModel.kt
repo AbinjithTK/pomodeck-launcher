@@ -78,7 +78,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     /** Called each time the chat opens. */
     fun open() {
         viewModelScope.launch {
-            val (apps, threads) = withContext(Dispatchers.IO) { Apps.load(ctx) to store.threads() }
+            val (apps, threads) = withContext(Dispatchers.IO) { store.dropEmptyThreads(); Apps.load(ctx) to store.threads() }
             entries = apps
             _ui.value = ChatUi(threads = threads)
             val want = startThread?.also { startThread = null }
@@ -106,15 +106,15 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     fun newThread() {
         viewModelScope.launch {
-            val id = withContext(Dispatchers.IO) { store.createThread("New chat", System.currentTimeMillis()) }
+            val id = withContext(Dispatchers.IO) { store.dropEmptyThreads(); store.createThread(ChatStore.NEW_CHAT, System.currentTimeMillis()) }
             showThread(id)
         }
     }
 
-    fun openThread(id: Long) { viewModelScope.launch { showThread(id) } }
+    fun openThread(id: Long) { viewModelScope.launch { withContext(Dispatchers.IO) { store.dropEmptyThreads(keep = id) }; showThread(id) } }
 
     fun backToList() {
-        viewModelScope.launch { _ui.value = ChatUi(threads = withContext(Dispatchers.IO) { store.threads() }) }
+        viewModelScope.launch { _ui.value = ChatUi(threads = withContext(Dispatchers.IO) { store.dropEmptyThreads(); store.threads() }) }
     }
 
     fun deleteThread(id: Long) {
@@ -344,7 +344,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     companion object {
         const val LOCAL_CHIP = "on phone"
-        const val HINT = "I didn't quite get that. Try: open Maps, limit Instagram to 30 min, or how much did I use my phone today."
+        const val HINT = "I didn't quite get that. Try: open Clock, limit an app to 30 min, or how much did I use my phone today."
         private fun Source.chip() = when (this) { Source.ON_DEVICE, Source.LOCAL -> "on phone"; Source.CLOUD -> "cloud"; Source.NONE -> "" }
     }
 }
