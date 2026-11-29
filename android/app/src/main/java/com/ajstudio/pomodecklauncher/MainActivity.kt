@@ -33,6 +33,8 @@ class MainActivity : ComponentActivity() {
                 onAction = vm::act,
                 onDismiss = vm::dismiss,
                 onSubmit = vm::submit,
+                preview = vm::preview,
+                onRunPlan = vm::runPlan,
             )
         }
     }

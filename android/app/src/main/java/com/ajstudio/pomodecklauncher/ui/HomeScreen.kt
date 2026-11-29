@@ -14,6 +14,11 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.pointer.pointerInput
+import com.ajstudio.pomodecklauncher.actions.Plan
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -73,11 +78,22 @@ fun HomeScreen(
     onAction: (SayAction) -> Unit,
     onDismiss: () -> Unit,
     onSubmit: (String) -> Unit,
+    preview: (String) -> Plan?,
+    onRunPlan: (Plan) -> Unit,
 ) {
     val still = reducedMotion()
+    var searching by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxSize().background(Bg)) {
         Column(
-            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(),
+            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
+                // Swipe down anywhere on the home screen to search.
+                .pointerInput(Unit) {
+                    var pull = 0f
+                    detectVerticalDragGestures(
+                        onDragStart = { pull = 0f },
+                        onDragEnd = { if (pull > 140f) searching = true },
+                    ) { _, d -> pull += d }
+                },
         ) {
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                 // Pages like a normal home screen: as many rows as fit, 4 apps a row.
@@ -118,12 +134,18 @@ fun HomeScreen(
             Box(Modifier.padding(horizontal = 16.dp)) { Dock(state.dock, onLaunch, onLongPress) }
         }
 
+        AllAppsSheet(
+            visible = searching, state = state, preview = preview, onRunPlan = onRunPlan, onAsk = onSubmit,
+            onLaunch = onLaunch, onLongPress = onLongPress, onTapHaunted = onTapHaunted,
+            onClose = { searching = false }, still = still,
+        )
+
         PomoLayer(
             say = state.say,
             asking = state.asking,
             onAction = onAction,
             onDismiss = onDismiss,
-            onSubmit = onSubmit,
+            onFaceTap = { searching = true },
             modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()
                 .padding(bottom = 104.dp),
         )
@@ -174,7 +196,7 @@ private fun Dock(apps: List<AppEntry>, onLaunch: (AppEntry) -> Unit, onLongPress
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun AppTile(
+internal fun AppTile(
     app: AppEntry, showLabel: Boolean, tint: Color = TextMain, ghost: Boolean = false, still: Boolean,
     onLongClick: (() -> Unit)? = null, onClick: () -> Unit,
 ) {

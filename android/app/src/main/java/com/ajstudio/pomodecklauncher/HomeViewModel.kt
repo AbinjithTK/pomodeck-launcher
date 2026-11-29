@@ -47,6 +47,8 @@ data class HomeState(
     val ghosts: Map<String, Long> = emptyMap(),
     /** Apps the user chose to haunt: they slip away from the finger before opening. */
     val haunted: Set<String> = emptySet(),
+    /** Packages Pomo suggests at the top of search, from your own usage around this hour. */
+    val picks: List<String> = emptyList(),
 )
 
 class HomeViewModel(app: Application) : AndroidViewModel(app) {
@@ -120,6 +122,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             }
             _state.value = _state.value.copy(apps = apps, dock = dock, ghosts = ghosts)
             loadingApps = false
+            refreshPicks()
             if (!Ghosts.hasAccess(ctx) && !Ghosts.offerDismissed(ctx)) {
                 say(
                     "Want apps you stopped using to fade into ghosts? I'd need Usage access. It stays on this phone.",
@@ -135,6 +138,33 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun launch(app: AppEntry) = Apps.launch(ctx, app)
+
+    // --- Search (swipe down, or tap Pomo) ---
+    private fun refreshPicks() {
+        viewModelScope.launch {
+            val s = _state.value
+            val picks = withContext(Dispatchers.IO) {
+                runCatching {
+                    val now = System.currentTimeMillis()
+                    val sessions = com.ajstudio.pomodecklauncher.domain.Sessionizer.build(store.events(now - 14 * 86_400_000L, now), now)
+                    val skip = s.haunted + s.ghosts.keys + s.dock.map { it.component.packageName } + ctx.packageName
+                    val installed = s.apps.map { it.component.packageName }.toSet()
+                    com.ajstudio.pomodecklauncher.domain.Finder.picks(
+                        sessions.filter { it.pkg in installed }, java.time.ZoneId.systemDefault(),
+                        Calendar.getInstance().get(Calendar.HOUR_OF_DAY), skip,
+                    )
+                }.getOrDefault(emptyList())
+            }
+            _state.value = _state.value.copy(picks = picks)
+        }
+    }
+
+    /** What Pomo would do with the typed words, shown as the top row while typing. */
+    fun preview(q: String): Plan? =
+        if (q.trim().length < 3) null else LocalParser.parse(q, _state.value.apps + _state.value.dock)
+
+    /** The user tapped Pomo's row in search: do it now, no second confirm. */
+    fun runPlan(p: Plan) { plan = p; confirmPlan() }
 
     private var lastLineAt = 0L
     fun onHomeShown() {

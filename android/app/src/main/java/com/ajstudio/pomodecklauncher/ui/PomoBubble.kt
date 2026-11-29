@@ -89,7 +89,7 @@ fun PomoLayer(
     asking: Boolean,
     onAction: (SayAction) -> Unit,
     onDismiss: () -> Unit,
-    onSubmit: (String) -> Unit,
+    onFaceTap: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     BoxWithConstraints(modifier) {
@@ -104,8 +104,7 @@ fun PomoLayer(
         var onRight by remember { mutableStateOf(true) }
         var y by remember { mutableFloatStateOf(maxY * 0.58f) }
         var dragX by remember { mutableStateOf<Float?>(null) }
-        var askOpen by remember { mutableStateOf(false) }
-        val showing = say != null || askOpen
+        val showing = say != null
 
         // Pomo slides out of the edge to talk, and tucks back in when done.
         val peek by animateFloatAsState(if (showing) 1f else 0f, spring(0.6f, Spring.StiffnessLow), label = "peek")
@@ -119,11 +118,9 @@ fun PomoLayer(
         }
 
         // Tap anywhere else closes a bubble that is waiting for an answer.
-        val needsAnswer = askOpen || (say != null && (say.buttons.isNotEmpty() || say.kind == Kind.PROMPT))
+        val needsAnswer = say != null && (say.buttons.isNotEmpty() || say.kind == Kind.PROMPT)
         if (needsAnswer) {
-            Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, indication = null) {
-                if (askOpen) askOpen = false else onDismiss()
-            })
+            Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, indication = null) { onDismiss() })
         }
 
         if (showing) {
@@ -136,7 +133,7 @@ fun PomoLayer(
             val tailY = (faceCy - top).coerceIn(28f, (bubbleH - 28f).coerceAtLeast(28f))
 
             val pop = remember { Animatable(0.6f) }
-            LaunchedEffect(say?.at, askOpen) { pop.snapTo(0.7f); pop.animateTo(1f, spring(0.55f, Spring.StiffnessMediumLow)) }
+            LaunchedEffect(say?.at) { pop.snapTo(0.7f); pop.animateTo(1f, spring(0.55f, Spring.StiffnessMediumLow)) }
 
             Box(
                 Modifier
@@ -159,25 +156,28 @@ fun PomoLayer(
                     Modifier.fillMaxWidth().shadow(14.dp, RoundedCornerShape(22.dp))
                         .background(BubbleBg, RoundedCornerShape(22.dp)).padding(horizontal = 16.dp, vertical = 14.dp),
                 ) {
-                    if (askOpen && say == null) AskInside(onSend = { askOpen = false; onSubmit(it) })
-                    else if (say != null) SayInside(say, onAction)
+                    if (say != null) SayInside(say, onAction)
                 }
             }
         }
 
-        // The face.
+        // The face. The Rive view is an Android View that swallows touches, so a plain
+        // Compose layer sits on top of it and takes the taps and drags.
         Box(
             Modifier
                 .offset { IntOffset(x.roundToInt(), y.roundToInt()) }
                 .graphicsLayer { scaleX = hop.value; scaleY = hop.value }
                 .shadow(10.dp, CircleShape)
-                .border(2.dp, if (showing) Green.copy(alpha = 0.7f) else Separator, CircleShape)
+                .border(2.dp, if (showing) Green.copy(alpha = 0.7f) else Separator, CircleShape),
+        ) {
+            PomoFace(mood = if (asking) Mood.TALK else say?.mood, size = face)
+            Box(Modifier.size(face)
                 .semantics {
-                    contentDescription = "Pomo. Tap to ask, drag to move."
-                    onClick { if (say != null) onDismiss() else askOpen = !askOpen; true }
+                    contentDescription = "Pomo. Tap to search or ask, drag to move."
+                    onClick { if (say != null) onDismiss() else onFaceTap(); true }
                 }
-                .pointerInput(Unit) {
-                    detectTapGestures(onTap = { if (say != null) onDismiss() else askOpen = !askOpen })
+                .pointerInput(say == null) {
+                    detectTapGestures(onTap = { if (say != null) onDismiss() else onFaceTap() })
                 }
                 .pointerInput(maxX, maxY) {
                     detectDragGestures(
@@ -189,9 +189,7 @@ fun PomoLayer(
                         dragX = ((dragX ?: x) + drag.x).coerceIn(-tuck, maxX + tuck)
                         y = (y + drag.y).coerceIn(0f, maxY)
                     }
-                },
-        ) {
-            PomoFace(mood = if (asking) Mood.TALK else say?.mood ?: if (askOpen) Mood.TALK else null, size = face)
+                })
         }
     }
 }
