@@ -58,6 +58,19 @@ object Visemes {
         return out
     }
 
+    /**
+     * The mouth shape for the character at [i] while [text] is being typed out: the shape of that letter,
+     * "th" as one THH, and rest for a space or a mark. Called once per revealed character, so the mouth
+     * follows the words as they appear.
+     */
+    fun at(text: String, i: Int): Int {
+        if (i !in text.indices) return REST
+        val c = text[i].lowercaseChar()
+        if (c == 't' && text.getOrNull(i + 1)?.lowercaseChar() == 'h') return THH
+        if (c == 'h' && i > 0 && text[i - 1].lowercaseChar() == 't') return THH
+        return letter(c) ?: REST
+    }
+
     /** Words in a chunk of text (a TTS range or a streamed transcript piece). */
     fun words(text: String): List<String> = text.split(Regex("[^A-Za-z0-9']+")).filter { it.isNotEmpty() }
 }
@@ -70,6 +83,8 @@ object FaceSignal {
     val mouth = MutableStateFlow(Visemes.REST)
     val talking = MutableStateFlow(false)
     val listening = MutableStateFlow(false)
+    /** The phone's voice is reading a reply: it owns [mouth], so typed text does not drive it. */
+    val voiceOn = MutableStateFlow(false)
 
     fun reset() { mouth.value = Visemes.REST; talking.value = false }
 }

@@ -46,6 +46,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -72,9 +74,9 @@ fun AllAppsSheet(
     state: HomeState,
     preview: (String) -> Plan?,
     onRunPlan: (Plan) -> Unit,
-    onAsk: (String) -> Unit,
     onLaunch: (AppEntry) -> Unit,
     onLongPress: (AppEntry) -> Unit,
+    onAddHome: (AppEntry) -> Unit,
     onTapHaunted: (AppEntry) -> HauntTracker.Result,
     onClose: () -> Unit,
     still: Boolean,
@@ -83,20 +85,25 @@ fun AllAppsSheet(
     BackHandler(enabled = visible) { onClose() }
     AnimatedVisibility(
         visible = visible,
-        enter = slideInVertically { -it / 4 } + fadeIn(),
-        exit = slideOutVertically { -it / 4 } + fadeOut(),
+        enter = slideInVertically(androidx.compose.animation.core.tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing)) { -it / 6 } +
+            fadeIn(androidx.compose.animation.core.tween(260)),
+        exit = slideOutVertically(androidx.compose.animation.core.tween(240, easing = androidx.compose.animation.core.FastOutSlowInEasing)) { -it / 6 } +
+            fadeOut(androidx.compose.animation.core.tween(200)),
     ) {
         var q by remember { mutableStateOf("") }
         val focus = remember { FocusRequester() }
         val keyboard = LocalSoftwareKeyboardController.current
         LaunchedEffect(Unit) { delay(120); runCatching { focus.requestFocus(); keyboard?.show() } }
 
-        val all = remember(state.apps, state.dock) { (state.apps + state.dock).sortedBy { it.label.lowercase() } }
+        val all = remember(state.all) { state.all.sortedBy { it.label.lowercase() } }
+        val onHome = remember(state.apps, state.dock, state.favMode) { if (state.favMode) (state.apps + state.dock).toSet() else all.toSet() }
         val results = remember(all, q) { Finder.search(all, q) { it.label } }
         val plan = remember(q) { preview(q) }
         val picks = remember(all, state.picks) { state.picks.mapNotNull { p -> all.firstOrNull { it.component.packageName == p } } }
 
         fun close() { q = ""; keyboard?.hide(); onClose() }
+        // Pomo's bubble opens over the sheet: put the keyboard away so it is not in the way.
+        val longPress: (AppEntry) -> Unit = { keyboard?.hide(); onLongPress(it) }
         fun open(app: AppEntry) {
             if (app.component.packageName in state.haunted) { onTapHaunted(app) } else { close(); onLaunch(app) }
         }
@@ -111,10 +118,8 @@ fun AllAppsSheet(
                     },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                PomoFace(if (plan != null || q.isNotBlank()) Mood.TALK else Mood.CALM, 44.dp)
-                Spacer(Modifier.width(10.dp))
                 Box(Modifier.weight(1f).background(Surface1, RoundedCornerShape(22.dp)).padding(horizontal = 16.dp, vertical = 13.dp)) {
-                    if (q.isEmpty()) Text("Search apps or ask Pomo", color = TextMuted, fontSize = 15.sp)
+                    if (q.isEmpty()) Text("Search apps", color = TextMuted, fontSize = 15.sp)
                     BasicTextField(
                         value = q, onValueChange = { q = it }, singleLine = true,
                         textStyle = TextStyle(color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.Medium),
@@ -124,7 +129,6 @@ fun AllAppsSheet(
                             when {
                                 plan != null -> { onRunPlan(plan); close() }
                                 results.isNotEmpty() && q.isNotBlank() -> open(results.first())
-                                q.isNotBlank() -> { onAsk(q); close() }
                             }
                         }),
                         modifier = Modifier.fillMaxWidth().focusRequester(focus),
@@ -145,16 +149,15 @@ fun AllAppsSheet(
                 if (q.isNotBlank()) {
                     item(span = { GridItemSpan(state.look.columns) }) {
                         if (plan != null) PomoRow(plan.title, plan.detail, plan.button) { onRunPlan(plan); close() }
-                        else PomoRow("Ask Pomo", "\u201C${q.trim()}\u201D", "Ask") { onAsk(q); close() }
                     }
                 } else if (picks.isNotEmpty()) {
                     item(span = { GridItemSpan(state.look.columns) }) { Label("Pomo picks for now", "From what you open around this time, on this phone") }
-                    items(picks, key = { "pick" + it.component.flattenToString() }) { Tile(it, state, still, ::open, onLongPress, onTapHaunted) }
+                    items(picks, key = { "pick" + it.component.flattenToString() }) { Tile(it, state, still, it in onHome, ::open, longPress, onAddHome, onTapHaunted) }
                 }
                 item(span = { GridItemSpan(state.look.columns) }) {
                     Label(if (q.isBlank()) "All apps" else if (results.isEmpty()) "No apps match" else "Apps", null)
                 }
-                items(results, key = { it.component.flattenToString() }) { Tile(it, state, still, ::open, onLongPress, onTapHaunted) }
+                items(results, key = { it.component.flattenToString() }) { Tile(it, state, still, it in onHome, ::open, longPress, onAddHome, onTapHaunted) }
                 item(span = { GridItemSpan(state.look.columns) }) { Spacer(Modifier.height(24.dp)) }
             }
         }
@@ -163,14 +166,22 @@ fun AllAppsSheet(
 
 @Composable
 private fun Tile(
-    app: AppEntry, state: HomeState, still: Boolean, open: (AppEntry) -> Unit,
-    onLongPress: (AppEntry) -> Unit, onTapHaunted: (AppEntry) -> HauntTracker.Result,
+    app: AppEntry, state: HomeState, still: Boolean, onHome: Boolean, open: (AppEntry) -> Unit,
+    onLongPress: (AppEntry) -> Unit, onAddHome: (AppEntry) -> Unit, onTapHaunted: (AppEntry) -> HauntTracker.Result,
 ) {
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
         val pkg = app.component.packageName
         if (pkg in state.haunted) HauntedTile(app, onTap = { onTapHaunted(app) }, onLongPress = { onLongPress(app) }, still = still)
         else AppTile(app, showLabel = true, ghost = pkg in state.ghosts, still = still,
             original = state.look.icons == com.ajstudio.pomodecklauncher.domain.IconStyle.ORIGINAL, halloween = state.look.halloween, onLongClick = { onLongPress(app) }) { open(app) }
+        // A visible button to put the app on home (no dragging from search). Only when home shows favourites.
+        if (state.favMode && !onHome) Box(
+            Modifier.align(Alignment.TopEnd).padding(top = 0.dp, end = 6.dp).size(26.dp)
+                .background(Green, androidx.compose.foundation.shape.CircleShape)
+                .clickable { onAddHome(app) }
+                .semantics { contentDescription = "Add ${app.label} to home" },
+            contentAlignment = Alignment.Center,
+        ) { Text("+", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Bg) }
     }
 }
 

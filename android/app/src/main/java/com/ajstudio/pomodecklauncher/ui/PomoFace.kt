@@ -50,8 +50,7 @@ fun PomoFace(mood: Mood?, size: Dp, modifier: Modifier = Modifier, asking: Boole
     val view = remember {
         runCatching {
             RiveAnimationView(context).apply {
-                if (newRes != 0) setRiveResource(newRes, artboardName = "PomoLauncher", stateMachineName = "State Machine 1",
-                    autoplay = true, autoBind = true, fit = Fit.CONTAIN)
+                if (newRes != 0) setRiveResource(newRes, autoplay = true, autoBind = true, fit = Fit.CONTAIN) // default artboard and state machine, so the file can be swapped
                 else setRiveResource(R.raw.pomo, artboardName = "Pomo", autoplay = false, fit = Fit.COVER)
             }
         }.getOrNull()

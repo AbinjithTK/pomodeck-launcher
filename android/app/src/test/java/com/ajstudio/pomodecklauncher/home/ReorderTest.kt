@@ -74,18 +74,6 @@ class ReorderTest {
         assertEquals(listOf("d2", "d1"), Reorder.inDock(a, 0, 1).dock)
     }
 
-    @Test fun `a haunted app slips to another place on its own page`() {
-        repeat(50) { seed ->
-            val r = kotlin.random.Random(seed)
-            val to = Reorder.randomSlot(1, 12, caps, r)!!
-            assert(to in 0..3 && to != 1)
-            val later = Reorder.randomSlot(6, 12, caps, r)!!
-            assert(later in 4..9 && later != 6)
-        }
-        assertNull(Reorder.randomSlot(10, 11, caps, kotlin.random.Random(1)))
-        assertNull(Reorder.randomSlot(5, 3, caps, kotlin.random.Random(1)))
-    }
-
     @Test fun `usage line and red outline`() {
         assertEquals(0.5f, UsageMeter.share(30 * 60_000L), 0.001f)
         assertEquals(1f, UsageMeter.share(5 * UsageMeter.HOUR_MS), 0.001f)

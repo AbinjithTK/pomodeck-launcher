@@ -42,10 +42,11 @@ data class Essential(val id: String, val shown: Boolean = true) {
  * The person's arrangement. [grid] and [dock] hold component names (flattened).
  * [dock] is null until the person first edits it; then the phone's default dock is used.
  */
-data class Layout(val grid: List<String>, val dock: List<String>?, val essentials: List<Essential>) {
+data class Layout(val grid: List<String>, val dock: List<String>?, val essentials: List<Essential>, val favs: Boolean = false) {
     fun encode(): String = buildList {
         add("g\t" + grid.joinToString("\t"))
         if (dock != null) add("d\t" + dock.joinToString("\t"))
+        if (favs) add("f\t1")
         add("e\t" + essentials.joinToString("\t") { it.id + ":" + (if (it.shown) "1" else "0") })
     }.joinToString("\n")
 
@@ -57,24 +58,27 @@ data class Layout(val grid: List<String>, val dock: List<String>?, val essential
             var grid: List<String>? = null
             var dock: List<String>? = null
             var ess = Essential.default()
+            var favs = false
             for (line in text.lines()) {
                 val parts = line.split("\t")
                 val rest = parts.drop(1).filter { it.isNotEmpty() }
                 when (parts[0]) {
                     "g" -> grid = rest
                     "d" -> dock = rest
+                    "f" -> favs = rest.firstOrNull() == "1"
                     "e" -> ess = Essential.normalize(rest.mapNotNull {
                         val kv = it.split(":"); if (kv.size == 2) Essential(kv[0], kv[1] == "1") else null
                     })
                 }
             }
-            return Layout(grid ?: return null, dock, ess)
+            return Layout(grid ?: return null, dock, ess, favs)
         }
     }
 }
 
 /** What the screen shows after the saved arrangement meets the apps that are installed now. */
-data class Resolved<T>(val grid: List<T>, val dock: List<T>, val essentials: List<Essential>)
+/** [favs] true: [grid] is only the favourites (home shows just these); false: the grid holds every app. */
+data class Resolved<T>(val grid: List<T>, val dock: List<T>, val essentials: List<Essential>, val favs: Boolean = false)
 
 /** [key] turns an app into its saved name (the flattened component). */
 class LayoutStore<T>(private val storage: LayoutStorage, private val key: (T) -> String, private val now: () -> Long = System::currentTimeMillis) {
@@ -93,8 +97,9 @@ class LayoutStore<T>(private val storage: LayoutStorage, private val key: (T) ->
         val placed = dock.toMutableSet()
         val grid = ArrayList<T>()
         saved.grid.mapNotNull { byName[it] }.forEach { if (placed.add(it)) grid.add(it) }
-        all.filter { it !in placed }.forEach { grid.add(it) } // [all] is already sorted by name
-        return Resolved(grid, dock, saved.essentials)
+        // Favourites mode: an app that is not saved stays in search only. Nothing is added to home on its own.
+        if (!saved.favs) all.filter { it !in placed }.forEach { grid.add(it) } // [all] is already sorted by name
+        return Resolved(grid, dock, saved.essentials, saved.favs)
     }
 
     /** Save a new arrangement and keep the one it replaces for [UNDO_MS]. */
@@ -118,7 +123,7 @@ class LayoutStore<T>(private val storage: LayoutStorage, private val key: (T) ->
 
     private fun undoAt() = storage.layoutGet(UNDO_AT)?.toLongOrNull()
 
-    private fun encode(r: Resolved<T>) = Layout(r.grid.map(key), r.dock.map(key), r.essentials).encode()
+    private fun encode(r: Resolved<T>) = Layout(r.grid.map(key), r.dock.map(key), r.essentials, r.favs).encode()
 
     companion object {
         const val CURRENT = "current"

@@ -43,6 +43,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -106,6 +107,9 @@ fun HomeScreen(
     onAction: (SayAction) -> Unit,
     onDismiss: () -> Unit,
     onSubmit: (String) -> Unit,
+    onAsk: () -> Unit,
+    onAddHome: (AppEntry) -> Unit,
+    onLongPressInSearch: (AppEntry) -> Unit,
     preview: (String) -> Plan?,
     onRunPlan: (Plan) -> Unit,
     onOpenDeck: () -> Unit,
@@ -177,7 +181,7 @@ fun HomeScreen(
             Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
                 // Long-press on empty space edits the home screen. App tiles take their own long-press first.
                 .pointerInput(Unit) { detectTapGestures(onLongPress = { edit.start() }) }
-                // Swipe down anywhere on the home screen to search.
+                // Swipe down anywhere on the home screen: search and all apps. Nothing else.
                 .pointerInput(Unit) {
                     var pull = 0f
                     detectVerticalDragGestures(
@@ -211,8 +215,7 @@ fun HomeScreen(
                                     // A haunted tile draws above the others, so its ghost shows over the neighbours.
                                     Box(Modifier.offset { at }.size(hopCell, cell).zIndex(if (haunted) 1f else 0f), contentAlignment = Alignment.TopCenter) {
                                         if (haunted) {
-                                            HauntedTile(app, onTap = { onTapHaunted(app) }, onLongPress = { onLongPress(app) }, still = still,
-                                                col = i % cols, cols = cols, cell = hopCell, hopTick = state.hopTick)
+                                            HauntedTile(app, onTap = { onTapHaunted(app) }, onLongPress = { onLongPress(app) }, still = still)
                                         } else {
                                             AppTile(app, showLabel = true, ghost = pkg in state.ghosts, still = still,
                                                 original = state.look.icons == IconStyle.ORIGINAL, halloween = state.look.halloween,
@@ -227,22 +230,24 @@ fun HomeScreen(
                     PageDots(pages.size, pager.currentPage)
                 }
             }
-            EssentialsBar(state.essentials, editing = false, onTap = { id -> if (id == Essential.DECK) onOpenDeck() else searching = true })
+            EssentialsBar(state.essentials, editing = false, onTap = { id -> when (id) { Essential.DECK -> onOpenDeck(); Essential.ASK -> onAsk(); else -> searching = true } })
             Box(Modifier.padding(horizontal = 16.dp)) { Dock(state.dock, state.look.icons == IconStyle.ORIGINAL, state.usage, state.heavy, onLaunch) { tileLong(it, true) } }
         }
 
         AllAppsSheet(
-            visible = searching, state = state, preview = preview, onRunPlan = onRunPlan, onAsk = onSubmit,
-            onLaunch = onLaunch, onLongPress = onLongPress, onTapHaunted = onTapHaunted,
+            visible = searching, state = state, preview = preview, onRunPlan = onRunPlan,
+            onLaunch = onLaunch, onLongPress = onLongPressInSearch, onAddHome = onAddHome, onTapHaunted = onTapHaunted,
             onClose = { searching = false }, still = still, onOpenDeck = { searching = false; onOpenDeck() },
         )
 
         if (!state.editing) PomoLayer(
             say = state.say,
             asking = state.asking,
+            askOpen = state.askOpen,
             onAction = onAction,
             onDismiss = onDismiss,
-            onFaceTap = { searching = true },
+            onSubmit = onSubmit,
+            onFaceTap = onAsk,
             onFaceLong = onOpenDeck,
             side = state.look.side,
             modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()
@@ -329,11 +334,16 @@ internal fun AppTile(
             label = "drift",
         ).value
     } else 0f
+    // Press feedback: the icon settles in a little under the finger and eases back. Off with animations off.
+    val press = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val pressed by press.collectIsPressedAsState()
+    val pressScale by androidx.compose.animation.core.animateFloatAsState(
+        if (pressed && !still) 0.93f else 1f, tween(if (pressed) 90 else 220, easing = FastOutSlowInEasing), label = "press")
     Column(
         Modifier
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .combinedClickable(interactionSource = press, indication = null, onClick = onClick, onLongClick = onLongClick)
             .padding(vertical = 2.dp)
-            .graphicsLayer { translationY = drift * density; alpha = if (ghost) 0.38f else 1f },
+            .graphicsLayer { translationY = drift * density; alpha = if (ghost) 0.38f else 1f; scaleX = pressScale; scaleY = pressScale },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         val shape = RoundedCornerShape(18.dp)

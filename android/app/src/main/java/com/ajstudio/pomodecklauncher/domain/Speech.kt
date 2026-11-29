@@ -22,6 +22,10 @@ sealed class SayAction {
     object ApplyInsight : SayAction()
     object Dismiss : SayAction()
     object EditHome : SayAction()
+    /** Take back the last home change (the 24 hour Undo). */
+    object UndoLayout : SayAction()
+    data class AddHome(val pkg: String) : SayAction()
+    data class RemoveHome(val pkg: String) : SayAction()
     object ApplyLayout : SayAction()
     /** Pomo asked to show notifications; the user said yes or "Not now" (never ask again). */
     object AskNotifications : SayAction()

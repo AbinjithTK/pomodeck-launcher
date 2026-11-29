@@ -65,16 +65,17 @@ class PomoSpeaker(context: Context) {
         })
     }
 
-    private fun finish(id: String?) { id?.let { texts.remove(it) }; driver.stop() }
+    private fun finish(id: String?) { id?.let { texts.remove(it) }; driver.stop(); if (texts.isEmpty()) FaceSignal.voiceOn.value = false }
 
     fun speak(text: String) {
         if (!ready || text.isBlank()) return
         val id = "pomo-${n++}"
         texts[id] = text
+        FaceSignal.voiceOn.value = true
         tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, id)
     }
 
-    fun stop() { runCatching { tts.stop() }; driver.stop() }
+    fun stop() { runCatching { tts.stop() }; driver.stop(); FaceSignal.voiceOn.value = false }
 
     fun shutdown() { stop(); runCatching { tts.shutdown() } }
 }

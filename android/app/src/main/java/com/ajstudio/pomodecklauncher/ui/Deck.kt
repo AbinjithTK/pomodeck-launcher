@@ -90,7 +90,7 @@ fun DeckScreen(vm: HomeViewModel, onClose: () -> Unit) {
                 modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 16.dp))
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when (tab) {
-                    DeckTab.HELPERS -> HelpersPage(deck, state.apps + state.dock, vm)
+                    DeckTab.HELPERS -> HelpersPage(deck, state.all, vm)
                     DeckTab.LOOK -> LookPage(state.look, state.haunted.size, vm)
                     DeckTab.MEMORY -> MemoryPage(deck, vm)
                     DeckTab.PRIVACY -> PrivacyPage(deck, vm)

@@ -15,6 +15,7 @@ import com.ajstudio.pomodecklauncher.data.AppEntry
 import com.ajstudio.pomodecklauncher.data.Apps
 import com.ajstudio.pomodecklauncher.data.Ghosts
 import com.ajstudio.pomodecklauncher.home.UsageMeter
+import com.ajstudio.pomodecklauncher.home.Reorder
 import com.ajstudio.pomodecklauncher.data.Memory
 import com.ajstudio.pomodecklauncher.data.SqliteUsageStore
 import com.ajstudio.pomodecklauncher.data.TaskNotifier
@@ -74,7 +75,14 @@ import java.time.ZoneId
 import java.util.Calendar
 
 data class HomeState(
+    /** What the home grid shows: the favourites when [favMode] is on, else every app outside the dock. */
     val apps: List<AppEntry> = emptyList(),
+    /** Every installed app, sorted. Commands, search, the haunt picker and ghosts read this, not [apps]. */
+    val all: List<AppEntry> = emptyList(),
+    /** Home shows only favourites. */
+    val favMode: Boolean = false,
+    /** Pomo's bubble is open with its ask field. */
+    val askOpen: Boolean = false,
     val dock: List<AppEntry> = emptyList(),
     /** What Pomo is saying in the bubble right now, if anything. */
     val say: Say? = null,
@@ -95,8 +103,6 @@ data class HomeState(
     val undoAvailable: Boolean = false,
     /** Names the change Undo reverses, e.g. "Undo hide Ask Pomo". */
     val undoLabel: String = com.ajstudio.pomodecklauncher.home.UndoLabel.GENERIC,
-    /** Changes each time home is shown; haunted apps play one ghost hop. */
-    val hopTick: Long = 0L,
     /** Today's time on screen per package, as a share of an hour. Empty without Usage access. Stays on the phone. */
     val usage: Map<String, Float> = emptyMap(),
     /** Packages used a lot today: outlined in red on home. */
@@ -136,6 +142,7 @@ data class DeckState(
 )
 
 private const val UNDO_LABEL_KEY = "layout.undo_label"
+private const val FAV_SEEDED_KEY = "layout.fav_seeded"
 
 class HomeViewModel(app: Application) : AndroidViewModel(app) {
     private val ctx get() = getApplication<Application>()
@@ -183,6 +190,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     /** The user closed the bubble (tap outside, Back, or a "Not now" button). */
     fun dismiss() {
         speaker?.stop()
+        if (_state.value.askOpen) _state.value = _state.value.copy(askOpen = false)
         _state.value.say?.let { s ->
             if (s.kind == Kind.REPLY) plan = null
             if (s.kind == Kind.NOTICE) insight?.let { learn(Learning.insightKey(it.kind), false); insight = null }
@@ -195,7 +203,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
 
     /** A button in the bubble was pressed. */
     fun act(a: SayAction) {
-        val app = { pkg: String -> (_state.value.apps + _state.value.dock).firstOrNull { it.component.packageName == pkg } }
+        val app = { pkg: String -> _state.value.all.firstOrNull { it.component.packageName == pkg } }
         when (a) {
             is SayAction.OpenApp -> { dismiss(); app(a.pkg)?.let { openAnyway(it) } }
             is SayAction.Haunt -> {
@@ -212,6 +220,9 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             SayAction.ApplyInsight -> applyInsight()
             SayAction.Dismiss -> dismiss()
             SayAction.EditHome -> { dismiss(); setEditing(true) }
+            SayAction.UndoLayout -> { dismiss(); undoLayout() }
+            is SayAction.AddHome -> { dismiss(); app(a.pkg)?.let { addToHome(it) } }
+            is SayAction.RemoveHome -> { dismiss(); app(a.pkg)?.let { removeFromHome(it) } }
             SayAction.ApplyLayout -> applyLayout()
             SayAction.SendAsk -> { val q = pendingAsk; pendingAsk = null; dismiss(); if (q != null) sendAsk(q) }
             SayAction.KeepAsk -> dismiss()
@@ -224,17 +235,31 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
 
     // --- Apps ---
     private var loadingApps = false
+    private var refreshAgain = false
+    private var seedReady = false
+    private var seedJob: Job? = null
     fun refreshApps() {
         if (loadingApps) return
         loadingApps = true
         viewModelScope.launch {
+            val every = withContext(Dispatchers.Default) { Apps.load(ctx) }
+            var seeded = false
             val (r, ghosts, undo) = withContext(Dispatchers.Default) {
-                val all = Apps.load(ctx)
-                val res = layouts.resolve(all, Apps.dock(ctx, all))
-                Triple(res, Ghosts.find(ctx, res.grid), layouts.undoAvailable())
+                var res = layouts.resolve(every, Apps.dock(ctx, every))
+                // First run after the update: favourites are page 1 and the dock exactly as they are. Once, never again.
+                // shortcut: needs the page size, which the screen reports after it is laid out; until then the old pages show.
+                val c = caps
+                if (!res.favs && c != null && seedReady && store.meta(FAV_SEEDED_KEY) != "1") {
+                    val next = com.ajstudio.pomodecklauncher.data.Resolved(Reorder.pages(res.grid, c)[0], res.dock, res.essentials, favs = true)
+                    layouts.commit(res, next)
+                    store.setMeta(UNDO_LABEL_KEY, "Undo favourites home")
+                    store.setMeta(FAV_SEEDED_KEY, "1")
+                    res = next; seeded = true
+                }
+                Triple(res, Ghosts.find(ctx, every), layouts.undoAvailable())
             }
             rawGhosts = ghosts
-            _state.value = _state.value.copy(apps = r.grid, dock = r.dock, essentials = r.essentials, undoAvailable = undo, undoLabel = if (undo) (store.meta(UNDO_LABEL_KEY) ?: com.ajstudio.pomodecklauncher.home.UndoLabel.GENERIC) else com.ajstudio.pomodecklauncher.home.UndoLabel.GENERIC, ghosts = ghostsShown())
+            _state.value = _state.value.copy(apps = r.grid, all = every, favMode = r.favs, dock = r.dock, essentials = r.essentials, undoAvailable = undo, undoLabel = if (undo) (store.meta(UNDO_LABEL_KEY) ?: com.ajstudio.pomodecklauncher.home.UndoLabel.GENERIC) else com.ajstudio.pomodecklauncher.home.UndoLabel.GENERIC, ghosts = ghostsShown())
             loadingApps = false
             refreshPicks()
             // Not over the grid on the very first visit: the offer waits for the second time home is shown.
@@ -249,6 +274,12 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 if (insight == null) speech.dismiss(Kind.NOTICE)
                 publish()
             }
+            if (seeded) say(
+                "All apps are one swipe down.", Kind.REACTION,
+                listOf(SayButton("OK", SayAction.Dismiss, primary = true), SayButton("Show all apps on home", SayAction.UndoLayout)),
+                mood = Mood.CALM,
+            )
+            if (refreshAgain) { refreshAgain = false; refreshApps() }
         }
     }
 
@@ -263,7 +294,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                     val now = System.currentTimeMillis()
                     val sessions = com.ajstudio.pomodecklauncher.domain.Sessionizer.build(store.events(now - 14 * 86_400_000L, now), now)
                     val skip = s.haunted + s.ghosts.keys + s.dock.map { it.component.packageName } + ctx.packageName
-                    val installed = s.apps.map { it.component.packageName }.toSet()
+                    val installed = s.all.map { it.component.packageName }.toSet()
                     com.ajstudio.pomodecklauncher.domain.Finder.picks(
                         sessions.filter { it.pkg in installed }, java.time.ZoneId.systemDefault(),
                         Calendar.getInstance().get(Calendar.HOUR_OF_DAY), skip,
@@ -276,16 +307,16 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
 
     /** What Pomo would do with the typed words, shown as the top row while typing. */
     fun preview(q: String): Plan? =
-        if (q.trim().length < 3) null else LocalParser.parse(q, _state.value.apps + _state.value.dock)
+        if (q.trim().length < 3) null else LocalParser.parse(q, _state.value.all)
 
     /** The user tapped Pomo's row in search: do it now, no second confirm. */
     fun runPlan(p: Plan) { plan = p; confirmPlan() }
 
     private var lastLineAt = 0L
     private var homeVisits = 0
+
     fun onHomeShown() {
         homeVisits++
-        _state.value = _state.value.copy(hopTick = homeVisits.toLong())
         refreshUsage()
         overlayCheck()
         val now = System.currentTimeMillis()
@@ -311,11 +342,15 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     /** A typed question waiting for the person to choose Send or Keep it here. Cleared by any other answer. */
     private var pendingAsk: String? = null
 
+    /** Tap on Pomo (or the Ask Pomo button): the bubble opens with its ask field. The only place to chat. */
+    fun openAsk() { _state.value = _state.value.copy(askOpen = true) }
+
     /** Typed into Pomo's bubble: first understood on the phone by rules (instant), else sent to the model. */
     fun submit(text: String) {
         val t = text.trim()
         if (t.isEmpty()) return
-        LocalParser.parse(t, _state.value.apps + _state.value.dock)?.let { p ->
+        _state.value = _state.value.copy(askOpen = false)
+        LocalParser.parse(t, _state.value.all)?.let { p ->
             plan = p
             val words = if (p.detail.isBlank()) p.title else "${p.title}. ${p.detail}"
             say(words, Kind.REPLY, listOf(SayButton(p.button, SayAction.ConfirmPlan, primary = true), SayButton("Cancel", SayAction.Dismiss)),
@@ -387,25 +422,31 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // --- Long-press: Pomo asks what to do with an app ---
-    fun longPress(app: AppEntry) {
+    fun longPress(app: AppEntry, fromSearch: Boolean = false) {
         val pkg = app.component.packageName
         hauntOffer = false
+        val s = _state.value
+        val home = if (!s.favMode) null
+            else if (app in s.apps || app in s.dock) SayButton("Remove from home", SayAction.RemoveHome(pkg))
+            else SayButton("Add to home", SayAction.AddHome(pkg))
+        // Edit home is for the home screen; in search the home button replaces it.
+        val edit = if (fromSearch) null else SayButton("Edit home", SayAction.EditHome)
         when {
             pkg in _state.value.ghosts -> say(
                 Ghosts.line(app.label, _state.value.ghosts[pkg] ?: 0L), Kind.PROMPT,
                 listOf(SayButton("Bring back", SayAction.BringBack(pkg), primary = true),
-                    SayButton("Lay to rest", SayAction.LayToRest(pkg)), SayButton("Edit home", SayAction.EditHome), SayButton("Leave it", SayAction.Dismiss)),
+                    SayButton("Lay to rest", SayAction.LayToRest(pkg)), SayButton("Leave it", SayAction.Dismiss)) + listOfNotNull(home, edit),
                 mood = Mood.SPOOKY,
             )
             pkg in _state.value.haunted -> say(
                 HauntLines.haunted(app.label), Kind.PROMPT,
                 listOf(SayButton("Open now", SayAction.OpenApp(pkg), primary = true),
-                    SayButton("Stop haunting", SayAction.Unhaunt(pkg)), SayButton("Edit home", SayAction.EditHome), SayButton("Cancel", SayAction.Dismiss)),
+                    SayButton("Stop haunting", SayAction.Unhaunt(pkg)), SayButton("Cancel", SayAction.Dismiss)) + listOfNotNull(home, edit),
                 mood = Mood.SPOOKY,
             )
             else -> say(
                 HauntLines.offerHaunt(app.label).also { hauntOffer = true }, Kind.PROMPT,
-                listOf(SayButton("Haunt it", SayAction.Haunt(pkg), primary = true), SayButton("Edit home", SayAction.EditHome), SayButton("Cancel", SayAction.Dismiss)),
+                listOf(SayButton("Haunt it", SayAction.Haunt(pkg), primary = true), SayButton("Cancel", SayAction.Dismiss)) + listOfNotNull(home, edit),
                 mood = Mood.SPOOKY,
             )
         }
@@ -417,12 +458,12 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     /** A drop or a button change in edit mode: show it now, save it, and keep the old arrangement for Undo. */
     fun commitLayout(grid: List<AppEntry>, dock: List<AppEntry>, essentials: List<com.ajstudio.pomodecklauncher.data.Essential>) {
         val s = _state.value
-        val before = com.ajstudio.pomodecklauncher.data.Resolved(s.apps, s.dock, s.essentials)
+        val before = com.ajstudio.pomodecklauncher.data.Resolved(s.apps, s.dock, s.essentials, s.favMode)
         val label = com.ajstudio.pomodecklauncher.home.UndoLabel.of(
             s.apps.map { it.label }, s.dock.map { it.label }, s.essentials, grid.map { it.label }, dock.map { it.label }, essentials)
         _state.value = s.copy(apps = grid, dock = dock, essentials = essentials, undoAvailable = true, undoLabel = label)
         viewModelScope.launch(Dispatchers.IO) {
-            layouts.commit(before, com.ajstudio.pomodecklauncher.data.Resolved(grid, dock, essentials))
+            layouts.commit(before, com.ajstudio.pomodecklauncher.data.Resolved(grid, dock, essentials, s.favMode))
             store.setMeta(UNDO_LABEL_KEY, label)
         }
     }
@@ -447,6 +488,24 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Search: put an app on home. It goes at the end of the favourites; Undo takes it back. */
+    fun addToHome(app: AppEntry) {
+        val s = _state.value
+        if (!s.favMode || app in s.apps || app in s.dock) return
+        commitLayout(s.apps + app, s.dock, s.essentials)
+        say("${app.label} is on your home screen now.", Kind.REACTION,
+            listOf(SayButton("Undo", SayAction.UndoLayout)), mood = Mood.HAPPY, ttlMs = 6_000)
+    }
+
+    /** Take an app off home. It stays in search and in all apps. */
+    fun removeFromHome(app: AppEntry) {
+        val s = _state.value
+        if (!s.favMode || (app !in s.apps && app !in s.dock)) return
+        commitLayout(s.apps - app, s.dock - app, s.essentials)
+        say("${app.label} is off home. It is still in search.", Kind.REACTION,
+            listOf(SayButton("Undo", SayAction.UndoLayout)), mood = Mood.CALM, ttlMs = 6_000)
+    }
+
     fun undoLayout() {
         viewModelScope.launch {
             withContext(Dispatchers.IO) { layouts.undo() }
@@ -457,13 +516,25 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     // --- Pomo's layout suggestion (see home/LayoutSuggest.kt, agents/LayoutPomo.kt) ---
     private var caps: com.ajstudio.pomodecklauncher.home.Reorder.Caps? = null
     private var layoutIdea: com.ajstudio.pomodecklauncher.home.LayoutSuggest.Suggestion<AppEntry>? = null
-    fun setCaps(c: com.ajstudio.pomodecklauncher.home.Reorder.Caps) { caps = c }
+    fun setCaps(c: com.ajstudio.pomodecklauncher.home.Reorder.Caps) {
+        caps = c
+        // The favourites seed needs the final page size. The screen reports it a few times while it settles,
+        // so wait until it has been the same for a moment, then seed once.
+        if (seedReady) return
+        seedJob?.cancel()
+        seedJob = viewModelScope.launch {
+            delay(800)
+            seedReady = true
+            if (loadingApps) refreshAgain = true else refreshApps()
+        }
+    }
 
     /** At most once a day, with Usage access on, never while editing. Nothing changes until Apply. */
     private fun offerLayout() {
         val c = caps ?: return
         val s = _state.value
-        if (s.editing) return
+        // The page 1 versus page 2 idea means nothing when home shows only favourites.
+        if (s.editing || s.favMode) return
         viewModelScope.launch {
             val idea = withContext(Dispatchers.IO) {
                 runCatching { com.ajstudio.pomodecklauncher.agents.LayoutPomo.suggestion(ctx, s.apps, s.dock, c) }.getOrNull()
@@ -520,21 +591,6 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /**
-     * A haunted app slipping away: a short wait so the icon can turn into its ghost, then it really moves
-     * to another place on the same page. Saved like a drag, so Undo puts it back.
-     */
-    private fun slipAway(app: AppEntry) {
-        viewModelScope.launch {
-            delay(200)
-            val s = _state.value
-            val c = caps ?: return@launch
-            val from = s.apps.indexOf(app).takeIf { it >= 0 } ?: return@launch
-            val to = com.ajstudio.pomodecklauncher.home.Reorder.randomSlot(from, s.apps.size, c, kotlin.random.Random) ?: return@launch
-            commitLayout(com.ajstudio.pomodecklauncher.home.Reorder.move(s.apps, from, to), s.dock, s.essentials)
-        }
-    }
-
     /** A tap on a haunted app. The UI animates the result; Pomo says a line about it. */
     fun tapHaunted(app: AppEntry): HauntTracker.Result {
         val now = System.currentTimeMillis()
@@ -544,7 +600,6 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         when (r) {
             is HauntTracker.Result.Dodge -> {
                 say(HauntLines.dodge(r.n, dodgeSeed++), Kind.REACTION, mood = Mood.SPOOKY, ttlMs = 3_500)
-                if (!_state.value.editing && app in _state.value.apps) slipAway(app)
                 // Check back after the tap window: if no third tap came, the user walked away.
                 viewModelScope.launch { delay(8_500); recordGiveUps(System.currentTimeMillis()) }
             }
@@ -594,7 +649,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         val gone = tracker.expire(now)
         if (gone.isEmpty()) return
         gone.forEach { logDodge(it, now, false) }
-        val label = _state.value.apps.firstOrNull { it.component.packageName == gone.first() }?.label ?: return
+        val label = _state.value.all.firstOrNull { it.component.packageName == gone.first() }?.label ?: return
         say(HauntLines.gaveUp(label), Kind.REACTION, mood = Mood.HAPPY, ttlMs = 4_000)
     }
 
@@ -888,7 +943,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         insight = null
         speech.dismiss(Kind.NOTICE)
         when (val a = i.action) {
-            is SuggestedAction.Haunt -> _state.value.apps.firstOrNull { it.component.packageName == a.pkg }?.let { setHaunted(it, true) } ?: publish()
+            is SuggestedAction.Haunt -> _state.value.all.firstOrNull { it.component.packageName == a.pkg }?.let { setHaunted(it, true) } ?: publish()
             else -> publish()
         }
     }
