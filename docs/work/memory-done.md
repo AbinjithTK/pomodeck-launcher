@@ -29,4 +29,5 @@ Item: Android DB v2 and Pomo memory with learning loop. Spec: seed plus docs/rev
 - Cloud answers were not checked to confirm they omit notes on the wire; only the prompt text is tested.
 
 ## Commit
-See below.
+7367b5b on the current branch (doc added in the same commit).
+
