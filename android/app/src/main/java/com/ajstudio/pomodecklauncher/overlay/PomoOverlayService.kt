@@ -156,7 +156,7 @@ class PomoOverlayService : Service() {
                     override fun getOutline(v: View, o: Outline) { o.setOval(0, 0, v.width, v.height) }
                 }
             }
-            contentDescription = "Pomo. Tap to open chat, hold to ask quickly, drag to move."
+            contentDescription = "Pomo. Tap to open the panel, hold to ask, drag to move."
         }
         // The Rive view swallows touches, so a plain view on top takes the taps and drags.
         val face = runCatching {
@@ -187,8 +187,8 @@ class PomoOverlayService : Service() {
                 lp.x += dx.roundToInt(); lp.y = clampTop(lp.y + dy.roundToInt()); topPx = lp.y
                 runCatching { wm.updateViewLayout(root, lp) }
             },
-            onTap = { removeAsk(); openChat(null) },
-            onLongPress = { toggleAsk() },
+            onTap = { removeAsk(); openPanel(false) },
+            onLongPress = { removeAsk(); openPanel(true) },
             onRelease = { vx, _ -> release(vx) },
             onStart = { removeAsk() },
         )
@@ -358,6 +358,20 @@ class PomoOverlayService : Service() {
         runCatching { startActivity(i) }
     }
 
+    /**
+     * Opens the side panel over the app in front. A blocked start (MIUI pop-up permission, Android 15) often does not throw,
+     * so after 700 ms the panel's own mark is checked and the old one-line ask box shows if the panel never came up.
+     */
+    private fun openPanel(focusAsk: Boolean) {
+        val tapped = android.os.SystemClock.elapsedRealtime()
+        val i = Intent(this, PeekActivity::class.java)
+            .putExtra(PeekActivity.EXTRA_SIDE, if (side == EdgeSide.LEFT) "L" else "R")
+            .putExtra(PeekActivity.EXTRA_FOCUS_ASK, focusAsk)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (runCatching { startActivity(i) }.isFailure) { if (ask == null) showAsk(); return }
+        bubble?.postDelayed({ if (PeekActivity.opened < tapped && ask == null && !tucked) showAsk() }, 700)
+    }
+
     private val chat by lazy { com.ajstudio.pomodecklauncher.chat.ChatViewModel(application) }
 
     /** The one-line ask runs through the chat core (offline, on-device, cloud only with consent) and saves a thread. */
@@ -407,7 +421,7 @@ class PomoOverlayService : Service() {
 
     /** Hide or show the face and line windows. Hidden windows also stop taking touches. */
     private fun applyFront() {
-        val hide = launcherInFront
+        val hide = launcherInFront || panelOpen
         if (hide) removeAsk()
         listOfNotNull(bubble, line).forEach { v ->
             v.visibility = if (hide) View.GONE else View.VISIBLE
@@ -492,5 +506,9 @@ class PomoOverlayService : Service() {
         /** True while the launcher activity is resumed. Set on the main thread through OverlayControl.setLauncherInFront. */
         @Volatile var launcherInFront = false
         fun onLauncherFront(front: Boolean) { launcherInFront = front; instance?.applyFront() }
+
+        /** True while PeekActivity is on screen. */
+        @Volatile var panelOpen = false
+        fun onPanelOpen(open: Boolean) { panelOpen = open; instance?.applyFront() }
     }
 }

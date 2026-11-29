@@ -56,6 +56,9 @@ object OverlayControl {
     /** Called from the launcher's onResume and onPause: the floating Pomo hides while our home screen is in front. Main thread. */
     fun setLauncherInFront(front: Boolean) = PomoOverlayService.onLauncherFront(front)
 
+    /** Called from PeekActivity onStart and onStop: the floating face hides while the panel is open. Main thread. */
+    fun setPanelOpen(open: Boolean) = PomoOverlayService.onPanelOpen(open)
+
     fun start(c: Context) {
         runCatching { ContextCompat.startForegroundService(c, Intent(c, PomoOverlayService::class.java)) }
     }

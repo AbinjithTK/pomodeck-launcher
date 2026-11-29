@@ -69,6 +69,15 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+        <!-- The floating Pomo's side panel. Its own task, closes when left, never in Recents. -->
+        <activity
+            android:name=".overlay.PeekActivity"
+            android:exported="false"
+            android:theme="@style/Theme.PomoLauncher.Peek"
+            android:launchMode="singleInstance"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:windowSoftInputMode="adjustResize" />
         <service
             android:name=".overlay.PomoOverlayService"
             android:exported="false"

@@ -227,6 +227,44 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * The peek panel's ask: same lanes as [quickAsk], but every panel ask lands in ONE rolling "Quick asks" thread per day.
+     * [done] gets the thread id and Pomo's last message (id, text, card), so the panel can show it and run its card buttons.
+     */
+    fun panelAsk(text: String, done: (threadId: Long, last: UiMessage?) -> Unit) {
+        val t = text.trim()
+        if (t.isEmpty()) return
+        viewModelScope.launch {
+            val now = System.currentTimeMillis()
+            val (apps, id) = withContext(Dispatchers.IO) {
+                val today = PeekThreads.dayKey(now, ZoneId.systemDefault())
+                val keep = PeekThreads.reuse(store.meta(PeekSettings.THREAD), today, store.threads().map { it.id }.toSet())
+                Apps.load(ctx) to (keep ?: store.createThread(PeekThreads.TITLE, now).also { store.setMeta(PeekSettings.THREAD, PeekThreads.stored(today, it)) })
+            }
+            entries = apps
+            showThread(id)
+            sendIn(id, t)
+            withContext(Dispatchers.IO) { store.renameThread(id, PeekThreads.TITLE) }   // sendIn names an empty thread after the question
+            done(id, _ui.value.messages.lastOrNull { it.role == "pomo" })
+        }
+    }
+
+    /** The panel's own path for a card button: no open thread needed. Returns Pomo's text and a card (a Confirm for tools that change something). */
+    fun panelStep(call: ToolCall, chip: String, done: (text: String, cardJson: String?) -> Unit) {
+        viewModelScope.launch {
+            val s = withContext(Dispatchers.IO) { runCatching { core.handle(call, chip) }.getOrElse { ChatCore.Step.Reply(Warm.CANT_REACH, Cards.chipOnly(chip)) } }
+            when (s) { is ChatCore.Step.Reply -> done(s.text, s.cardJson); is ChatCore.Step.Ask -> done(s.text, s.cardJson) }
+        }
+    }
+
+    /** The panel's Confirm button for a [panelStep] card. Same re-validation as the chat's. */
+    fun panelConfirm(a: CardAction, chip: String?, done: (text: String, cardJson: String?) -> Unit) {
+        viewModelScope.launch {
+            val call = ToolCall(a.context["tool"].orEmpty(), argsOf(a.context["args"]))
+            val s = withContext(Dispatchers.IO) { runCatching { core.confirmed(call, chip) }.getOrElse { ChatCore.Step.Reply(Warm.CANT_REACH, Cards.chipOnly(chip.orEmpty())) } }
+            when (s) { is ChatCore.Step.Reply -> done(s.text, s.cardJson); is ChatCore.Step.Ask -> done(s.text, s.cardJson) }
+        }
+    }
     // --- Card buttons ---
 
     fun onCardAction(msgId: Long, a: CardAction) {
