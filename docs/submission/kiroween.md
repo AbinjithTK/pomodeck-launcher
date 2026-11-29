@@ -19,7 +19,7 @@ PomoDeck Launcher is an Android home screen. It looks like a normal one, dressed
 An app you have not opened in 21 days fades in place. It turns into an outline at low opacity and drifts a little. You notice the apps you forgot without a nag. One tap still opens it. Long press for three choices: Bring back, Lay to rest, Leave it. Lay to rest opens Android's own uninstall screen, so you confirm. The launcher removes nothing itself.
 
 **Haunted apps**
-Pick an app you want to open less. Its icon slips away from your first two taps, then opens on the third. It is a small pause that makes you ask if you meant it. Open anyway and long press always open it at once. Nothing is ever locked.
+Pick an app you want to open less. Its icon runs across the screen and back on your first two taps, then opens on the third. It is a small pause that makes you ask if you meant it. Open anyway and long press always open it at once. Nothing is ever locked.
 
 **Ghost hop**
 Tap a haunted app and a see-through copy of its icon hops over its neighbours like a small ghost. The real icons never move, so taps still land on the right app. It stays still if Android animations are off.
@@ -31,7 +31,7 @@ After you open a haunted app it rests for 20 minutes. Pomo offers Open anyway if
 Pomo is a small face that speaks in a short bubble. It says things like "Shopping hasn't been opened since October." It asks and never orders.
 
 **Pomo comes with you**
-Pomo can float over other apps, and it can talk. Floating Pomo, Speak replies, Live voice and Quiet check-ins are all opt-in and sit together in the Deck. The app now has the new Pomo face, with moods and a mouth that moves while it talks. The 1.1 download was built before it and still shows the earlier face.
+Pomo can float over other apps, and it can talk. Floating Pomo, Speak replies, Live voice and Quiet check-ins are all opt-in and sit together in the Deck. The face pulses a little with each letter while it talks.
 
 **Halloween ghost style**
 A switch in the Deck turns the ghost look on or off. Turn off all haunting is one tap.
@@ -68,7 +68,7 @@ Three hooks in .kiro/hooks guard the repo.
 The scan itself is `.kiro/hooks/secret-scan.ps1`. It prints file names only, never the secret.
 
 **Agent sessions**
-Kiro Crew ran the work as separate agent sessions, each with one job and a short report in docs/work: memory and learning, the Deck app, long tasks, and the Chrome demo page, edit home and the living Pomo. A planning review in docs/review checked the plan before building. The agents read the steering files and wrote tests as they went. 186 unit tests pass.
+Kiro Crew ran the work as separate agent sessions, each with one job and a short report in docs/work: memory and learning, the Deck app, long tasks, and the Chrome demo page, edit home and the living Pomo. A planning review in docs/review checked the plan before building. The agents read the steering files and wrote tests as they went. 193 unit tests pass.
 
 **Research with Kiro**
 `RESEARCH_AND_KIROWEEN.md` records the studies behind the design, with sources.

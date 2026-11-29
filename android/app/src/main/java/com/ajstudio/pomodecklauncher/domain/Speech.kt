@@ -1,5 +1,8 @@
 package com.ajstudio.pomodecklauncher.domain
 
+/** Milliseconds per typed character in the bubble, about 40 a second. */
+const val TYPE_MS = 25L
+
 /** How Pomo's face looks while a line is showing. */
 enum class Mood { CALM, TALK, HAPPY, SLEEPY, SPOOKY, CONCERNED }
 
@@ -53,8 +56,13 @@ data class Say(
     val mood: Mood = Mood.TALK,
     val chip: String? = null,
     val ttlMs: Long? = null,
+    /** True for a line that already waited for the one before it to finish typing. */
+    val fromWait: Boolean = false,
 ) {
     fun alive(now: Long) = ttlMs == null || now - at < ttlMs
+
+    /** How long the bubble takes to type this line out. */
+    fun typingMs() = text.length * TYPE_MS
 }
 
 /**

@@ -11,13 +11,13 @@ Repo: https://github.com/AbinjithTK/pomodeck-launcher
 - **A normal home screen.** Paged app grid, a dock, one-colour glyph icons. Original icons are one switch away.
 - **Edit your home.** Long-press empty space. Drag icons, drop one on the dock (five places), hide the Ask Pomo button. The Undo button names what it reverses, like "Undo hide Ask Pomo". Nothing moves unless you move it.
 - **Pomo layout suggestion.** With Usage Access on, Pomo may offer once a day to make page 1 calmer, in words, with Apply and Not now. Apply can be undone. No app is hidden or removed.
-- **Pomo, the side agent.** A face that speaks in a speech bubble from the side. One or two warm sentences. Pomo asks, never orders. There is no chat box. The face shows moods, and replies can be read aloud with the mouth following the words.
+- **Pomo, the side agent.** A face that speaks in a speech bubble from the side. One or two warm sentences. Pomo asks, never orders. There is no chat box. While Pomo types a reply the face gives a small pulse with each letter. The face file in the app has no mouth, so there are no mouth shapes yet.
 - **Floating Pomo.** An optional bubble over other apps. Drag it, tuck it to a thin red line, tap to bring it back. Off until you turn it on.
 - **Live voice.** Optional. Turn it on and talk with Pomo. It asks for the microphone only then, and your voice goes to the cloud while it is on. Off at every start.
 - **Quiet check-ins.** Optional. A few times a day Pomo looks at your usage on the phone, by rules only, and may leave one line for when you open home. No cloud, no model. Needs Usage Access. Off until you turn it on.
 - **Pomo switches.** One place in the Deck (Privacy page) for Speak replies, Live voice, Floating Pomo and Quiet check-ins, each with a plain line on what stays on the phone.
 - **Swipe-down search.** Find an app, or type an everyday request like "timer 25 min" or "remind me to call mum at 6". Pomo runs it.
-- **Haunted apps.** Pick an app you want to open less. It slips away from your finger twice, then opens. A see-through copy of the icon hops over its neighbours (the real icons stay put). "Open anyway" is always there.
+- **Haunted apps.** Pick an app you want to open less. On the first two taps the icon runs across the home screen and back, then it opens on the third. The saved order of your apps never changes. "Open anyway" is always there.
 - **Ghost apps.** With Usage Access on, an app unopened for 21 days fades into a ghost in its own spot. One tap still opens it.
 - **Local agents.** Small helpers on the phone read your usage and point out one thing at a time, such as how often you check an app or how late you stay on the phone.
 - **Pomo memory.** Say "remember: I like tea" or "forget tea". Pomo also learns which tips you accept. You can see, edit and delete all of it.
@@ -48,7 +48,7 @@ Repo: https://github.com/AbinjithTK/pomodeck-launcher
 
 Signed APK (version 1.1): https://github.com/AbinjithTK/pomodeck-launcher/releases/latest
 
-The app now carries the new Pomo face, with seven moods and mouth shapes that follow its voice, on the home screen and in floating Pomo. The 1.1 download on the release page was built before it and still shows the earlier face; the next build has the new one.
+The app uses the original Pomo face. A newer face with mouth shapes exists in the repo but is not in the app, because it shows a splash from the animation tool. Until a face without it is ready, Pomo speaks with a small pulse instead of mouth shapes.
 
 ## Build
 

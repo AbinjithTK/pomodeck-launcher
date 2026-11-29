@@ -81,7 +81,7 @@ Simple rules you write, like "At 22:00 on weekdays, say a line". There is no hid
 With Usage Access turned on, apps you have not opened in 21 days fade in place. One tap still opens them. Long press to bring back, lay to rest, or leave it. Usage Access is optional and off until you grant it.
 
 **Haunted apps**
-Pick an app you want to open less. Its icon slips away from the first two taps, then opens on the third. After you open it, it rests for 20 minutes. "Open anyway" and long press always open it right away.
+Pick an app you want to open less. On the first two taps its icon runs across the screen and back, then it opens on the third. After you open it, it rests for 20 minutes. "Open anyway" and long press always open it right away.
 
 **One colour icons**
 Icons are drawn as one colour glyphs. Studies below link grayscale phones to less screen time.
@@ -96,7 +96,7 @@ With Usage Access on, Pomo may offer once a day to make page 1 calmer. It says e
 When you tap a haunted app, a see-through copy of its icon hops over its neighbours. The real icons stay where they are.
 
 **Moods and reading aloud**
-Pomo's face shows moods. With Speak replies on, the phone's own voice reads a reply and the mouth follows the words.
+Pomo's face gives a small pulse with each letter as a reply types. With Speak replies on, the phone's own voice reads it too.
 
 **Live voice**
 Optional. Turn it on to talk with Pomo. The microphone is asked for only then. It is off every time the app starts.
@@ -127,7 +127,7 @@ These effects are modest, so we claim calm and control, not better sleep. They a
 
 - Kotlin and Jetpack Compose for the launcher.
 - Firebase AI Logic (firebase-ai 18.2.0) with firebase-ai-ondevice 16.0.0-beta08, App Check debug provider.
-- Plain Kotlin logic for the parser, memory, helpers, tasks and ghost rules, kept pure so it can be unit tested. 186 unit tests pass.
+- Plain Kotlin logic for the parser, memory, helpers, tasks and ghost rules, kept pure so it can be unit tested. 193 unit tests pass.
 - A local SQLite database with step by step upgrades that never drop data.
 - WorkManager wakes long tasks for the cloud and wait steps.
 - A Chrome page in web/nano uses the Firebase JS SDK with the same PREFER_ON_DEVICE setting and the same chip.
@@ -137,7 +137,7 @@ These effects are modest, so we claim calm and control, not better sleep. They a
 
 On-device was shown in Chrome on a PC through the web page, where the chip reads the SDK's inferenceSource. The Android test phone has no Gemini Nano. On that phone the same code takes the cloud path and the blue chip shows. The Android app is built to use Gemini Nano on phones that have it, with no change in the app.
 
-The app now has the new Pomo face, with seven moods and mouth shapes that follow its voice. The 1.1 download was built before it and still shows the earlier face.
+The app uses the original Pomo face. It has no mouth, so there are no mouth shapes yet.
 
 ### Challenges
 
@@ -150,7 +150,7 @@ The app now has the new Pomo face, with seven moods and mouth shapes that follow
 
 - Test on a phone with Gemini Nano and record the green chip on Android.
 - Slow open for apps you pick, with a short pause and a "Not now" button.
-- The new Pomo face with full moods and mouth shapes.
+- A Pomo face with mouth shapes and no splash.
 - Ghost lines written by the on-device model.
 - An iOS version.
 

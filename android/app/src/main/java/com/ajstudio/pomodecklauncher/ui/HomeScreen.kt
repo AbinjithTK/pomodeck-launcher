@@ -24,6 +24,7 @@ import com.ajstudio.pomodecklauncher.actions.Plan
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -117,6 +118,7 @@ fun HomeScreen(
 ) {
     val still = reducedMotion()
     var searching by remember { mutableStateOf(false) }
+    var userPage by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
     // Press and hold an app, then drag: it lifts and edit mode opens under the same finger.
     // Hold and let go without moving: Pomo asks what to do with it, as before.
     val lift = remember { LiftBridge() }
@@ -199,7 +201,20 @@ fun HomeScreen(
                 val hopCell = (maxWidth - 32.dp) / cols
                 androidx.compose.runtime.LaunchedEffect(caps) { edit.caps(caps) }
                 val pages = remember(state.apps, caps) { Reorder.pages(state.apps, caps) }
-                val pager = rememberPagerState { pages.size }
+                // The page the person swiped to is kept. A change in page count (keyboard, a new app) or a rebuild of this
+                // screen never moves it on its own; the page is only clamped when it no longer exists.
+                val pager = rememberPagerState(initialPage = userPage.coerceIn(0, (pages.size - 1).coerceAtLeast(0))) { pages.size }
+                androidx.compose.runtime.LaunchedEffect(pager) {
+                    var dragged = false
+                    launch { pager.interactionSource.interactions.collect { if (it is androidx.compose.foundation.interaction.DragInteraction.Start) dragged = true } }
+                    androidx.compose.runtime.snapshotFlow { pager.isScrollInProgress }.collect { moving ->
+                        if (!moving && dragged) { userPage = pager.currentPage; dragged = false }
+                    }
+                }
+                androidx.compose.runtime.LaunchedEffect(pages.size) {
+                    val want = userPage.coerceIn(0, (pages.size - 1).coerceAtLeast(0))
+                    if (pager.currentPage != want && !pager.isScrollInProgress) pager.scrollToPage(want)
+                }
                 Column(Modifier.fillMaxSize()) {
                     HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth(), beyondViewportPageCount = 1) { page ->
                         Box(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {

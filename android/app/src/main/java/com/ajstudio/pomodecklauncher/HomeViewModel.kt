@@ -141,6 +141,8 @@ data class DeckState(
     val liveNote: String? = null,
 )
 
+/** A line with an Undo button stays this long unless a touch elsewhere closes it first. */
+internal const val UNDO_LINE_MS = 10_000L
 private const val UNDO_LABEL_KEY = "layout.undo_label"
 private const val FAV_SEEDED_KEY = "layout.fav_seeded"
 
@@ -169,6 +171,13 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     private var expiryJob: Job? = null
 
     private fun say(s: Say) {
+        // A line that is still typing is finished before an equal or lower one replaces it.
+        val now = System.currentTimeMillis()
+        val cur = speech.current(now)
+        if (cur != null && s.kind.priority <= cur.kind.priority && !s.fromWait) {
+            val left = cur.at + cur.typingMs() - now
+            if (left > 0) { viewModelScope.launch { delay(left + 150); say(s.copy(at = System.currentTimeMillis(), fromWait = true)) }; return }
+        }
         speech.say(s); publish()
         if (speakOn && s.kind == Kind.REPLY && s.text != THINKING) speaker?.speak(s.text)
     }
@@ -494,7 +503,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         if (!s.favMode || app in s.apps || app in s.dock) return
         commitLayout(s.apps + app, s.dock, s.essentials)
         say("${app.label} is on your home screen now.", Kind.REACTION,
-            listOf(SayButton("Undo", SayAction.UndoLayout)), mood = Mood.HAPPY, ttlMs = 6_000)
+            listOf(SayButton("Undo", SayAction.UndoLayout)), mood = Mood.HAPPY, ttlMs = UNDO_LINE_MS)
     }
 
     /** Take an app off home. It stays in search and in all apps. */
@@ -503,7 +512,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         if (!s.favMode || (app !in s.apps && app !in s.dock)) return
         commitLayout(s.apps - app, s.dock - app, s.essentials)
         say("${app.label} is off home. It is still in search.", Kind.REACTION,
-            listOf(SayButton("Undo", SayAction.UndoLayout)), mood = Mood.CALM, ttlMs = 6_000)
+            listOf(SayButton("Undo", SayAction.UndoLayout)), mood = Mood.CALM, ttlMs = UNDO_LINE_MS)
     }
 
     fun undoLayout() {

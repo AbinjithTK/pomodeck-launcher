@@ -21,8 +21,8 @@ A normal Android home screen with a small side agent called Pomo. Familiar first
 ## Pomo
 
 - Pomo is a face on the home screen. It has moods (calm, happy, concerned, thinking while it waits for a model, listening during Live voice). If the animation cannot load, a plain red circle stands in.
-- The new face file with full moods and mouth shapes is in the app (res/raw/pomo_launcher.riv) and is used on the home screen and in floating Pomo. It draws on a clear background, so there is no circle behind it. The 1.1 download on the release page was built before it and still shows the earlier face. If the file is missing, the app falls back to the earlier face.
-- Speak replies (off by default) reads a reply with the phone's own voice and the mouth follows the words.
+- The app uses the original face file (res/raw/pomo.riv). It has no mouth, so while Pomo speaks the face gives a small pulse with each letter, and it stays still when animations are off. If a file named pomo_launcher.riv is ever added, the app uses it and sets its mood and mouth values.
+- Speak replies (off by default) reads a reply with the phone's own voice, and the face pulses with the words.
 - Live voice (off by default, off at every start) asks for the microphone only when turned on. Your voice goes to the cloud while it is on. Pomo is told only who it is.
 - Floating Pomo (off by default) is a small bubble over other apps. It hides on the launcher's own home. Drag it to an edge to tuck it to a thin red line. Its notification has Hide Pomo and Hide for today.
 - Quiet check-ins (off by default, needs Usage Access) run rules on the phone a few times a day and leave at most one line for the next time home is shown. No model and no cloud.
@@ -52,7 +52,7 @@ A full-screen page with four pages and a floating pill nav.
 Both are opt-in and neither blocks anything.
 
 - Ghost apps: with Usage Access on, an app not opened for 21 days fades to a ghost in its own spot. Tap opens it at once. Long-press offers Bring back, Lay to rest (Android's own uninstall screen) or Leave it.
-- Haunted apps: the user picks an app to open less. The first two taps within 8 seconds make the icon slip away, and a see-through copy of the icon hops over at most two neighbours (the real icons never move). The third tap opens it. After opening, the app rests for 20 minutes and Pomo offers "Open anyway". Long-press always opens.
+- Haunted apps: the user picks an app to open less. The first two taps within 8 seconds make the icon run a short path over the home screen and back, drawn only, so the saved order never changes. The third tap opens it. After opening, the app rests for 20 minutes and Pomo offers "Open anyway". Long-press always opens.
 - "Turn off all haunting" in the Deck stops every dodge.
 
 ## Hybrid routing

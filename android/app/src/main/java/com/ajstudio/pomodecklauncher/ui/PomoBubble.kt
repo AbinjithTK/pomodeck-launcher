@@ -70,6 +70,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.ajstudio.pomodecklauncher.domain.FaceSignal
+import com.ajstudio.pomodecklauncher.domain.TYPE_MS
 import com.ajstudio.pomodecklauncher.domain.Kind
 import com.ajstudio.pomodecklauncher.domain.Say
 import com.ajstudio.pomodecklauncher.domain.SayAction
@@ -263,7 +264,6 @@ fun PomoLayer(
 }
 
 /** How fast the bubble types: about 40 characters a second, close to speech, so the mouth has time to show each shape. */
-private const val TYPE_MS = 25L
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

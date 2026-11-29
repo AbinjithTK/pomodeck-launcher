@@ -5,7 +5,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -66,7 +69,13 @@ fun PomoFace(mood: Mood?, size: Dp, modifier: Modifier = Modifier, asking: Boole
         if (view == null) {
             Box(Modifier.requiredSize(size * 0.7f).background(PomoRed, CircleShape))
         } else {
-            AndroidView(factory = { view }, modifier = Modifier.requiredSize(if (newRes != 0) size else size * 1.3f))
+            // The original face file has no mouth or talking input, so while Pomo speaks the whole face swells a little with each letter.
+            // shortcut: this is a gentle pulse, not mouth shapes. True mouth shapes need a face file that has a mouth property.
+            val calm = reducedMotion()
+            val pulse by animateFloatAsState(
+                if (newRes == 0 && !calm) SpeakCue.scale(mouth) else 1f, tween(70), label = "speakCue",
+            )
+            AndroidView(factory = { view }, modifier = Modifier.requiredSize(if (newRes != 0) size else size * 1.3f).graphicsLayer { scaleX = pulse; scaleY = pulse })
         }
     }
     LaunchedEffect(view, look, newRes) {
@@ -80,6 +89,16 @@ fun PomoFace(mood: Mood?, size: Dp, modifier: Modifier = Modifier, asking: Boole
     LaunchedEffect(view, mouth, talking, newRes) {
         val v = view ?: return@LaunchedEffect
         if (newRes != 0) applyNew(v, look, mouth, talking)
+    }
+}
+
+/** How far the original face swells for each mouth shape: open vowels most, rest not at all. */
+object SpeakCue {
+    fun scale(mouth: Int): Float = when (mouth) {
+        Visemes.AAH, Visemes.OOO -> 1.07f
+        Visemes.EEE, Visemes.SSS, Visemes.THH -> 1.045f
+        Visemes.FFF, Visemes.LLL -> 1.03f
+        else -> 1f
     }
 }
 
