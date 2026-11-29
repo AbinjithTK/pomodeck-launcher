@@ -26,3 +26,7 @@ Judge changes 2, 3, 7, 9 and 10 from `docs/judge/round-1.md`. Nothing under `and
 ## Commit and push
 
 See the section appended below after the commit.
+
+
+Commit: deefa18 on local `main`, 10 paths staged by explicit name.
+Pushed: no. The current branch is `main` and it has no upstream, so it does not track `submission`. Run `git push origin HEAD:submission` as AbinjithTK once the owner agrees main should go there. The working tree also holds the other chat's uncommitted android/ edits, which this commit does not include.
