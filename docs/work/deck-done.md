@@ -48,4 +48,4 @@ No WorkManager job for helpers. A bubble can only show while home is shown (no n
 The grain tile is generated noise, no licence needed. Font files were taken from the google/fonts repository.
 
 ## Commit
-See `git log` on the current branch (sha recorded below).
+e3e45c9 on the current branch.
