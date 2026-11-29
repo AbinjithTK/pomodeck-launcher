@@ -10,3 +10,6 @@ export const firebaseConfig = {
 // Optional. Needed only when App Check is enforced. Use a reCAPTCHA Enterprise site key.
 // On localhost the debug provider is used and its token is printed in the console.
 export const appCheckSiteKey = "";
+// Optional. For localhost only: an App Check debug token registered under
+// Security > App Check > this web app > Manage debug tokens.
+export const appCheckDebugToken = "";
