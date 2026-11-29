@@ -9,6 +9,7 @@ import android.provider.AlarmClock
 import android.widget.Toast
 import com.ajstudio.pomodecklauncher.data.AppEntry
 import com.ajstudio.pomodecklauncher.data.Apps
+import com.ajstudio.pomodecklauncher.domain.TaskTemplates
 
 sealed class Action {
     data class Alarm(val hour: Int, val minute: Int, val label: String) : Action()
@@ -20,6 +21,8 @@ sealed class Action {
     data class SetGoal(val goal: String) : Action()
     data class Remember(val text: String) : Action()
     data class Forget(val query: String) : Action()
+    /** Start a "Working on" task for this goal. */
+    data class StartTask(val goal: String) : Action()
 }
 
 data class Plan(val title: String, val detail: String, val action: Action, val button: String)
@@ -39,6 +42,9 @@ object LocalParser {
         val lower = t.lowercase()
         if (t.isEmpty()) return null
 
+        TaskTemplates.match(t)?.let {
+            return Plan("Work on: $it", "Pomo makes a short plan, then nudges you each morning and checks in after each block. It asks before doing anything.", Action.StartTask(it), "Start")
+        }
         prefixed(t, "note")?.let { return Plan("Save note", it, Action.Note(it), "Save") }
         prefixed(t, "goal")?.let { return Plan("Set goal", it, Action.SetGoal(it), "Set") }
         prefixed(t, "remember")?.removeLeading("that ")?.let { return Plan("Remember this", it, Action.Remember(it), "Remember") }
@@ -156,7 +162,7 @@ object ActionRunner {
                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                     )
                 }
-                is Action.Note, is Action.SetGoal, is Action.Remember, is Action.Forget -> Unit // handled in the view model
+                is Action.Note, is Action.SetGoal, is Action.Remember, is Action.Forget, is Action.StartTask -> Unit // handled in the view model
             }
         } catch (e: ActivityNotFoundException) {
             Toast.makeText(context, "No app on this phone can do that", Toast.LENGTH_SHORT).show()

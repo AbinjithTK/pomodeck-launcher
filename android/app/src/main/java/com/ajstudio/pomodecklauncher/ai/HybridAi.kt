@@ -54,6 +54,21 @@ object HybridAi {
             )
     }
 
+    /** Cloud only, for big thinks. The prompt holds goal text and nothing else (see TaskPrompts.big). */
+    private val cloudOnly: GenerativeModel by lazy {
+        Firebase.ai(backend = GenerativeBackend.googleAI())
+            .generativeModel(
+                modelName = BuildConfig.CLOUD_MODEL,
+                onDeviceConfig = OnDeviceConfig(mode = InferenceMode.ONLY_IN_CLOUD),
+            )
+    }
+
+    suspend fun askCloud(prompt: String): AiReply {
+        if (!configured) return AiReply("", Source.NONE, "AI is not set up yet (add Firebase keys to local.properties).")
+        return try { AiReply(cloudOnly.generateContent(prompt).text?.trim().orEmpty(), Source.CLOUD) }
+        catch (e: Exception) { AiReply("", Source.NONE, e.message ?: "Something went wrong") }
+    }
+
     /** Rewords an insight in Pomo's voice on the phone. Null if there is no on-device model. */
     suspend fun phraseOnDevice(fact: String, remembered: String = ""): String? {
         if (!configured) return null

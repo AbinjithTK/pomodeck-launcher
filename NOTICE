@@ -7,9 +7,9 @@ Third-party assets and libraries
 --------------------------------
 
 Fonts (SIL Open Font License 1.1, https://openfontlicense.org)
-  Mona Sans
-  Instrument Serif
-  JetBrains Mono
+  Instrument Serif, Copyright 2022 The Instrument Serif Project Authors (github.com/Instrument/instrument-serif)
+  Mona Sans, Copyright 2023 GitHub Inc. (github.com/github/mona-sans)
+  JetBrains Mono, Copyright 2020 The JetBrains Mono Project Authors (github.com/JetBrains/JetBrainsMono)
 
 Animation
   Pomo character file (pomo.riv): owned by the author, ABINJITH TK.

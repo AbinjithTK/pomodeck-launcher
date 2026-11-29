@@ -16,7 +16,18 @@ import com.ajstudio.pomodecklauncher.data.Apps
 import com.ajstudio.pomodecklauncher.data.Ghosts
 import com.ajstudio.pomodecklauncher.data.Memory
 import com.ajstudio.pomodecklauncher.data.SqliteUsageStore
+import com.ajstudio.pomodecklauncher.data.TaskNotifier
+import com.ajstudio.pomodecklauncher.data.TaskRunner
 import com.ajstudio.pomodecklauncher.domain.DataCounts
+import com.ajstudio.pomodecklauncher.domain.StepAction
+import com.ajstudio.pomodecklauncher.domain.StepKind
+import com.ajstudio.pomodecklauncher.domain.StepState
+import com.ajstudio.pomodecklauncher.domain.TaskEngine
+import com.ajstudio.pomodecklauncher.domain.TaskItem
+import com.ajstudio.pomodecklauncher.domain.TaskState
+import com.ajstudio.pomodecklauncher.domain.TaskStep
+import com.ajstudio.pomodecklauncher.domain.TaskTemplates
+import com.ajstudio.pomodecklauncher.domain.TaskText
 import com.ajstudio.pomodecklauncher.domain.DeleteAll
 import com.ajstudio.pomodecklauncher.domain.Dodge
 import com.ajstudio.pomodecklauncher.domain.GhostMode
@@ -69,6 +80,16 @@ data class HomeState(
     val look: LookPrefs = LookPrefs(),
 )
 
+/** One "Working on" card in the Deck. */
+data class TaskView(
+    val task: TaskItem,
+    val status: String,
+    /** An app step waiting for the user to do or skip it. */
+    val ask: TaskStep?,
+    val plan: String?,
+    val latest: String?,
+)
+
 /** Everything the Deck shows. Loaded when the Deck opens and after each change. */
 data class DeckState(
     val helpers: List<Helper> = emptyList(),
@@ -76,6 +97,7 @@ data class DeckState(
     val counts: DataCounts = DataCounts(0, 0, 0, 0, 0, 0),
     val learn: Boolean = true,
     val usageAccess: Boolean = false,
+    val tasks: List<TaskView> = emptyList(),
 )
 
 class HomeViewModel(app: Application) : AndroidViewModel(app) {
@@ -147,6 +169,10 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             SayAction.ConfirmPlan -> confirmPlan()
             SayAction.ApplyInsight -> applyInsight()
             SayAction.Dismiss -> dismiss()
+            SayAction.AskNotifications -> { dismiss(); askNotifications() }
+            SayAction.SkipNotifications -> { store.setMeta(TaskNotifier.DECLINED, "1"); dismiss() }
+            is SayAction.TaskDo -> { dismiss(); doStep(a.stepId, skip = false) }
+            is SayAction.TaskSkip -> { dismiss(); doStep(a.stepId, skip = true) }
         }
     }
 
@@ -214,6 +240,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     fun onHomeShown() {
         val now = System.currentTimeMillis()
         viewModelScope.launch { checkHelpers() }
+        runTasks()
         runAgents() // AgentRunner throttles itself
         if (now - lastLineAt < 30 * 60_000) return
         lastLineAt = now
@@ -276,6 +303,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 _state.value = _state.value.copy(goal = a.goal)
                 say("Got it: ${a.goal}. I'll keep it in mind.", Kind.REACTION, mood = Mood.HAPPY, ttlMs = 5_000)
             }
+            is Action.StartTask -> startTask(a.goal)
             else -> { publish(); ActionRunner.run(ctx, a) }
         }
     }
@@ -406,7 +434,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             _deck.value = withContext(Dispatchers.IO) {
                 DeckState(
                     helpers = store.helpers(), memory = MemoryView.groups(store.all()), counts = DataCounts.of(store, store, store),
-                    learn = LearnSwitch.isOn(store::meta), usageAccess = Ghosts.hasAccess(ctx),
+                    learn = LearnSwitch.isOn(store::meta), usageAccess = Ghosts.hasAccess(ctx), tasks = taskViews(),
                 )
             }
         }
@@ -431,7 +459,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     /** "Delete everything on this phone": memories, usage, insights, dodges, haunted apps and helpers. */
     fun deleteAll() {
         viewModelScope.launch {
-            withContext(Dispatchers.IO) { DeleteAll.run(store, store, store); Ghosts.forgetKept(ctx) }
+            withContext(Dispatchers.IO) { DeleteAll.run(store, store, store, store); Ghosts.forgetKept(ctx) }
             plan = null; insight = null
             _state.value.haunted.forEach { tracker.wake(it) }
             _state.value = _state.value.copy(goal = "", haunted = emptySet(), picks = emptyList())
@@ -439,6 +467,100 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             refreshDeck(); scheduleHelpers()
         }
     }
+
+    // --- Working on: long tasks ---
+    private var taskJob: Job? = null
+
+    /** Set by the activity: shows the system notification permission prompt. */
+    var onRequestNotifications: (() -> Unit)? = null
+
+    private fun taskViews(): List<TaskView> {
+        val now = System.currentTimeMillis()
+        return store.tasks().filter { it.state != TaskState.CANCELLED }.take(10).map { t ->
+            val s = store.steps(t.id)
+            TaskView(
+                t, TaskText.status(t, s, now),
+                TaskEngine.current(s)?.takeIf { it.kind == StepKind.APP && t.state == TaskState.ACTIVE },
+                s.firstOrNull { it.kind == StepKind.THINK_BIG && it.state == StepState.DONE }?.result,
+                s.lastOrNull { it.kind == StepKind.THINK_SMALL && it.state == StepState.DONE }?.result,
+            )
+        }
+    }
+
+    private fun startTask(goal: String) {
+        viewModelScope.launch {
+            val steps = TaskTemplates.prepare(goal, java.time.LocalDate.now())
+            val ask = withContext(Dispatchers.IO) {
+                store.create(goal, steps, System.currentTimeMillis())
+                TaskNotifier.shouldAsk(ctx, store, TaskTemplates.hasWait(steps))
+            }
+            say("On it. I'm making a plan for $goal.", Kind.REACTION, mood = Mood.TALK, ttlMs = 5_000)
+            // Ask once, and only because this task has a wait step. "Not now" means never again.
+            if (ask) say(
+                "I can tap you on the shoulder when a step is ready, even when the app is closed. That needs permission to show notifications. Okay?",
+                Kind.PROMPT,
+                listOf(SayButton("Allow", SayAction.AskNotifications, primary = true), SayButton("Not now", SayAction.SkipNotifications)),
+                mood = Mood.CALM,
+            )
+            runTasks()
+        }
+    }
+
+    private fun askNotifications() {
+        val need = android.os.Build.VERSION.SDK_INT >= com.ajstudio.pomodecklauncher.domain.NotifyPolicy.ANDROID_13 && !TaskNotifier.granted(ctx)
+        if (need && onRequestNotifications != null) onRequestNotifications?.invoke() else store.setMeta(TaskNotifier.OPT_IN, "1")
+    }
+
+    /** The system permission prompt came back. Denied counts as "Not now": never ask again. */
+    fun notificationsAnswered(granted: Boolean) {
+        store.setMeta(if (granted) TaskNotifier.OPT_IN else TaskNotifier.DECLINED, "1")
+        refreshDeck()
+    }
+
+    /** Runs what can run while home is showing, then shows what needs the user. */
+    fun runTasks() {
+        taskJob?.cancel()
+        taskJob = viewModelScope.launch {
+            val o = withContext(Dispatchers.IO) { runCatching { TaskRunner.advance(ctx, homeShowing = true) }.getOrNull() } ?: return@launch
+            // Results first; a question for the user last, so it is the one that stays in the bubble.
+            o.surfaces.filter { it.kind != TaskRunner.SurfaceKind.ASK }.forEach { s ->
+                when (s.kind) {
+                    TaskRunner.SurfaceKind.RESULT -> say(s.text, Kind.REACTION, listOf(SayButton("Got it", SayAction.Dismiss, primary = true)),
+                        mood = Mood.HAPPY, chip = s.source?.label())
+                    else -> say(s.text, Kind.REACTION, mood = Mood.CALM, ttlMs = 7_000)
+                }
+            }
+            o.surfaces.firstOrNull { it.kind == TaskRunner.SurfaceKind.ASK }?.let { s ->
+                val step = s.step ?: return@let
+                say("Ready for ${s.task.goal}: ${step.text}. Want to?", Kind.PROMPT,
+                    listOf(SayButton("Do it", SayAction.TaskDo(step.id), primary = true), SayButton("Skip", SayAction.TaskSkip(step.id)), SayButton("Later", SayAction.Dismiss)),
+                    mood = Mood.CALM)
+            }
+            refreshDeck()
+            o.wakeAt?.let { at -> delay((at - System.currentTimeMillis()).coerceAtLeast(0) + 500); runTasks() }
+        }
+    }
+
+    /** Pomo asked; the user said do it or skip it. Nothing runs without this tap. */
+    fun doStep(stepId: Long, skip: Boolean) {
+        viewModelScope.launch {
+            val step = withContext(Dispatchers.IO) { store.tasks().flatMap { store.steps(it.id) }.firstOrNull { it.id == stepId } }
+            if (step != null) {
+                if (!skip) when (val a = StepAction.parse(step.arg)) {
+                    is StepAction.Timer -> ActionRunner.run(ctx, Action.Timer(a.minutes, a.label))
+                    is StepAction.Alarm -> ActionRunner.run(ctx, Action.Alarm(a.hour, a.minute, a.label))
+                    null -> Unit
+                }
+                withContext(Dispatchers.IO) { TaskRunner.finishStep(ctx, stepId, skip) }
+            }
+            runTasks()
+        }
+    }
+
+    fun stopTask(id: Long) = deckWork { store.setTaskState(id, TaskState.CANCELLED, System.currentTimeMillis()) }
+    fun pauseTask(id: Long, paused: Boolean) = deckWork {
+        store.setTaskState(id, if (paused) TaskState.PAUSED else TaskState.ACTIVE, System.currentTimeMillis())
+    }.also { if (!paused) runTasks() }
 
     // --- Helpers: rules that make Pomo speak. They only say, show a card or ask. ---
     private var helperJob: Job? = null

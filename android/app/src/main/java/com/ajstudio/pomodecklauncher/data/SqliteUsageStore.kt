@@ -5,6 +5,14 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import com.ajstudio.pomodecklauncher.domain.Days
+import com.ajstudio.pomodecklauncher.domain.NewStep
+import com.ajstudio.pomodecklauncher.domain.Schema
+import com.ajstudio.pomodecklauncher.domain.StepKind
+import com.ajstudio.pomodecklauncher.domain.StepState
+import com.ajstudio.pomodecklauncher.domain.TaskItem
+import com.ajstudio.pomodecklauncher.domain.TaskState
+import com.ajstudio.pomodecklauncher.domain.TaskStep
+import com.ajstudio.pomodecklauncher.domain.TaskStore
 import com.ajstudio.pomodecklauncher.domain.Dodge
 import com.ajstudio.pomodecklauncher.domain.Helper
 import com.ajstudio.pomodecklauncher.domain.HelperAction
@@ -29,7 +37,7 @@ import com.ajstudio.pomodecklauncher.domain.UsageStore
  * and is excluded from cloud backup.
  */
 class SqliteUsageStore private constructor(context: Context) :
-    SQLiteOpenHelper(context, "usage.db", null, 3), UsageStore, MemoryStore, HelperStore {
+    SQLiteOpenHelper(context, "usage.db", null, Schema.VERSION), UsageStore, MemoryStore, HelperStore, TaskStore {
 
     companion object {
         @Volatile private var instance: SqliteUsageStore? = null
@@ -48,26 +56,13 @@ class SqliteUsageStore private constructor(context: Context) :
         db.execSQL("CREATE TABLE haunted(pkg TEXT PRIMARY KEY)")
         db.execSQL("CREATE TABLE insights(k TEXT NOT NULL, kind TEXT NOT NULL, pkg TEXT, score REAL, text TEXT, action TEXT, at INTEGER NOT NULL)")
         db.execSQL("CREATE TABLE meta(k TEXT PRIMARY KEY, v TEXT)")
-        createMemories(db)
-        createHelpers(db)
+        Schema.fresh().forEach { db.execSQL(it) }
     }
 
-    private fun createMemories(db: SQLiteDatabase) {
-        db.execSQL("CREATE TABLE IF NOT EXISTS memories(id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, text TEXT NOT NULL, " +
-            "source TEXT NOT NULL, sensitivity TEXT NOT NULL, weight REAL NOT NULL, created INTEGER NOT NULL, updated INTEGER NOT NULL)")
-    }
-
-    private fun createHelpers(db: SQLiteDatabase) {
-        db.execSQL("CREATE TABLE IF NOT EXISTS helpers(id INTEGER PRIMARY KEY AUTOINCREMENT, hour INTEGER NOT NULL, minute INTEGER NOT NULL, " +
-            "days INTEGER NOT NULL, action TEXT NOT NULL, text TEXT NOT NULL, pkg TEXT, enabled INTEGER NOT NULL, last_fired INTEGER NOT NULL, created INTEGER NOT NULL)")
-    }
-
-    /** Version 1 had no memories table. Each step only adds; nothing existing is touched. Version 3 adds helpers. Later versions get their own step. */
+    /** Each step only creates what is new; nothing existing is touched. The statements live in [Schema], which has a test. */
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        if (oldVersion < 2) createMemories(db)
-        if (oldVersion < 3) createHelpers(db)
+        Schema.upgrade(oldVersion, newVersion).forEach { db.execSQL(it) }
     }
-
     // --- MemoryStore ---
     override fun all(): List<MemoryItem> =
         readableDatabase.rawQuery("SELECT id, kind, text, source, sensitivity, weight, created, updated FROM memories ORDER BY updated DESC", null).use { c ->
@@ -176,6 +171,62 @@ class SqliteUsageStore private constructor(context: Context) :
     }
 
     override fun clearHelpers() { writableDatabase.delete("helpers", null, null) }
+
+    // --- TaskStore ---
+    override fun tasks(): List<TaskItem> =
+        readableDatabase.rawQuery("SELECT id, goal, state, created, updated FROM tasks ORDER BY id DESC", null).use { c ->
+            buildList {
+                while (c.moveToNext()) {
+                    val st = runCatching { TaskState.valueOf(c.getString(2)) }.getOrNull() ?: continue
+                    add(TaskItem(c.getLong(0), c.getString(1), st, c.getLong(3), c.getLong(4)))
+                }
+            }
+        }
+
+    override fun steps(taskId: Long): List<TaskStep> =
+        readableDatabase.rawQuery("SELECT id, task_id, idx, kind, text, arg, state, due_at, result FROM task_steps WHERE task_id = ? ORDER BY idx",
+            arrayOf(taskId.toString())).use { c ->
+            buildList {
+                while (c.moveToNext()) {
+                    val kind = runCatching { StepKind.valueOf(c.getString(3)) }.getOrNull() ?: continue
+                    val st = runCatching { StepState.valueOf(c.getString(6)) }.getOrNull() ?: continue
+                    add(TaskStep(c.getLong(0), c.getLong(1), c.getInt(2), kind, c.getString(4), c.getString(5), st, c.getLong(7), c.getString(8)))
+                }
+            }
+        }
+
+    override fun create(goal: String, steps: List<NewStep>, now: Long): Long {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val id = db.insert("tasks", null, ContentValues().apply {
+                put("goal", goal); put("state", TaskState.ACTIVE.name); put("created", now); put("updated", now)
+            })
+            steps.forEachIndexed { i, s ->
+                db.insert("task_steps", null, ContentValues().apply {
+                    put("task_id", id); put("idx", i); put("kind", s.kind.name); put("text", s.text); put("arg", s.arg)
+                    put("state", StepState.PENDING.name); put("due_at", 0L)
+                })
+            }
+            db.setTransactionSuccessful()
+            return id
+        } finally { db.endTransaction() }
+    }
+
+    override fun updateStep(id: Long, state: StepState, result: String?, dueAt: Long) {
+        writableDatabase.update("task_steps", ContentValues().apply {
+            put("state", state.name); put("due_at", dueAt); if (result != null) put("result", result)
+        }, "id = ?", arrayOf(id.toString()))
+    }
+
+    override fun setTaskState(id: Long, state: TaskState, now: Long) {
+        writableDatabase.update("tasks", ContentValues().apply { put("state", state.name); put("updated", now) }, "id = ?", arrayOf(id.toString()))
+    }
+
+    override fun clearTasks() {
+        val db = writableDatabase
+        db.delete("task_steps", null, null); db.delete("tasks", null, null)
+    }
 
     override fun wipe() {
         val db = writableDatabase

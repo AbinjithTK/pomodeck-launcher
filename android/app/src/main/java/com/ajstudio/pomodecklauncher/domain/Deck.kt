@@ -68,7 +68,7 @@ object PrivacyCopy {
         "Your helpers, your look settings and your haunted apps",
     )
     const val CLOUD = "Only your goal text, and only when Pomo asks the model for a line. Never your notes, your apps or your usage."
-    const val DELETE_WARNING = "This removes memories, usage history, insights, dodges, haunted apps and helpers from this phone. It cannot be undone."
+    const val DELETE_WARNING = "This removes memories, usage history, insights, dodges, haunted apps, helpers and tasks from this phone. It cannot be undone."
 
     fun countLines(c: DataCounts): List<Pair<String, Int>> = listOf(
         "Memories" to c.memories, "Usage events" to c.events, "Insights" to c.insights,
@@ -78,10 +78,11 @@ object PrivacyCopy {
 
 /** "Delete everything on this phone". */
 object DeleteAll {
-    fun run(mem: MemoryStore, usage: UsageStore, helpers: HelperStore) {
+    fun run(mem: MemoryStore, usage: UsageStore, helpers: HelperStore, tasks: TaskStore) {
         mem.clearAll()
         usage.wipe()
         helpers.clearHelpers()
+        tasks.clearTasks()
     }
 }
 

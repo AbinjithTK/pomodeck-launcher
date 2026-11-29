@@ -29,5 +29,7 @@ class PomoApp : Application() {
         runCatching { app.rive.runtime.kotlin.core.Rive.init(this) }
         // Local agents every 6 hours. Nothing they read leaves the phone.
         com.ajstudio.pomodecklauncher.agents.AgentRunner.schedule(this)
+        // Waits in "Working on" tasks pick up again after a reboot or a cleared app.
+        com.ajstudio.pomodecklauncher.data.TaskScheduler.ensure(this)
     }
 }

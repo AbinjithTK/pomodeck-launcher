@@ -181,6 +181,9 @@ private fun HelpersPage(deck: DeckState, apps: List<AppEntry>, vm: HomeViewModel
             Builder(apps, onSave = { vm.addHelper(it); building = false }, onCancel = { building = false })
         } else {
             Body("A helper makes Pomo speak at a time you choose. It can say a line, show a card, or ask. It never hides or locks anything.", TextMuted, 14)
+            Label("Working on")
+            if (deck.tasks.isEmpty()) Body("Nothing yet. Type \u201Cprepare for Friday's exam\u201D in search to try one.", TextMuted)
+            deck.tasks.forEach { tv -> TaskCard(tv, vm) }
             Label("Your helpers")
             if (deck.helpers.isEmpty()) Body("None yet.", TextMuted)
             deck.helpers.forEach { h ->
@@ -196,6 +199,29 @@ private fun HelpersPage(deck: DeckState, apps: List<AppEntry>, vm: HomeViewModel
             }
             Spacer(Modifier.height(16.dp))
             PillButton("New helper") { building = true }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TaskCard(tv: com.ajstudio.pomodecklauncher.TaskView, vm: HomeViewModel) {
+    Card(Modifier.padding(bottom = 10.dp)) {
+        Text(tv.task.goal, fontFamily = Serif, fontSize = 22.sp, lineHeight = 26.sp, color = TextMain)
+        Text(tv.status, fontSize = 13.sp, color = TextMuted, modifier = Modifier.padding(top = 4.dp))
+        tv.plan?.let { Text(it, fontSize = 13.sp, lineHeight = 19.sp, color = TextMain, modifier = Modifier.padding(top = 10.dp)) }
+        tv.latest?.let { Text("Last check-in: $it", fontSize = 13.sp, lineHeight = 19.sp, color = TextMuted, modifier = Modifier.padding(top = 8.dp)) }
+        val live = tv.task.state == com.ajstudio.pomodecklauncher.domain.TaskState.ACTIVE || tv.task.state == com.ajstudio.pomodecklauncher.domain.TaskState.PAUSED
+        FlowRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            tv.ask?.let { a ->
+                Chip("Do it", true) { vm.doStep(a.id, skip = false) }
+                Chip("Skip", false) { vm.doStep(a.id, skip = true) }
+            }
+            if (live) {
+                val paused = tv.task.state == com.ajstudio.pomodecklauncher.domain.TaskState.PAUSED
+                Chip(if (paused) "Resume" else "Pause", false) { vm.pauseTask(tv.task.id, !paused) }
+                Chip("Stop", false) { vm.stopTask(tv.task.id) }
+            }
         }
     }
 }

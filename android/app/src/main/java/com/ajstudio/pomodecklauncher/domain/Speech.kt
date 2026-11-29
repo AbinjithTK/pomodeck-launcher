@@ -21,6 +21,12 @@ sealed class SayAction {
     object ConfirmPlan : SayAction()
     object ApplyInsight : SayAction()
     object Dismiss : SayAction()
+    /** Pomo asked to show notifications; the user said yes or "Not now" (never ask again). */
+    object AskNotifications : SayAction()
+    object SkipNotifications : SayAction()
+    /** The user agreed to, or skipped, an app step of a task. */
+    data class TaskDo(val stepId: Long) : SayAction()
+    data class TaskSkip(val stepId: Long) : SayAction()
 }
 
 data class SayButton(val label: String, val action: SayAction, val primary: Boolean = false)

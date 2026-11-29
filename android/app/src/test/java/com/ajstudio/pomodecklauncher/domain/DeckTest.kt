@@ -184,7 +184,9 @@ class DeckDataTest {
         u.setMeta("look.columns", "5")
         val before = DataCounts.of(m, u, h)
         assertEquals(DataCounts(5, 2, 1, 1, 1, 1), before)
-        DeleteAll.run(m, u, h)
+        val t = InMemoryTaskStore(); t.create("x", listOf(NewStep(StepKind.WAIT, "w", "in:5")), 1)
+        DeleteAll.run(m, u, h, t)
+        assertTrue(t.tasks().isEmpty())
         assertEquals(0, DataCounts.of(m, u, h).total)
         assertEquals("5", u.meta("look.columns"))
     }

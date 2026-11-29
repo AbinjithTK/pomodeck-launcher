@@ -21,8 +21,13 @@ import com.ajstudio.pomodecklauncher.ui.HomeScreen
 class MainActivity : ComponentActivity() {
     private val vm: HomeViewModel by viewModels()
 
+    private val notifPermission = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {
+        vm.notificationsAnswered(it)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        vm.onRequestNotifications = { notifPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS) }
         // Dark system bars with light icons, to match the true-dark home screen.
         enableEdgeToEdge(
             statusBarStyle = androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
