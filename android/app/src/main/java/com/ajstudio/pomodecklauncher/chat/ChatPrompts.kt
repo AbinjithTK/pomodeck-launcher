@@ -34,6 +34,10 @@ object ChatPrompts {
         Persona.TEXT + "\nIf the request matches one of the functions, call it. Otherwise answer in at most 2 short sentences.\n" +
             body(message, previousUserLines, goalText)
 
+    /** The side panel never opens a web search. When the cloud asks for one, the same message is asked again as plain text. */
+    fun cloudText(message: String, previousUserLines: List<String>, goalText: String): String =
+        Persona.TEXT + "\nAnswer in at most 2 short sentences.\n" + body(message, previousUserLines, goalText)
+
     /** Tool names, descriptions and argument names sent as function declarations. Static text: no installed apps, no usage. */
     fun cloudDeclarations(registry: ToolRegistry): List<Triple<String, String, List<Param>>> =
         registry.tools.map { Triple(it.name, it.description, it.params) }

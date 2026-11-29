@@ -2,7 +2,7 @@
 
 Repo: https://github.com/AbinjithTK/pomodeck-launcher
 Demo video: [VIDEO LINK HERE]
-Android APK (version 1.3): https://github.com/AbinjithTK/pomodeck-launcher/releases/latest
+Android APK (version 1.4): https://github.com/AbinjithTK/pomodeck-launcher/releases/latest
 Chrome demo page: web/nano in the repo
 
 ## Tagline
@@ -139,7 +139,7 @@ Plain code handles commands: the parser opens apps, sets timers and saves notes,
 
 ### Built since Nov 11 and what existed before
 
-The repository's first commit is dated 2026-11-29, so all code in it was written during the hackathon window. No earlier version of this launcher or its history is in the repo, and no other app was forked. Third-party fonts and libraries are listed in NOTICE. The Android work is the launcher, chat agent, memory, app limits, ghost and haunted apps and the Deck, plus the Chrome page in web/nano.
+The repository's first commit is dated 2026-11-29, so all code in it was written during the hackathon window. No earlier version of this launcher or its history is in the repo, and no other app was forked. Third-party fonts and libraries are listed in NOTICE. The Android work is the launcher, chat agent, memory, app limits, ghost and haunted apps and the Deck, plus the Chrome page in web/nano. Version 1.4 adds a small side panel that opens when Pomo is tapped over another app, plain on-device status lines (downloading, busy, not available), and cloud routing values that are fetched from Remote Config with safe defaults.
 
 ### Research behind the design
 

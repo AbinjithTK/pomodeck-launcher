@@ -8,6 +8,7 @@ object Warm {
     const val ON_DEVICE_BUSY = "On-device is busy, try again in a moment."
     const val CLOUD_PAUSED = "My cloud helper is paused for this. I can still use what is on your phone."
     const val ASK_CLOUD = "I'd need my cloud helper for this. Send just this question?"
+    const val KEPT_LOCAL = "Okay. That question stayed on your phone."
     fun retryLater(goal: String) = "I can't reach my helper right now. I'll try $goal again later."
 }
 

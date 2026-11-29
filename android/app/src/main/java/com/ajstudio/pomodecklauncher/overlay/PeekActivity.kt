@@ -26,6 +26,7 @@ import com.ajstudio.pomodecklauncher.chat.ChatViewModel
 import com.ajstudio.pomodecklauncher.chat.PeekAnswer
 import com.ajstudio.pomodecklauncher.chat.PeekCard
 import com.ajstudio.pomodecklauncher.chat.PeekCards
+import com.ajstudio.pomodecklauncher.chat.PeekFollow
 import com.ajstudio.pomodecklauncher.chat.PeekKind
 import com.ajstudio.pomodecklauncher.chat.PeekSettings
 import com.ajstudio.pomodecklauncher.chat.PeekThreads
@@ -64,6 +65,7 @@ class PeekActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         opened = SystemClock.elapsedRealtime()
         readIntent(intent)
+        chat.panelMode = true
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
@@ -73,7 +75,9 @@ class PeekActivity : ComponentActivity() {
             // An answer from the day's thread follows the thread, so a card button (Send, Keep it here) updates it.
             LaunchedEffect(chatUi.messages) {
                 val id = ui.answer?.msgId ?: return@LaunchedEffect
-                chatUi.messages.firstOrNull { it.id == id }?.let { m -> ui = ui.copy(answer = PeekAnswer(m.text, m.surface, id)) }
+                // A later Pomo line in the thread (the cloud answer after Send, the offline line) replaces the old one.
+                val now = PeekFollow.newest(chatUi.messages.map { it.id to it.role }, id) ?: return@LaunchedEffect
+                chatUi.messages.firstOrNull { it.id == now }?.let { m -> ui = ui.copy(answer = PeekAnswer(m.text, m.surface, now)) }
             }
             ProvideTextStyle(TextStyle(fontFamily = Sans)) {
                 PeekPanel(
@@ -120,7 +124,7 @@ class PeekActivity : ComponentActivity() {
                 val next = task?.let { t -> store.steps(t.id).firstOrNull { it.state == StepState.PENDING }?.text }
                 val min = if (Ghosts.hasAccess(this@PeekActivity)) (LimitCheck.todayMs(this@PeekActivity).filterKeys { it != packageName }.values.sum() / 60_000L).toInt() else null
                 val today = PeekThreads.dayKey(System.currentTimeMillis(), ZoneId.systemDefault())
-                val cards = PeekCards.pick(g, next, min, PeekSettings.dismissedToday(store::meta, today))
+                val cards = PeekCards.pick(g, next, min, PeekSettings.dismissedToday(store::meta, today), PeekSettings.roundRunning(store::meta, System.currentTimeMillis()))
                 Triple(g, min, cards)
             }
             if (mine != epoch) return@launch
@@ -140,6 +144,7 @@ class PeekActivity : ComponentActivity() {
 
     private fun dismiss(kind: PeekKind) {
         ui = ui.dismiss(kind)
+        ui.cards?.let { line = PeekCards.line(it, todayMin) }   // the header follows the cards that are left
         lifecycleScope.launch(Dispatchers.IO) {
             store.setMeta(PeekSettings.dismissKey(kind), PeekThreads.dayKey(System.currentTimeMillis(), ZoneId.systemDefault()))
         }
@@ -156,7 +161,10 @@ class PeekActivity : ComponentActivity() {
         val ans = ui.answer ?: return
         if (ans.msgId != null) { chat.onCardAction(ans.msgId, a); return }   // thread answer: the chat's own handlers
         when (a.name) {
-            Cards.CONFIRM_ACT -> chat.panelConfirm(a, "on phone") { t, c -> ui = ui.copy(answer = PeekAnswer(t, CardJson.parse(c), null)) }
+            Cards.CONFIRM_ACT -> chat.panelConfirm(a, "on phone") { t, c ->
+                ui = ui.copy(answer = PeekAnswer(t, CardJson.parse(c), null))
+                if (a.context["tool"] == "timer") lifecycleScope.launch(Dispatchers.IO) { store.setMeta(PeekSettings.ROUND, System.currentTimeMillis().toString()) }
+            }
             else -> ui = ui.copy(answer = null)   // Cancel: back to the cards
         }
     }

@@ -9,6 +9,7 @@ import com.ajstudio.pomodecklauncher.actions.ActionRunner
 import com.ajstudio.pomodecklauncher.actions.LocalParser
 import com.ajstudio.pomodecklauncher.agents.AgentRunner
 import com.ajstudio.pomodecklauncher.ai.HybridAi
+import com.ajstudio.pomodecklauncher.ai.Job
 import com.ajstudio.pomodecklauncher.ai.Source
 import com.ajstudio.pomodecklauncher.data.AppEntry
 import com.ajstudio.pomodecklauncher.data.Apps
@@ -71,6 +72,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun cloudKey(tid: Long) = "chat.cloud.$tid"
     private fun chipLocal() = LOCAL_CHIP
+
+    /** Set by the side panel's activity: a cloud "search" is answered in place, never opened in a browser. */
+    @Volatile var panelMode = false
 
     /** A thread to show on the next [open] (set by the floating Pomo's "Open chat"). Used once. */
     @Volatile var startThread: Long? = null
@@ -211,6 +215,11 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val chip = Source.CLOUD.chip()
         when {
             r.error != null -> post(tid, "pomo", r.error, Cards.chipOnly(LOCAL_CHIP))
+            r.call != null && panelMode && r.call.tool == "search" -> {
+                // In the panel the person stays in the app underneath: answer here instead of opening a web search.
+                val a = HybridAi.askCloud(ChatPrompts.cloudText(text, prev, goal), Job.CHAT)
+                post(tid, "pomo", a.error ?: a.text.take(400).ifBlank { HINT }, Cards.chipOnly(if (a.error == null) chip else LOCAL_CHIP))
+            }
             r.call != null -> step(tid, r.call, chip)
             r.text.isNotBlank() -> post(tid, "pomo", r.text.take(400), Cards.chipOnly(chip))
             else -> post(tid, "pomo", HINT, Cards.chipOnly(chip))
@@ -282,7 +291,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                         is ChatCore.Step.Ask -> replace(msgId, s.text, s.cardJson)
                     }
                 }
-                Cards.CANCEL, Cards.KEEP_HERE -> replace(msgId, "Okay, I left it as it was.", Cards.note("Okay, I left it as it was.", chip))
+                Cards.CANCEL -> replace(msgId, "Okay, I left it as it was.", Cards.note("Okay, I left it as it was.", chip))
+                Cards.KEEP_HERE -> replace(msgId, Warm.KEPT_LOCAL, Cards.note(Warm.KEPT_LOCAL, chip))
                 Cards.OPEN_APP -> entries.firstOrNull { it.component.packageName == a.context["pkg"] }?.let { Apps.launch(ctx, it) }
                 Cards.OPEN_ACCESS -> ctx.startActivity(Ghosts.accessIntent(ctx))
                 Cards.OPEN_INSIGHT -> onOpenInsight?.invoke()

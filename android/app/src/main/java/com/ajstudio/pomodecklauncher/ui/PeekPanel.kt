@@ -9,6 +9,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -65,8 +68,10 @@ import androidx.compose.ui.unit.sp
 import com.ajstudio.pomodecklauncher.chat.CardAction
 import com.ajstudio.pomodecklauncher.chat.CardView
 import com.ajstudio.pomodecklauncher.chat.PeekCard
+import com.ajstudio.pomodecklauncher.chat.PeekSwipe
 import com.ajstudio.pomodecklauncher.chat.PeekUi
 import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 
 /** Durations and curves for the panel, from Tokens. Every duration is 0 when animations are off. */
 object PeekMotion {
@@ -102,6 +107,7 @@ fun PeekPanel(
     var closing by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
     LaunchedEffect(closing) { if (closing) { shown = false; delay(d.panelOut.toLong()); onClose() } }
+    var dragX by remember { mutableStateOf(0f) }
     val close = { closing = true }
     BackHandler { close() }
 
@@ -126,17 +132,27 @@ fun PeekPanel(
                 val shape = if (rightSide) RoundedCornerShape(inner, edge, edge, inner) else RoundedCornerShape(edge, inner, inner, edge)
                 Column(
                     Modifier.width(panelW)
+                        .offset { androidx.compose.ui.unit.IntOffset(dragX.roundToInt(), 0) }
                         .heightIn(max = maxHeight * 0.7f)
                         .clip(shape).background(Surface1).border(1.dp, Surface2, shape)
+                        // A swipe toward the panel's edge closes it (a quarter of its width, or a fling).
+                        .draggable(
+                            orientation = Orientation.Horizontal,
+                            state = rememberDraggableState { dx -> dragX = if (rightSide) (dragX + dx).coerceAtLeast(0f) else (dragX + dx).coerceAtMost(0f) },
+                            onDragStopped = { v -> if (PeekSwipe.closes(dragX, v, px.toFloat(), rightSide)) close() else dragX = 0f },
+                        )
                         // A tap inside the panel must not reach the scrim.
                         .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
-                        .verticalScroll(rememberScrollState()).padding(Tokens.Space.S4),
+                        .padding(Tokens.Space.S4),
                 ) {
-                    Header(line, close)
-                    Spacer(Modifier.height(Tokens.Space.S3))
-                    Body(ui, d, onCard, onAnswerAction)
-                    Spacer(Modifier.height(Tokens.Space.S3))
-                    AskLine(focusAsk, ui.asking, onAsk)
+                    // "Open full chat" stays outside the scroll area, so the keyboard never clips it.
+                    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                        Header(line, close)
+                        Spacer(Modifier.height(Tokens.Space.S3))
+                        Body(ui, d, onCard, onAnswerAction)
+                        Spacer(Modifier.height(Tokens.Space.S3))
+                        AskLine(focusAsk, ui.asking, onAsk)
+                    }
                     Box(
                         Modifier.fillMaxWidth().height(Tokens.MinTouch).clickable { onOpenChat() },
                         contentAlignment = Alignment.CenterStart,
@@ -174,7 +190,7 @@ private fun Body(ui: PeekUi, d: PeekMotion.Durations, onCard: (PeekCard, Boolean
     when {
         ui.asking && a == null -> Text("Thinking...", style = Body14, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(Tokens.Radius.L)).background(Surface2).padding(Tokens.Space.S4))
         a != null -> Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(Tokens.Radius.L)).background(Surface2).padding(Tokens.Space.S4), verticalArrangement = Arrangement.spacedBy(Tokens.Space.S2)) {
-            Text(a.text, style = TextStyle(fontFamily = Sans, fontSize = 14.sp, color = TextMain))
+            if (a.showText) Text(a.text, style = TextStyle(fontFamily = Sans, fontSize = 14.sp, color = TextMain))
             val s = a.surface
             if (s != null && !s.isEmpty) CardView(s, onAnswerAction)
             val chip = s?.chip

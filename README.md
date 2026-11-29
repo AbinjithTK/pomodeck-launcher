@@ -89,7 +89,9 @@ No phone in the project has Gemini Nano, so the green on-device chip was seen on
 
 ## Download
 
-Signed APK (version 1.3): https://github.com/AbinjithTK/pomodeck-launcher/releases/latest
+Signed APK (version 1.4): https://github.com/AbinjithTK/pomodeck-launcher/releases/latest
+
+New in 1.4: a small side panel when you tap Pomo over another app, plain on-device status lines, and cloud routing values fetched from Remote Config with safe defaults.
 
 The app uses the original Pomo face. A newer face with mouth shapes exists in the repo but is not in the app, because it shows a splash from the animation tool. Until a face without it is ready, Pomo speaks with a small pulse instead of mouth shapes.
 
