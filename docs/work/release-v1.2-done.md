@@ -23,3 +23,7 @@
 - Fix 3 on a device: the page jump was not reproduced. Fix 4: not seen on screen, only covered by the typing-time unit test and the code path.
 - The release APK was not installed or run (the Redmi has the debug-signed build).
 - Undo restoring "+" in search after Undo was not checked: after the Undo tap the search row showed no "+" for YouTube; whether that is a stale search list or the stored undo state was not looked into.
+
+## Pushed
+- Remote head (git ls-remote, branch submission): 0ec9cf6c993c55a59a84a49063e0326d7a8ab533
+- Release: https://github.com/AbinjithTK/pomodeck-launcher/releases/tag/v1.2 (not draft, target 0ec9cf6, asset PomoDeckLauncher-1.2.apk 35,598301 bytes uploaded). v1.0 and v1.1 untouched (v1.1 asset still 35,581,917 bytes).
