@@ -22,17 +22,37 @@ android {
         applicationId = "com.ajstudio.pomodecklauncher"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 10
+        versionName = "1.0"
         buildConfigField("String", "FB_PROJECT_ID", prop("firebase.projectId"))
         buildConfigField("String", "FB_APP_ID", prop("firebase.appId"))
         buildConfigField("String", "FB_API_KEY", prop("firebase.apiKey"))
         buildConfigField("String", "CLOUD_MODEL", prop("firebase.cloudModel", "gemini-3.5-flash-lite"))
     }
 
+    // Release signing values come from local.properties only (git-ignored). Without them the
+    // release build is simply unsigned.
+    signingConfigs {
+        create("release") {
+            val store = localProps.getProperty("release.storeFile")
+            if (store != null) {
+                storeFile = file(store)
+                storePassword = localProps.getProperty("release.storePassword")
+                keyAlias = localProps.getProperty("release.keyAlias")
+                keyPassword = localProps.getProperty("release.keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // -PsignWithDebug=true signs the same minified build with the debug key, only to test R8 output
+            // on a phone that has the debug build installed (a different key cannot update it).
+            if (project.hasProperty("signWithDebug")) signingConfig = signingConfigs.getByName("debug")
+            else if (localProps.getProperty("release.storeFile") != null) signingConfig = signingConfigs.getByName("release")
         }
     }
     compileOptions {

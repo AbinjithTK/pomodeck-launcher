@@ -36,3 +36,5 @@ build/
 mockups/deck-redesign.html
 mockups/deck-*.png
 mockups/deck-*.html
+# Release APKs
+release/
