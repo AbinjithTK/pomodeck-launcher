@@ -85,10 +85,9 @@ fun PomoFace(mood: Mood?, size: Dp, modifier: Modifier = Modifier, asking: Boole
 }
 
 private fun applyNew(v: RiveAnimationView, look: FaceMood, mouth: Int, talking: Boolean) {
-    runCatching {
-        val vm = v.controller.activeArtboard?.viewModelInstance ?: return
-        vm.getNumberProperty("mood").value = look.id.toFloat()
-        vm.getNumberProperty("mouth").value = mouth.toFloat()
-        vm.getBooleanProperty("talking").value = talking
-    }
+    val vm = runCatching { v.controller.activeArtboard?.viewModelInstance }.getOrNull() ?: return
+    // Each property on its own: a file may add more (blink, gaze) or miss one, and that must not stop the rest.
+    runCatching { vm.getNumberProperty("mood").value = look.id.toFloat() }
+    runCatching { vm.getNumberProperty("mouth").value = mouth.toFloat() }
+    runCatching { vm.getBooleanProperty("talking").value = talking }
 }

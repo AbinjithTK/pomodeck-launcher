@@ -39,6 +39,8 @@ import app.rive.runtime.kotlin.core.Loop
 import com.ajstudio.pomodecklauncher.MainActivity
 import com.ajstudio.pomodecklauncher.R
 import com.ajstudio.pomodecklauncher.data.SqliteUsageStore
+import com.ajstudio.pomodecklauncher.domain.FaceMood
+import com.ajstudio.pomodecklauncher.ui.FaceBackend
 import kotlin.math.roundToInt
 
 /**
@@ -57,6 +59,7 @@ class PomoOverlayService : Service() {
     private var bubble: FrameLayout? = null
     private var bubbleLp: WindowManager.LayoutParams? = null
     private var rive: RiveAnimationView? = null
+    private var newFace = false
     private var line: FrameLayout? = null
     private var ask: LinearLayout? = null
     private var anim: ValueAnimator? = null
@@ -143,22 +146,28 @@ class PomoOverlayService : Service() {
     private fun showBubble(startOffEdge: Boolean) {
         tucked = false
         val size = sizePx
+        val newRes = FaceBackend.newFaceRes(this)
         val root = FrameLayout(this).apply {
-            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(FACE_BACK); setStroke((2 * dp).roundToInt(), Color.parseColor("#2A3140")) }
-            clipToOutline = true
-            outlineProvider = object : ViewOutlineProvider() {
-                override fun getOutline(v: View, o: Outline) { o.setOval(0, 0, v.width, v.height) }
+            if (newRes == 0) {
+                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(FACE_BACK); setStroke((2 * dp).roundToInt(), Color.parseColor("#2A3140")) }
+                clipToOutline = true
+                outlineProvider = object : ViewOutlineProvider() {
+                    override fun getOutline(v: View, o: Outline) { o.setOval(0, 0, v.width, v.height) }
+                }
             }
             contentDescription = "Pomo. Tap to ask, drag to move."
         }
         // The Rive view swallows touches, so a plain view on top takes the taps and drags.
         val face = runCatching {
             RiveAnimationView(android.view.ContextThemeWrapper(this, R.style.Theme_PomoLauncher)).apply {
-                setRiveResource(R.raw.pomo, artboardName = "Pomo", autoplay = false, fit = Fit.COVER)
+                if (newRes != 0) setRiveResource(newRes, artboardName = "PomoLauncher", stateMachineName = "State Machine 1",
+                    autoplay = true, autoBind = true, fit = Fit.CONTAIN)
+                else setRiveResource(R.raw.pomo, artboardName = "Pomo", autoplay = false, fit = Fit.COVER)
             }
         }.getOrNull()
         rive = face
-        if (face != null) root.addView(face, FrameLayout.LayoutParams((size * 1.3f).roundToInt(), (size * 1.3f).roundToInt(), Gravity.CENTER))
+        newFace = newRes != 0
+        if (face != null) root.addView(face, FrameLayout.LayoutParams(if (newFace) size else (size * 1.3f).roundToInt(), if (newFace) size else (size * 1.3f).roundToInt(), Gravity.CENTER))
         else root.addView(View(this).apply { background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(RED) } },
             FrameLayout.LayoutParams((size * 0.7f).roundToInt(), (size * 0.7f).roundToInt(), Gravity.CENTER))
         val touch = View(this)
@@ -362,7 +371,17 @@ class PomoOverlayService : Service() {
 
     // --- Rive ---
 
-    private fun playRive(clip: String) { runCatching { rive?.let { it.stop(); it.play(clip, Loop.LOOP) } } }
+    private fun playRive(clip: String) {
+        runCatching {
+            val v = rive ?: return
+            if (newFace) {
+                // New face: "work" is the thinking look, anything else is neutral. Set after the first frame, as the contract says.
+                val id = if (clip == "work") FaceMood.THINKING.id else FaceMood.NEUTRAL.id
+                v.postDelayed({ runCatching { v.controller.activeArtboard?.viewModelInstance?.getNumberProperty("mood")?.value = id.toFloat() } }, 80)
+                v.play()
+            } else { v.stop(); v.play(clip, Loop.LOOP) }
+        }
+    }
     private fun pauseRive() { runCatching { rive?.stop() } }
 
     private fun removeBubble() {

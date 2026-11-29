@@ -137,7 +137,7 @@ These effects are modest, so we claim calm and control, not better sleep. They a
 
 On-device was shown in Chrome on a PC through the web page, where the chip reads the SDK's inferenceSource. The Android test phone has no Gemini Nano. On that phone the same code takes the cloud path and the blue chip shows. The Android app is built to use Gemini Nano on phones that have it, with no change in the app.
 
-Version 1.1 uses the existing Pomo face. The new face file with full moods and mouth shapes is not in this release yet.
+The app now has the new Pomo face, with seven moods and mouth shapes that follow its voice. The 1.1 download was built before it and still shows the earlier face.
 
 ### Challenges
 

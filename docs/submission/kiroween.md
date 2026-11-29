@@ -31,7 +31,7 @@ After you open a haunted app it rests for 20 minutes. Pomo offers Open anyway if
 Pomo is a small face that speaks in a short bubble. It says things like "Shopping hasn't been opened since October." It asks and never orders.
 
 **Pomo comes with you**
-Pomo can float over other apps, and it can talk. Floating Pomo, Speak replies, Live voice and Quiet check-ins are all opt-in and sit together in the Deck. Version 1.1 uses the existing Pomo face. The new face is not in this release yet.
+Pomo can float over other apps, and it can talk. Floating Pomo, Speak replies, Live voice and Quiet check-ins are all opt-in and sit together in the Deck. The app now has the new Pomo face, with moods and a mouth that moves while it talks. The 1.1 download was built before it and still shows the earlier face.
 
 **Halloween ghost style**
 A switch in the Deck turns the ghost look on or off. Turn off all haunting is one tap.

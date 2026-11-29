@@ -48,7 +48,7 @@ Repo: https://github.com/AbinjithTK/pomodeck-launcher
 
 Signed APK (version 1.1): https://github.com/AbinjithTK/pomodeck-launcher/releases/latest
 
-Version 1.1 uses the existing Pomo face. The new face file with full moods and mouth shapes is not in this release yet, and the app picks it up automatically once it is added to a build.
+The app now carries the new Pomo face, with seven moods and mouth shapes that follow its voice, on the home screen and in floating Pomo. The 1.1 download on the release page was built before it and still shows the earlier face; the next build has the new one.
 
 ## Build
 

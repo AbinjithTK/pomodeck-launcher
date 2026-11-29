@@ -21,7 +21,7 @@ A normal Android home screen with a small side agent called Pomo. Familiar first
 ## Pomo
 
 - Pomo is a face on the home screen. It has moods (calm, happy, concerned, thinking while it waits for a model, listening during Live voice). If the animation cannot load, a plain red circle stands in.
-- Version 1.1 uses the existing face. The new face file with full moods and mouth shapes is not in this release yet, so the app falls back to the existing face. It switches over by itself once the file is in a build.
+- The new face file with full moods and mouth shapes is in the app (res/raw/pomo_launcher.riv) and is used on the home screen and in floating Pomo. It draws on a clear background, so there is no circle behind it. The 1.1 download on the release page was built before it and still shows the earlier face. If the file is missing, the app falls back to the earlier face.
 - Speak replies (off by default) reads a reply with the phone's own voice and the mouth follows the words.
 - Live voice (off by default, off at every start) asks for the microphone only when turned on. Your voice goes to the cloud while it is on. Pomo is told only who it is.
 - Floating Pomo (off by default) is a small bubble over other apps. It hides on the launcher's own home. Drag it to an edge to tuck it to a thin red line. Its notification has Hide Pomo and Hide for today.
