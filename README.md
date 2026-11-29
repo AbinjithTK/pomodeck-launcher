@@ -23,35 +23,23 @@ Repo: https://github.com/AbinjithTK/pomodeck-launcher
 
 1. Everyday commands are read by `LocalParser` first. It is instant and works offline. No model is used.
 2. Everything else goes through Firebase AI Logic with `PREFER_ON_DEVICE`. If the phone has Gemini Nano, it answers there. If not, the cloud model answers.
-3. Anything built from your usage data is on-device only. If there is no on-device model, the helper keeps its own plain wording.
-4. Long plan steps in Working on are cloud only, and use goal text only.
-5. A chip under an answer shows where it came from: green "On this device" or blue "Cloud". It reads the real `inferenceSource` from the result.
-6. Every call is single turn, short, and asks for 256 tokens or fewer.
+3. A typed ask tries the on-device model first. On a phone without it, Pomo asks "Send just this question?" and only Send sends that one question, plus goal text, to the cloud.
+4. Anything built from your usage data is on-device only. If there is no on-device model, the helper keeps its own plain wording.
+5. Long plan steps in Working on are cloud only and send goal and step wording.
+6. A chip under an answer shows where it came from: green "On this device" or blue "Cloud". It reads the real `inferenceSource` from the result.
+7. Every call is single turn, short, and asks for 256 tokens or fewer.
 
 ## Privacy
 
-- Usage data, notes, facts and typed asks stay on the phone.
-- Only goal text goes to the cloud.
+- Usage data, notes and facts never leave the phone.
+- Typed asks try the on-device model first. If the phone has none, Pomo asks "Send just this question?" and only Send sends that one question, plus goal text, to the cloud.
+- Goal text powers the home line. Working on cloud steps send goal and step wording.
 - Usage Access and notifications are opt-in, and each is asked once.
 - The Deck Privacy page shows real counts and has "Delete everything on this phone".
 
-## Screenshots
-
-[SCREENSHOTS GO HERE]
-
-TODO: home screen
-TODO: Pomo bubble
-TODO: haunted app
-TODO: ghost apps
-TODO: swipe-down search
-TODO: Deck
-TODO: on-phone and cloud chip
-
 ## Download
 
-[RELEASE APK LINK GOES HERE]
-
-TODO: release APK link
+Signed APK: https://github.com/AbinjithTK/pomodeck-launcher/releases/latest
 
 ## Build
 

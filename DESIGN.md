@@ -47,14 +47,15 @@ Both are opt-in and neither blocks anything.
 - Everyday commands: `LocalParser`, no model.
 - Short asks and Pomo lines: Firebase AI Logic with `PREFER_ON_DEVICE`. Gemini Nano answers when the phone has it. Otherwise the cloud model answers.
 - Anything built from usage data: on-device only. If the phone has no on-device model, the agent keeps its own plain text.
-- Big plan steps in Working on: cloud only, built from goal text.
+- Typed asks: the on-device model first. Without one, Pomo asks "Send just this question?" and only Send sends that one question, plus goal text.
+- Big plan steps in Working on: cloud only, built from goal and step wording.
 - The chip under an answer shows the real `inferenceSource` from the result: green "On this device" or blue "Cloud". It is never faked.
 - Every call is single turn, under about 2,500 tokens in, and asks for 256 tokens or fewer.
 
 ## Privacy split
 
-- Stay on the phone: usage events, sessions, insights, notes, facts, learned weights, helpers, tasks and the text of typed asks.
-- Go to the cloud: goal text only, and only when the on-device model is missing or a step is cloud-only.
+- Stay on the phone: usage events, sessions, insights, notes, facts, learned weights, helpers and tasks.
+- Go to the cloud: goal text for the home line, one typed question only when the user taps Send on it, and goal and step wording for cloud steps in Working on.
 - Usage Access is opt-in and asked once with a "Not now".
 - Notifications are opt-in and asked once, only for a task with a wait.
 - Firebase keys live in `android/local.properties`, which git ignores.

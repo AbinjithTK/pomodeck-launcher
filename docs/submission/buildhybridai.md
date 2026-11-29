@@ -1,0 +1,137 @@
+# PomoDeck Launcher: #BuildHybridAI 2026 submission
+
+Repo: https://github.com/AbinjithTK/pomodeck-launcher
+Demo video: [VIDEO LINK HERE]
+Android APK: https://github.com/AbinjithTK/pomodeck-launcher/releases/latest
+Chrome demo page: web/nano in the repo
+
+## Tagline
+
+A calm Android home screen with a small helper
+
+Alternate: A home screen that helps you get things done
+
+## Short description
+
+PomoDeck Launcher is a normal Android home screen with a small helper called Pomo. Pomo answers short asks on the phone when it can and in the cloud when it must. A chip shows which one really answered. Your usage, notes and facts never leave the phone. A typed ask tries the phone first, and Pomo asks "Send just this question?" before anything goes to the cloud.
+
+## The story
+
+### What it is
+
+PomoDeck Launcher replaces your home screen. It looks familiar: apps in a grid, a dock, a search box. Your apps never move on their own. Nothing is blocked and nothing is hidden without a way back.
+
+Pomo is a small face on the home screen. It talks in a short speech bubble, one or two sentences. It asks, it never orders.
+
+### Who it helps
+
+People who want their phone to help with what they are trying to do, such as study for an exam, build a habit or just use the phone less. Pomo works from goals you give it and from what you tell it to remember.
+
+### How hybrid inference works
+
+Every ask goes through three steps.
+
+**Step 1: LocalParser first.**
+Everyday commands like set a timer, call someone, open an app, or "remember: I like tea" are read by plain code on the phone. This is instant and works offline. No model is used.
+
+**Step 2: PREFER_ON_DEVICE.**
+Anything the parser cannot read goes to Firebase AI Logic with the PREFER_ON_DEVICE setting. If the phone has Gemini Nano, the answer is made on the phone.
+
+**Step 3: Automatic cloud fallback.**
+If the phone has no on-device model, the same call goes to Gemini in the cloud. The screen looks the same either way.
+
+**The chip tells the truth.**
+Under each answer a chip reads the inferenceSource that Firebase AI Logic returns. Green means on this device. Blue means cloud. It is never set by hand.
+
+**Per job routing.**
+Jobs built from usage data use ONLY_ON_DEVICE, so they cannot leave the phone. Jobs that need a longer plan use ONLY_IN_CLOUD. Every call is single turn and short, with prompts kept under about 2,500 tokens and answers kept to 256 tokens or less.
+
+### The privacy split
+
+Stays on the phone:
+- App usage and the ghost app list
+- Notes and memories
+- Helper rules and task progress
+
+Goes to the cloud:
+- Goal text, for example "prepare for Friday's exam"
+- One typed question, only when the phone has no on-device model and you tap Send on it
+- Goal and step wording for cloud steps in Working on
+
+The Privacy page in the Deck shows real counts of what is stored and has one button to delete everything on the phone.
+
+### What Pomo can do
+
+**Ask box**
+Type what you want. Common commands run offline in LocalParser. The rest goes to the model.
+
+**Working on**
+Give Pomo a goal like "prepare for Friday's exam". The cloud makes a plan once. Then the phone handles the daily steps: a wait until 09:00, an offer to start a 25 minute timer, a short check-in. Steps that touch an app always ask you first.
+
+**Memory**
+Pomo remembers what you tell it and what works for you. You can read, edit or forget any item. A switch turns learning off.
+
+**Helpers**
+Simple rules you write, like "At 22:00 on weekdays, say a line". There is no hide, lock or auto-close action.
+
+**Ghost apps**
+With Usage Access turned on, apps you have not opened in 21 days fade in place. One tap still opens them. Long press to bring back, lay to rest, or leave it. Usage Access is optional and off until you grant it.
+
+**Haunted apps**
+Pick an app you want to open less. Its icon slips away from the first two taps, then opens on the third. After you open it, it rests for 20 minutes. "Open anyway" and long press always open it right away.
+
+**One colour icons**
+Icons are drawn as one colour glyphs. Studies below link grayscale phones to less screen time.
+
+**The Deck**
+Helpers, Look, Memory and Privacy in one place, opened by long press on Pomo or on empty home space.
+
+### Research behind the design
+
+- Holte and Ferraro (2020) found that a grayscale phone setting cut screen time by about 38 minutes a day in college students. Source: https://www.researchgate.net/publication/340421051_True_colors_Grayscale_setting_reduces_screen_time_in_college_students
+- A 2026 cross-over trial found about 28 minutes a day less with grayscale. Source: https://pubmed.ncbi.nlm.nih.gov/42518736/
+- Dekker and Baumgartner (2023) found grayscale raised perceived control and lowered stress, with no change in sleep or productivity. Source: https://journals.sagepub.com/doi/10.1177/20501579231212062
+- Gruning and colleagues (PNAS, 2023) tested a short pause before opening a chosen app. People gave up 36% of the time, opened those apps 37% less, and 57% less after six weeks. Source: https://www.pnas.org/doi/10.1073/pnas.2213114120
+- University of Michigan (2024) found mild friction worked about 16% better than locking people out. Source: https://news.engin.umich.edu/2024/05/managing-screen-time-by-making-phones-slightly-more-annoying-to-use/
+
+These effects are modest, so we claim calm and control, not better sleep. They are why PomoDeck uses gentle friction and never blocks an app.
+
+### How it was built
+
+- Kotlin and Jetpack Compose for the launcher.
+- Firebase AI Logic (firebase-ai 18.2.0) with firebase-ai-ondevice 16.0.0-beta08, App Check debug provider.
+- Plain Kotlin logic for the parser, memory, helpers, tasks and ghost rules, kept pure so it can be unit tested. 100 unit tests pass.
+- A local SQLite database with step by step upgrades that never drop data.
+- WorkManager wakes long tasks for the cloud and wait steps.
+- A Chrome page in web/nano uses the Firebase JS SDK with the same PREFER_ON_DEVICE setting and the same chip.
+- Built with Kiro. Steering files, a spec and hooks are in the .kiro folder.
+
+### Honest status of on-device
+
+On-device was shown in Chrome on a PC through the web page, where the chip reads the SDK's inferenceSource. The Android test phone has no Gemini Nano. On that phone the same code takes the cloud path and the blue chip shows. The Android app is built to use Gemini Nano on phones that have it, with no change in the app.
+
+### Challenges
+
+- Gemini Nano is only on some phones. We built so the app works the same without it, and the chip shows what happened.
+- On-device calls are single turn, with a small token limit and a per app quota. We kept every call short and moved loops, memory and scheduling into plain code. The app is the agent. The model is a function.
+- Some work runs only while home is on screen, so Pomo does its thinking when you look at the home screen and waits otherwise.
+- Keeping usage data off the cloud meant splitting each prompt by source, so cloud prompts hold goal text, step wording or the one question you chose to send, and nothing else.
+
+### What's next
+
+- Test on a phone with Gemini Nano and record the green chip on Android.
+- Slow open for apps you pick, with a short pause and a "Not now" button.
+- Ghost lines written by the on-device model.
+- An iOS version.
+
+## Built with
+
+- Kotlin
+- Jetpack Compose
+- Firebase AI Logic
+- Gemini (cloud) and Gemini Nano (on device)
+- Firebase App Check
+- Android WorkManager
+- SQLite
+- JavaScript and Chrome built in AI for the web demo
+- Kiro

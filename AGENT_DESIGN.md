@@ -1,4 +1,4 @@
-# PomoDeck Launcher — assistant, memory and long tasks
+# PomoDeck Launcher: assistant, memory and long tasks
 
 Status: draft, 2026-11-27. Same product on every phone; the on-device model is the default worker, the cloud is the fallback and the heavy lifter.
 
@@ -30,15 +30,15 @@ Design rule that follows: **the app is the agent, the model is a function.** Eve
 | Long documents, web lookup | cloud | over the token limit / needs tools |
 
 Routing (`HybridRouter.kt`):
-1. Task type marked cloud-only → cloud.
-2. Estimated input > Remote Config `ondevice_max_tokens` (start 2,500) → cloud.
+1. Task type marked cloud-only: cloud.
+2. Estimated input > Remote Config `ondevice_max_tokens` (start 2,500): cloud.
 3. Otherwise `PREFER_ON_DEVICE`. On a phone without Nano the SDK sends it to the cloud automatically.
-4. Offline and needs cloud → queue the job, show "waiting for internet", run it when back online.
-5. On-device answer fails schema validation → retry once → cloud if online.
+4. Offline and needs cloud: queue the job, show "waiting for internet", run it when back online.
+5. On-device answer fails schema validation: retry once, then cloud if online.
 
 The UI is identical for both paths. The chip shows which model actually answered.
 
-## 3. Memory (bounded, like Hermes, but on the phone)
+## 3. Memory (bounded, on the phone)
 Stored in Room on the device. Firestore sync is opt-in and only for goals and plans.
 
 | Layer | Contents | Size cap | Written by |
@@ -57,10 +57,10 @@ A **Task** is a goal with steps, stored in Room:
 `Task{id, goal, status, steps[], nextCheckAt}` and `Step{kind, payload, status, result}`.
 
 Step kinds:
-- `app_action` — open app, set reminder, start timer, draft message. Done by code through Android intents. Anything that sends or deletes needs a tap to confirm.
-- `think_small` — one single-turn on-device call (summarise, classify, draft).
-- `think_big` — one cloud call (plan, re-plan, review).
-- `wait_until` — time or condition ("after block 2", "tomorrow 9:00").
+- `app_action`: open app, set reminder, start timer, draft message. Done by code through Android intents. Anything that sends or deletes needs a tap to confirm.
+- `think_small`: one single-turn on-device call (summarise, classify, draft).
+- `think_big`: one cloud call (plan, re-plan, review).
+- `wait_until`: time or condition ("after block 2", "tomorrow 9:00").
 
 Runner (`TaskRunner.kt`):
 - WorkManager wakes the runner at `nextCheckAt`.
@@ -70,7 +70,7 @@ Runner (`TaskRunner.kt`):
 
 Example: "Prepare for Friday's exam"
 1. `think_big`: make a 3-day plan (cloud).
-2. `wait_until` 9:00 each day → Next up card "Start block 1".
+2. `wait_until` 9:00 each day, then a Next up card "Start block 1".
 3. After each block, `think_small`: one-line check-in (phone).
 4. Evening, `think_small`: daily digest into memory (phone).
 5. Thursday night, `think_big`: re-plan from what got done (cloud).
