@@ -292,7 +292,17 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun launch(app: AppEntry) = Apps.launch(ctx, app)
+    fun launch(app: AppEntry) {
+        when (com.ajstudio.pomodecklauncher.domain.LimitGate.check(app.component.packageName)) {
+            com.ajstudio.pomodecklauncher.domain.LimitGate.Result.ALLOW -> Apps.launch(ctx, app)
+        }
+    }
+
+    /** Set by MainActivity: shows the full chat. Tapping Pomo opens it. */
+    var onOpenChat: (() -> Unit)? = null
+
+    /** The chat may have changed the goal. */
+    fun reloadGoal() { _state.value = _state.value.copy(goal = store.goal()) }
 
     // --- Search (swipe down, or tap Pomo) ---
     private fun refreshPicks() {
@@ -352,7 +362,10 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     private var pendingAsk: String? = null
 
     /** Tap on Pomo (or the Ask Pomo button): the bubble opens with its ask field. The only place to chat. */
-    fun openAsk() { _state.value = _state.value.copy(askOpen = true) }
+    fun openAsk() {
+        val open = onOpenChat
+        if (open != null) open() else _state.value = _state.value.copy(askOpen = true)
+    }
 
     /** Typed into Pomo's bubble: first understood on the phone by rules (instant), else sent to the model. */
     fun submit(text: String) {

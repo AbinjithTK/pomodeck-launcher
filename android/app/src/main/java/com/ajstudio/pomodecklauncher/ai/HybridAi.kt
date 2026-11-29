@@ -1,6 +1,9 @@
 package com.ajstudio.pomodecklauncher.ai
 
 import com.ajstudio.pomodecklauncher.BuildConfig
+import com.ajstudio.pomodecklauncher.chat.ChatPrompts
+import com.ajstudio.pomodecklauncher.chat.ToolCall
+import com.ajstudio.pomodecklauncher.chat.ToolRegistry
 import com.ajstudio.pomodecklauncher.domain.Warm
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
@@ -8,7 +11,10 @@ import com.google.firebase.ai.ai
 import com.google.firebase.ai.InferenceMode
 import com.google.firebase.ai.OnDeviceConfig
 import com.google.firebase.ai.type.GenerativeBackend
+import com.google.firebase.ai.type.FunctionDeclaration
 import com.google.firebase.ai.type.PublicPreviewAPI
+import com.google.firebase.ai.type.Schema
+import com.google.firebase.ai.type.Tool
 
 /** Where an answer came from. Shown on the chip; never guessed. */
 enum class Source { ON_DEVICE, CLOUD, LOCAL, NONE }
@@ -57,6 +63,36 @@ object HybridAi {
         if (!configured) return AiReply("", Source.NONE, Warm.NOT_SET_UP)
         return try { AiReply(cloudOnly.generateContent(prompt).text?.trim().orEmpty(), Source.CLOUD) }
         catch (e: Exception) { AiReply("", Source.NONE, Warm.CANT_REACH) }
+    }
+
+    /** One cloud call that may name a tool. [call] is set when the model asked for one; [text] otherwise. */
+    class ToolReply(val call: ToolCall?, val text: String, val source: Source, val error: String? = null)
+
+    /** Cloud only, with the tool declarations (names, descriptions and argument names: static, no apps, no usage). */
+    private val cloudWithTools: GenerativeModel by lazy {
+        val decls = ChatPrompts.cloudDeclarations(ToolRegistry()).map { (name, desc, params) ->
+            FunctionDeclaration(name, desc, params.associate { it.name to Schema.string(it.desc) }, params.filter { !it.required }.map { it.name })
+        }
+        Firebase.ai(backend = GenerativeBackend.googleAI())
+            .generativeModel(
+                modelName = BuildConfig.CLOUD_MODEL,
+                tools = listOf(Tool.functionDeclarations(decls)),
+                onDeviceConfig = OnDeviceConfig(mode = InferenceMode.ONLY_IN_CLOUD),
+            )
+    }
+
+    /**
+     * Chat lane 3. One request, no chat session, no automatic function loop, and no function result is ever sent
+     * back: the call is read here and run on the phone. The prompt comes from ChatPrompts.cloud only.
+     */
+    suspend fun askCloudTool(prompt: String): ToolReply {
+        if (!configured) return ToolReply(null, "", Source.NONE, Warm.NOT_SET_UP)
+        return try {
+            val r = cloudWithTools.generateContent(prompt)
+            val fc = r.functionCalls.firstOrNull()
+            if (fc != null) ToolReply(ToolCall(fc.name, fc.args.mapValues { it.value.toString().trim('"') }), "", Source.CLOUD)
+            else ToolReply(null, r.text?.trim().orEmpty(), Source.CLOUD)
+        } catch (e: Exception) { ToolReply(null, "", Source.NONE, Warm.CANT_REACH) }
     }
 
     /** Rewords an insight in Pomo's voice on the phone. Null if there is no on-device model. */

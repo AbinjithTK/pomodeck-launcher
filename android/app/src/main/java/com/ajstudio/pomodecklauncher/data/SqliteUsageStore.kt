@@ -4,6 +4,11 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import com.ajstudio.pomodecklauncher.chat.AppLimit
+import com.ajstudio.pomodecklauncher.chat.ChatMessage
+import com.ajstudio.pomodecklauncher.chat.ChatStore
+import com.ajstudio.pomodecklauncher.chat.ChatThread
+import com.ajstudio.pomodecklauncher.chat.LimitStore
 import com.ajstudio.pomodecklauncher.domain.Days
 import com.ajstudio.pomodecklauncher.domain.NewStep
 import com.ajstudio.pomodecklauncher.domain.Schema
@@ -37,7 +42,7 @@ import com.ajstudio.pomodecklauncher.domain.UsageStore
  * and is excluded from cloud backup.
  */
 class SqliteUsageStore private constructor(context: Context) :
-    SQLiteOpenHelper(context, "usage.db", null, Schema.VERSION), UsageStore, MemoryStore, HelperStore, TaskStore, LayoutStorage {
+    SQLiteOpenHelper(context, "usage.db", null, Schema.VERSION), UsageStore, MemoryStore, HelperStore, TaskStore, LayoutStorage, ChatStore, LimitStore {
 
     companion object {
         @Volatile private var instance: SqliteUsageStore? = null
@@ -63,6 +68,82 @@ class SqliteUsageStore private constructor(context: Context) :
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         Schema.upgrade(oldVersion, newVersion).forEach { db.execSQL(it) }
     }
+    // --- ChatStore ---
+    override fun threads(): List<ChatThread> =
+        readableDatabase.rawQuery("SELECT id, title, updated_at FROM threads ORDER BY updated_at DESC, id DESC", null).use { c ->
+            buildList { while (c.moveToNext()) add(ChatThread(c.getLong(0), c.getString(1), c.getLong(2))) }
+        }
+
+    override fun createThread(title: String, now: Long): Long {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val id = db.insert("threads", null, ContentValues().apply { put("title", title); put("updated_at", now) })
+            val old = db.rawQuery("SELECT id FROM threads ORDER BY updated_at DESC, id DESC LIMIT -1 OFFSET ?", arrayOf(ChatStore.MAX_THREADS.toString())).use { c ->
+                buildList { while (c.moveToNext()) add(c.getLong(0)) }
+            }
+            for (o in old) { db.delete("messages", "thread_id = ?", arrayOf(o.toString())); db.delete("threads", "id = ?", arrayOf(o.toString())) }
+            db.setTransactionSuccessful()
+            return id
+        } finally { db.endTransaction() }
+    }
+
+    override fun renameThread(id: Long, title: String) {
+        writableDatabase.update("threads", ContentValues().apply { put("title", title) }, "id = ?", arrayOf(id.toString()))
+    }
+
+    override fun deleteThread(id: Long) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.delete("messages", "thread_id = ?", arrayOf(id.toString())); db.delete("threads", "id = ?", arrayOf(id.toString()))
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+    }
+
+    override fun deleteAllThreads() {
+        val db = writableDatabase
+        db.delete("messages", null, null); db.delete("threads", null, null)
+    }
+
+    override fun messages(threadId: Long): List<ChatMessage> =
+        readableDatabase.rawQuery("SELECT id, thread_id, role, text, card_json, at FROM messages WHERE thread_id = ? ORDER BY id", arrayOf(threadId.toString())).use { c ->
+            buildList { while (c.moveToNext()) add(ChatMessage(c.getLong(0), c.getLong(1), c.getString(2), c.getString(3), c.getString(4), c.getLong(5))) }
+        }
+
+    override fun addMessage(threadId: Long, role: String, text: String, cardJson: String?, now: Long): Long {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val id = db.insert("messages", null, ContentValues().apply {
+                put("thread_id", threadId); put("role", role); put("text", text); put("card_json", cardJson); put("at", now)
+            })
+            db.update("threads", ContentValues().apply { put("updated_at", now) }, "id = ?", arrayOf(threadId.toString()))
+            db.execSQL("DELETE FROM messages WHERE thread_id = ? AND id NOT IN (SELECT id FROM messages WHERE thread_id = ? ORDER BY id DESC LIMIT ?)",
+                arrayOf<Any>(threadId, threadId, ChatStore.MAX_MESSAGES))
+            db.setTransactionSuccessful()
+            return id
+        } finally { db.endTransaction() }
+    }
+
+    override fun updateMessage(id: Long, text: String, cardJson: String?) {
+        writableDatabase.update("messages", ContentValues().apply { put("text", text); put("card_json", cardJson) }, "id = ?", arrayOf(id.toString()))
+    }
+
+    // --- LimitStore ---
+    override fun limits(): List<AppLimit> =
+        readableDatabase.rawQuery("SELECT pkg, minutes_per_day, enabled FROM limits ORDER BY pkg", null).use { c ->
+            buildList { while (c.moveToNext()) add(AppLimit(c.getString(0), c.getInt(1), c.getInt(2) == 1)) }
+        }
+
+    override fun setLimit(pkg: String, minutes: Int, enabled: Boolean) {
+        writableDatabase.insertWithOnConflict("limits", null, ContentValues().apply {
+            put("pkg", pkg); put("minutes_per_day", minutes); put("enabled", if (enabled) 1 else 0)
+        }, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    override fun removeLimit(pkg: String) { writableDatabase.delete("limits", "pkg = ?", arrayOf(pkg)) }
+
     // --- LayoutStorage (home arrangement) ---
     override fun layoutGet(k: String): String? =
         readableDatabase.rawQuery("SELECT v FROM layout WHERE k = ?", arrayOf(k)).use { if (it.moveToFirst()) it.getString(0) else null }
@@ -238,7 +319,7 @@ class SqliteUsageStore private constructor(context: Context) :
         val db = writableDatabase
         db.beginTransaction()
         try {
-            for (t in listOf("events", "dodges", "haunted", "insights")) db.delete(t, null, null)
+            for (t in listOf("events", "dodges", "haunted", "insights") + Schema.AGENT_TABLES) db.delete(t, null, null)
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
     }

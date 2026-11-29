@@ -5,7 +5,7 @@ package com.ajstudio.pomodecklauncher.domain
  * existing is dropped or rewritten, so an upgrade keeps all data. Pure, so a test can check it.
  */
 object Schema {
-    const val VERSION = 5
+    const val VERSION = 6
 
     /** The home arrangement: a few key and text rows (see data/LayoutStore.kt). */
     private val layout = "CREATE TABLE IF NOT EXISTS layout(k TEXT PRIMARY KEY, v TEXT NOT NULL)"
@@ -23,12 +23,26 @@ object Schema {
         "CREATE INDEX IF NOT EXISTS task_steps_task ON task_steps(task_id, idx)",
     )
 
+    /** v1.3: chat threads and messages (cards kept as JSON), per-app daily limits, and the ghost spot per haunted app. */
+    private val agent = listOf(
+        "CREATE TABLE IF NOT EXISTS threads(id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, updated_at INTEGER NOT NULL)",
+        "CREATE TABLE IF NOT EXISTS messages(id INTEGER PRIMARY KEY AUTOINCREMENT, thread_id INTEGER NOT NULL, role TEXT NOT NULL, " +
+            "text TEXT NOT NULL, card_json TEXT, at INTEGER NOT NULL)",
+        "CREATE INDEX IF NOT EXISTS messages_thread ON messages(thread_id, id)",
+        "CREATE TABLE IF NOT EXISTS limits(pkg TEXT PRIMARY KEY, minutes_per_day INTEGER NOT NULL, enabled INTEGER NOT NULL)",
+        "CREATE TABLE IF NOT EXISTS haunt_spot(pkg TEXT PRIMARY KEY, slot INTEGER NOT NULL)",
+    )
+
+    /** Tables that hold what the person said or set in v1.3. "Delete everything" clears each of them. */
+    val AGENT_TABLES = listOf("messages", "threads", "limits", "haunt_spot")
+
     /** Statements that bring a database at [old] up to [new]. Version 1 is created by onCreate itself. */
     fun upgrade(old: Int, new: Int = VERSION): List<String> = buildList {
         if (old < 2 && new >= 2) add(memories)
         if (old < 3 && new >= 3) add(helpers)
         if (old < 4 && new >= 4) addAll(tasks)
         if (old < 5 && new >= 5) add(layout)
+        if (old < 6 && new >= 6) addAll(agent)
     }
 
     /** What a fresh install adds on top of the version 1 tables. */

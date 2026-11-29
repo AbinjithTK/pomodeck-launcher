@@ -22,8 +22,8 @@ android {
         applicationId = "com.ajstudio.pomodecklauncher"
         minSdk = 26
         targetSdk = 36
-        versionCode = 13
-        versionName = "1.2"
+        versionCode = 14
+        versionName = "1.3"
         buildConfigField("String", "FB_PROJECT_ID", prop("firebase.projectId"))
         buildConfigField("String", "FB_APP_ID", prop("firebase.appId"))
         buildConfigField("String", "FB_API_KEY", prop("firebase.apiKey"))
@@ -88,6 +88,8 @@ dependencies {
     implementation("com.google.firebase:firebase-ai:18.2.0")
     implementation("com.google.firebase:firebase-ai-ondevice:16.0.0-beta08")
     implementation("com.google.firebase:firebase-appcheck-debug:20.1.0")
+    // FunctionCallPart.args is a map of JsonElement, so the compiler needs this on the classpath.
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1")
 
     // Pomo's face (the Rive mascot file is res/raw/pomo.riv).
     implementation("app.rive:rive-android:11.17.0")
@@ -96,5 +98,7 @@ dependencies {
     implementation("androidx.work:work-runtime-ktx:2.10.1")
 
     testImplementation("junit:junit:4.13.2")
+    // android.jar only has stubs for org.json, so JVM tests bring the real classes.
+    testImplementation("org.json:json:20180813")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
 }

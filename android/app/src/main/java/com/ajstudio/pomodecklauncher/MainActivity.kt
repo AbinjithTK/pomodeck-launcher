@@ -20,6 +20,7 @@ import com.ajstudio.pomodecklauncher.ui.HomeScreen
 
 class MainActivity : ComponentActivity() {
     private val vm: HomeViewModel by viewModels()
+    private val chatVm: com.ajstudio.pomodecklauncher.chat.ChatViewModel by viewModels()
 
     private val notifPermission = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {
         vm.notificationsAnswered(it)
@@ -42,12 +43,17 @@ class MainActivity : ComponentActivity() {
         setContent {
             val state by vm.state.collectAsStateWithLifecycle()
             var deckOpen by remember { mutableStateOf(false) }
+            var chatOpen by remember { mutableStateOf(false) }
+            androidx.compose.runtime.DisposableEffect(Unit) {
+                vm.onOpenChat = { chatOpen = true }
+                onDispose { vm.onOpenChat = null }
+            }
             // A launcher has nowhere to go "back" to; Back just closes Pomo's bubble.
-            BackHandler(enabled = !deckOpen) { if (state.editing) vm.setEditing(false) else vm.dismiss() }
+            BackHandler(enabled = !deckOpen && !chatOpen) { if (state.editing) vm.setEditing(false) else vm.dismiss() }
             ProvideTextStyle(TextStyle(fontFamily = Sans)) {
             HomeScreen(
                 state = state,
-                onLaunch = { Apps.launch(this, it) },
+                onLaunch = vm::launch,
                 onLongPress = vm::longPress,
                 onTapHaunted = vm::tapHaunted,
                 onAction = vm::act,
@@ -62,6 +68,11 @@ class MainActivity : ComponentActivity() {
                 edit = remember { com.ajstudio.pomodecklauncher.home.EditActions(start = { vm.setEditing(true) }, commit = vm::commitLayout, undo = vm::undoLayout, done = { vm.setEditing(false) }, caps = vm::setCaps) },
             )
             if (deckOpen) DeckScreen(vm, onClose = { deckOpen = false })
+            if (chatOpen) com.ajstudio.pomodecklauncher.chat.ChatScreen(chatVm, onClose = {
+                chatOpen = false
+                // The chat can move apps, change the goal or start a task: show them.
+                vm.refreshApps(); vm.reloadGoal(); vm.runTasks()
+            })
             }
         }
     }
