@@ -400,6 +400,12 @@ class SqliteUsageStore private constructor(context: Context) :
         writableDatabase.insertWithOnConflict("meta", null, ContentValues().apply { put("k", key); put("v", value) }, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
+    override fun clearMeta(prefix: String) {
+        // Escape LIKE wildcards so the prefix is matched literally.
+        val p = prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        writableDatabase.delete("meta", "k LIKE ? ESCAPE '\\'", arrayOf("$p%"))
+    }
+
     override fun prune(before: Long) {
         writableDatabase.delete("events", "ts < ?", arrayOf(before.toString()))
         writableDatabase.delete("insights", "at < ?", arrayOf((before - 60L * 86_400_000).toString()))

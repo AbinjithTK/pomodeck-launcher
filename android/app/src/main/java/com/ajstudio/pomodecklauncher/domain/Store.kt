@@ -15,6 +15,8 @@ interface UsageStore {
     fun latestInsights(limit: Int): List<Insight>
     fun meta(key: String): String?
     fun setMeta(key: String, value: String)
+    /** Delete every meta key that starts with [prefix]. */
+    fun clearMeta(prefix: String)
     /** Drop raw events older than [before]. */
     fun prune(before: Long)
     /** Delete all usage events, dodges, haunted apps and insights. Settings (meta) stay. */
@@ -39,6 +41,7 @@ class InMemoryStore : UsageStore {
     override fun latestInsights(limit: Int) = insights.sortedByDescending { it.first }.take(limit).map { it.second }
     override fun meta(key: String) = metaMap[key]
     override fun setMeta(key: String, value: String) { metaMap[key] = value }
+    override fun clearMeta(prefix: String) { metaMap.keys.removeAll { it.startsWith(prefix) } }
     override fun prune(before: Long) { ev.removeAll { it.ts < before } }
     override fun wipe() { ev.clear(); dg.clear(); haunt.clear(); insights.clear() }
 }

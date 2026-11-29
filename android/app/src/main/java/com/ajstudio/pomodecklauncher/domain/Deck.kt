@@ -79,11 +79,17 @@ object PrivacyCopy {
     )
 }
 
+/** Stop haunting one app. Only that app's haunt and ghost spot go; the others stay. */
+object HauntStop {
+    fun one(pkg: String, usage: UsageStore, spots: HauntSpotStore) { usage.setHaunted(pkg, false); spots.clearSpot(pkg) }
+}
+
 /** "Delete everything on this phone". */
 object DeleteAll {
     fun run(mem: MemoryStore, usage: UsageStore, helpers: HelperStore, tasks: TaskStore) {
         mem.clearAll()
         usage.wipe()
+        usage.clearMeta("peek.")
         helpers.clearHelpers()
         tasks.clearTasks()
     }

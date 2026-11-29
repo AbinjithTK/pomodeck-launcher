@@ -658,13 +658,12 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun setHaunted(app: AppEntry, on: Boolean) {
         val pkg = app.component.packageName
-        store.setHaunted(pkg, on)
-        if (!on) { tracker.wake(pkg); spotStore.clearSpot(pkg) }
+        if (on) store.setHaunted(pkg, true) else { com.ajstudio.pomodecklauncher.domain.HauntStop.one(pkg, store, spotStore); tracker.wake(pkg) }
         insight = null
         speech.dismiss(Kind.NOTICE)
         _state.value = _state.value.copy(haunted = store.haunted(), spots = spotStore.spots())
         say(
-            if (on) "${app.label} is haunted now. Tap it and see. Long-press opens it straight away."
+            if (on) com.ajstudio.pomodecklauncher.ui.HauntCopy.on(app.label)
             else "${app.label} is back to normal.",
             Kind.REACTION, mood = if (on) Mood.SPOOKY else Mood.HAPPY, ttlMs = 5_000,
         )
