@@ -1,0 +1,401 @@
+package com.ajstudio.pomodecklauncher.overlay
+
+import android.animation.ValueAnimator
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ServiceInfo
+import android.content.res.Configuration
+import android.graphics.Color
+import android.graphics.Outline
+import android.graphics.PixelFormat
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.os.Build
+import android.os.IBinder
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewOutlineProvider
+import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import app.rive.runtime.kotlin.RiveAnimationView
+import app.rive.runtime.kotlin.core.Fit
+import app.rive.runtime.kotlin.core.Loop
+import com.ajstudio.pomodecklauncher.MainActivity
+import com.ajstudio.pomodecklauncher.R
+import com.ajstudio.pomodecklauncher.data.SqliteUsageStore
+import kotlin.math.roundToInt
+
+/**
+ * The floating Pomo. Runs only after the person turns it on in the Deck. One small window for the face,
+ * a thin red line window when tucked, and a small ask window while typing. No app names are read here.
+ * Plain views are used so no Compose lifecycle owners are needed in a service.
+ */
+class PomoOverlayService : Service() {
+    private lateinit var wm: WindowManager
+    private val store by lazy { SqliteUsageStore.get(this) }
+    private val dp get() = resources.displayMetrics.density
+    private val sizePx get() = (56 * dp).roundToInt()
+    private val screenW get() = resources.displayMetrics.widthPixels
+    private val screenH get() = resources.displayMetrics.heightPixels
+
+    private var bubble: FrameLayout? = null
+    private var bubbleLp: WindowManager.LayoutParams? = null
+    private var rive: RiveAnimationView? = null
+    private var line: FrameLayout? = null
+    private var ask: LinearLayout? = null
+    private var anim: ValueAnimator? = null
+    private var side = EdgeSide.RIGHT
+    private var topPx = 0
+    private var tucked = false
+    private var screenOn = true
+
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            screenOn = i.action != Intent.ACTION_SCREEN_OFF
+            if (!screenOn) { removeAsk(); pauseRive() } else if (!tucked) playRive("sleep")
+        }
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        running = true
+        side = if (store.meta(OverlayState.KEY_SIDE) == "L") EdgeSide.LEFT else EdgeSide.RIGHT
+        topPx = store.meta(OverlayState.KEY_Y)?.toIntOrNull() ?: (screenH * 0.55f).toInt()
+        ContextCompat.registerReceiver(
+            this, screenReceiver,
+            IntentFilter().apply { addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_SCREEN_ON) },
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_HIDE -> { store.setMeta(OverlayState.KEY_ON, "0"); stopNow(); return START_NOT_STICKY }
+            ACTION_HIDE_TODAY -> { store.setMeta(OverlayState.KEY_HIDE_UNTIL, OverlayControl.midnight(System.currentTimeMillis()).toString()); stopNow(); return START_NOT_STICKY }
+            ACTION_SHOW -> { if (tucked) pullOut(); return START_NOT_STICKY }
+        }
+        ServiceCompat.startForeground(this, NOTIF_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        if (!OverlayControl.canDraw(this)) { store.setMeta(OverlayState.KEY_ON, "0"); stopNow(); return START_NOT_STICKY }
+        store.setMeta(OverlayState.KEY_ALIVE, "1")
+        if (bubble == null && line == null) showBubble(startOffEdge = false)
+        return START_NOT_STICKY
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (tucked) { removeLine(); showLine() } else bubbleLp?.let {
+            it.x = OverlayMath.restLeft(side, sizePx.toFloat(), screenW.toFloat()).roundToInt()
+            it.y = clampTop(topPx); bubble?.let { v -> runCatching { wm.updateViewLayout(v, it) } }
+        }
+    }
+
+    override fun onDestroy() {
+        running = false
+        runCatching { unregisterReceiver(screenReceiver) }
+        anim?.cancel()
+        removeAsk(); removeBubble(); removeLine()
+        super.onDestroy()
+    }
+
+    /** A clean stop: the alive mark goes to 0 so the launcher knows the phone did not kill us. */
+    private fun stopNow() {
+        store.setMeta(OverlayState.KEY_ALIVE, "0")
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    // --- Bubble ---
+
+    private fun params(w: Int, h: Int, focusable: Boolean = false) = WindowManager.LayoutParams(
+        w, h, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+        (if (focusable) 0 else WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) or
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+            WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+        PixelFormat.TRANSLUCENT,
+    ).apply { gravity = Gravity.TOP or Gravity.START }
+
+    private fun clampTop(t: Int) = OverlayMath.clampTop(
+        t.toFloat(), sizePx.toFloat(), screenH.toFloat(), 24 * dp, 48 * dp,
+    ).roundToInt()
+
+    private fun showBubble(startOffEdge: Boolean) {
+        tucked = false
+        val size = sizePx
+        val root = FrameLayout(this).apply {
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(FACE_BACK); setStroke((2 * dp).roundToInt(), Color.parseColor("#2A3140")) }
+            clipToOutline = true
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(v: View, o: Outline) { o.setOval(0, 0, v.width, v.height) }
+            }
+            contentDescription = "Pomo. Tap to ask, drag to move."
+        }
+        // The Rive view swallows touches, so a plain view on top takes the taps and drags.
+        val face = runCatching {
+            RiveAnimationView(android.view.ContextThemeWrapper(this, R.style.Theme_PomoLauncher)).apply {
+                setRiveResource(R.raw.pomo, artboardName = "Pomo", autoplay = false, fit = Fit.COVER)
+            }
+        }.getOrNull()
+        rive = face
+        if (face != null) root.addView(face, FrameLayout.LayoutParams((size * 1.3f).roundToInt(), (size * 1.3f).roundToInt(), Gravity.CENTER))
+        else root.addView(View(this).apply { background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(RED) } },
+            FrameLayout.LayoutParams((size * 0.7f).roundToInt(), (size * 0.7f).roundToInt(), Gravity.CENTER))
+        val touch = View(this)
+        root.addView(touch, FrameLayout.LayoutParams(size, size))
+
+        val lp = params(size, size).apply {
+            x = if (startOffEdge) OverlayMath.tuckedLeft(side, size.toFloat(), screenW.toFloat()).roundToInt()
+            else OverlayMath.restLeft(side, size.toFloat(), screenW.toFloat()).roundToInt()
+            y = clampTop(topPx)
+        }
+        bubble = root; bubbleLp = lp
+        DragTouch(
+            touch,
+            onDrag = { dx, dy ->
+                anim?.cancel()
+                lp.x += dx.roundToInt(); lp.y = clampTop(lp.y + dy.roundToInt()); topPx = lp.y
+                runCatching { wm.updateViewLayout(root, lp) }
+            },
+            onTap = { toggleAsk() },
+            onRelease = { vx, _ -> release(vx) },
+            onStart = { removeAsk() },
+        )
+        runCatching { wm.addView(root, lp) }
+        if (screenOn) playRive("sleep")
+        if (startOffEdge) springIn()
+    }
+
+    private fun release(vx: Float) {
+        val lp = bubbleLp ?: return
+        val size = sizePx.toFloat()
+        side = OverlayMath.nearestSide(lp.x.toFloat(), size, screenW.toFloat())
+        if (OverlayMath.shouldTuck(lp.x.toFloat(), size, screenW.toFloat(), vx, FLING * dp)) { tuck(); return }
+        val to = OverlayMath.restLeft(side, size, screenW.toFloat())
+        anim = animateEase(lp.x.toFloat(), to, 280, onUpdate = { setBubbleX(it) }, onEnd = { saveSpot() })
+    }
+
+    private fun setBubbleX(x: Float) {
+        val lp = bubbleLp ?: return; val v = bubble ?: return
+        lp.x = x.roundToInt(); runCatching { wm.updateViewLayout(v, lp) }
+    }
+
+    private fun saveSpot() {
+        store.setMeta(OverlayState.KEY_SIDE, if (side == EdgeSide.LEFT) "L" else "R")
+        store.setMeta(OverlayState.KEY_Y, topPx.toString())
+    }
+
+    // --- Red line ---
+
+    private fun tuck() {
+        removeAsk()
+        val lp = bubbleLp ?: return
+        val to = OverlayMath.tuckedLeft(side, sizePx.toFloat(), screenW.toFloat())
+        anim?.cancel()
+        anim = animateEase(lp.x.toFloat(), to, 200, onUpdate = { setBubbleX(it) }, onEnd = {
+            saveSpot()
+            removeBubble()   // stops the Rive view too
+            tucked = true
+            showLine()
+            refreshNotification()
+        })
+    }
+
+    private fun showLine() {
+        val w = (OverlayMath.LINE_TOUCH_DP * dp).roundToInt()
+        val h = sizePx
+        val bar = View(this).apply {
+            background = GradientDrawable().apply { setColor(RED); cornerRadius = 2 * dp }
+        }
+        val drawn = (OverlayMath.LINE_DRAWN_DP * dp).roundToInt()
+        val root = FrameLayout(this).apply {
+            contentDescription = "Bring Pomo back"
+            isClickable = true
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+            addView(bar, FrameLayout.LayoutParams(drawn, h, if (side == EdgeSide.LEFT) Gravity.START else Gravity.END))
+            setOnClickListener { pullOut() }
+        }
+        val lp = params(w, h).apply {
+            x = if (side == EdgeSide.LEFT) 0 else screenW - w
+            y = clampTop(topPx)
+        }
+        line = root
+        runCatching { wm.addView(root, lp) }
+    }
+
+    private fun pullOut() {
+        if (!tucked) return
+        removeLine()
+        showBubble(startOffEdge = true)
+        refreshNotification()
+    }
+
+    private fun springIn() {
+        val lp = bubbleLp ?: return
+        val from = lp.x.toFloat()
+        val to = OverlayMath.restLeft(side, sizePx.toFloat(), screenW.toFloat())
+        anim?.cancel()
+        anim = animateEase(from, to, 520, interpolator = android.view.animation.Interpolator { OverlayMath.spring(it) },
+            onUpdate = { setBubbleX(it) }, onEnd = { saveSpot() })
+    }
+
+    // --- Ask bubble ---
+
+    private fun toggleAsk() { if (ask != null) removeAsk() else showAsk() }
+
+    private fun showAsk() {
+        val lpB = bubbleLp ?: return
+        val pad = (12 * dp).roundToInt()
+        val field = EditText(this).apply {
+            hint = "Open an app, set a timer, ask..."
+            setTextColor(Color.parseColor("#040507")); setHintTextColor(Color.parseColor("#5B6472"))
+            textSize = 14f; setSingleLine(); imeOptions = EditorInfo.IME_ACTION_SEND
+            background = GradientDrawable().apply { setColor(Color.WHITE); cornerRadius = 14 * dp; setStroke((1 * dp).roundToInt(), Color.parseColor("#D3D7DD")) }
+            setPadding(pad, pad, pad, pad)
+        }
+        fun send() {
+            val t = field.text.toString().trim()
+            if (t.isEmpty()) return
+            removeAsk()
+            handOff(t)
+        }
+        val sendBtn = TextView(this).apply {
+            text = "Send"; textSize = 14f; setTypeface(typeface, Typeface.BOLD)
+            setTextColor(Color.parseColor("#02140B")); gravity = Gravity.CENTER
+            background = GradientDrawable().apply { setColor(GREEN); cornerRadius = 99 * dp }
+            setPadding((18 * dp).roundToInt(), pad, (18 * dp).roundToInt(), pad)
+            isClickable = true; setOnClickListener { send() }
+        }
+        field.setOnEditorActionListener { _, id, _ -> if (id == EditorInfo.IME_ACTION_SEND) { send(); true } else false }
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            addView(field, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(sendBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = (8 * dp).roundToInt() })
+        }
+        val root = object : LinearLayout(this) {
+            override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+                if (e.keyCode == KeyEvent.KEYCODE_BACK && e.action == KeyEvent.ACTION_UP) { removeAsk(); return true }
+                return super.dispatchKeyEvent(e)
+            }
+            override fun onTouchEvent(e: MotionEvent): Boolean {
+                if (e.action == MotionEvent.ACTION_OUTSIDE) removeAsk()
+                return super.onTouchEvent(e)
+            }
+        }.apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply { setColor(Color.parseColor("#E8EAED")); cornerRadius = 22 * dp }
+            setPadding(pad, pad, pad, pad)
+            contentDescription = "Ask Pomo"
+            addView(TextView(context).apply {
+                text = "What do you need?"; textSize = 15f; setTypeface(typeface, Typeface.BOLD)
+                setTextColor(Color.parseColor("#040507")); setPadding(0, 0, 0, (8 * dp).roundToInt())
+            })
+            addView(row)
+        }
+        val w = minOf(screenW - (24 * dp).roundToInt(), (300 * dp).roundToInt())
+        val lp = params(w, WindowManager.LayoutParams.WRAP_CONTENT, focusable = true).apply {
+            flags = flags or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN or WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE
+            x = ((screenW - w) / 2f).roundToInt()
+            val below = lpB.y + sizePx + (8 * dp).roundToInt()
+            y = if (below + 130 * dp < screenH / 2) below else (24 * dp).roundToInt().coerceAtLeast(lpB.y - (130 * dp).roundToInt())
+        }
+        ask = root
+        runCatching { wm.addView(root, lp) }
+        playRive("work")
+        field.requestFocus()
+    }
+
+    private fun removeAsk() {
+        ask?.let { v -> runCatching { wm.removeViewImmediate(v) } }
+        ask = null
+        if (!tucked && screenOn) playRive("sleep")
+    }
+
+    /** The launcher's own ask path takes it from here, with the same cloud consent rules. */
+    private fun handOff(text: String) {
+        startActivity(
+            Intent(this, MainActivity::class.java)
+                .putExtra(EXTRA_ASK, text)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        )
+    }
+
+    // --- Rive ---
+
+    private fun playRive(clip: String) { runCatching { rive?.let { it.stop(); it.play(clip, Loop.LOOP) } } }
+    private fun pauseRive() { runCatching { rive?.stop() } }
+
+    private fun removeBubble() {
+        pauseRive()
+        bubble?.let { v -> runCatching { wm.removeViewImmediate(v) } }
+        bubble = null; bubbleLp = null; rive = null
+    }
+
+    private fun removeLine() {
+        line?.let { v -> runCatching { wm.removeViewImmediate(v) } }
+        line = null
+    }
+
+    // --- Notification ---
+
+    private fun action(name: String, label: String, code: Int): NotificationCompat.Action {
+        val pi = PendingIntent.getService(
+            this, code, Intent(this, PomoOverlayService::class.java).setAction(name),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        return NotificationCompat.Action.Builder(0, label, pi).build()
+    }
+
+    private fun notification(): Notification {
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, "Pomo on top", NotificationManager.IMPORTANCE_LOW))
+        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val b = NotificationCompat.Builder(this, CHANNEL)
+            .setSmallIcon(R.drawable.ic_launcher_fg)
+            .setContentTitle(OverlayCopy.NOTIF_TITLE).setContentText(OverlayCopy.NOTIF_TEXT)
+            .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+        if (tucked) b.addAction(action(ACTION_SHOW, "Show Pomo", 3))
+        b.addAction(action(ACTION_HIDE, "Hide Pomo", 1)).addAction(action(ACTION_HIDE_TODAY, "Hide for today", 2))
+        return b.build()
+    }
+
+    private fun refreshNotification() {
+        runCatching { getSystemService(NotificationManager::class.java).notify(NOTIF_ID, notification()) }
+    }
+
+    companion object {
+        const val ACTION_HIDE = "com.ajstudio.pomodecklauncher.overlay.HIDE"
+        const val ACTION_HIDE_TODAY = "com.ajstudio.pomodecklauncher.overlay.HIDE_TODAY"
+        const val ACTION_SHOW = "com.ajstudio.pomodecklauncher.overlay.SHOW"
+        const val EXTRA_ASK = "pomo_ask_text"
+        private const val CHANNEL = "pomo-overlay"
+        private const val NOTIF_ID = 4102
+        private const val FLING = 900f  // dp per second toward an edge
+        private val FACE_BACK = Color.parseColor("#101119")
+        private val RED = Color.parseColor("#D03535")
+        private val GREEN = Color.parseColor("#05EC8C")
+
+        /** Process-local: false again after the phone kills the process, which is how a kill is noticed. */
+        @Volatile var running = false
+    }
+}

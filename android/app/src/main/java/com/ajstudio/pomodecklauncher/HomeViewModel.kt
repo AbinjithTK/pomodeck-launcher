@@ -45,6 +45,8 @@ import com.ajstudio.pomodecklauncher.domain.HauntLines
 import com.ajstudio.pomodecklauncher.domain.HauntTracker
 import com.ajstudio.pomodecklauncher.domain.Insight
 import com.ajstudio.pomodecklauncher.domain.Kind
+import com.ajstudio.pomodecklauncher.overlay.OverlayControl
+import com.ajstudio.pomodecklauncher.overlay.OverlayState
 import com.ajstudio.pomodecklauncher.domain.Learning
 import com.ajstudio.pomodecklauncher.domain.MemKind
 import com.ajstudio.pomodecklauncher.domain.Recall
@@ -103,6 +105,8 @@ data class DeckState(
     val learn: Boolean = true,
     val usageAccess: Boolean = false,
     val tasks: List<TaskView> = emptyList(),
+    /** "Show Pomo over other apps" is on. */
+    val overlay: Boolean = false,
 )
 
 class HomeViewModel(app: Application) : AndroidViewModel(app) {
@@ -248,6 +252,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     private var homeVisits = 0
     fun onHomeShown() {
         homeVisits++
+        overlayCheck()
         val now = System.currentTimeMillis()
         viewModelScope.launch { checkHelpers() }
         runTasks()
@@ -471,6 +476,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 DeckState(
                     helpers = store.helpers(), memory = MemoryView.groups(store.all()), counts = DataCounts.of(store, store, store),
                     learn = LearnSwitch.isOn(store::meta), usageAccess = Ghosts.hasAccess(ctx), tasks = taskViews(),
+                    overlay = OverlayState.isOn(store::meta),
                 )
             }
         }
@@ -491,6 +497,16 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     fun forgetMemory(id: Long) = deckWork { store.remove(id) }
     fun setLearn(on: Boolean) = deckWork { store.setMeta(LearnSwitch.KEY, if (on) "1" else "0") }
     fun openUsageAccess() = ctx.startActivity(Ghosts.accessIntent(ctx))
+
+    // Floating Pomo (overlay/). Off until the person turns it on.
+    fun setOverlay(on: Boolean) = deckWork {
+        if (on) OverlayControl.turnOn(ctx, store) else OverlayControl.turnOff(ctx, store)
+    }
+    private fun overlayCheck() = viewModelScope.launch {
+        val line = withContext(Dispatchers.IO) { OverlayControl.onHomeShown(ctx, store) }
+        if (line != null) say(line, Kind.REACTION, mood = Mood.CALM, ttlMs = 12_000)
+        refreshDeck()
+    }
 
     /** "Delete everything on this phone": memories, usage, insights, dodges, haunted apps and helpers. */
     fun deleteAll() {

@@ -421,6 +421,30 @@ private fun MemoryPage(deck: DeckState, vm: HomeViewModel) {
 
 // --- Privacy ---
 
+/** Opt-in switches for Pomo. The floating Pomo is off until the person turns it on here. */
+@Composable
+private fun PomoSwitchesSection(deck: DeckState, vm: HomeViewModel) {
+    var askedPermission by remember { mutableStateOf(false) }
+    val maker = android.os.Build.MANUFACTURER.lowercase()
+    val xiaomi = maker.contains("xiaomi") || maker.contains("redmi") || maker.contains("poco")
+    Label("Pomo switches")
+    Card {
+        ValueRow(com.ajstudio.pomodecklauncher.overlay.OverlayCopy.SWITCH_TITLE) {
+            Toggle(deck.overlay) { askedPermission = it; vm.setOverlay(it) }
+        }
+        Body(if (deck.overlay) com.ajstudio.pomodecklauncher.overlay.OverlayCopy.SWITCH_ON else com.ajstudio.pomodecklauncher.overlay.OverlayCopy.SWITCH_OFF, TextMuted, 13)
+        if (askedPermission && !deck.overlay) {
+            Spacer(Modifier.height(8.dp))
+            Body(com.ajstudio.pomodecklauncher.overlay.OverlayCopy.ASK_PERMISSION, TextMuted, 13)
+        }
+        if (xiaomi) {
+            Spacer(Modifier.height(8.dp))
+            Body(com.ajstudio.pomodecklauncher.overlay.OverlayCopy.PHONE_STEPS, TextMuted, 13)
+        }
+    }
+}
+
+
 @Composable
 private fun PrivacyPage(deck: DeckState, vm: HomeViewModel) {
     var confirm by remember { mutableStateOf(false) }
@@ -452,6 +476,7 @@ private fun PrivacyPage(deck: DeckState, vm: HomeViewModel) {
                 Text(if (deck.usageAccess) "Manage" else "Turn on", fontFamily = Mono, fontSize = 12.sp, color = Green)
             }
         }
+        PomoSwitchesSection(deck, vm)
         Spacer(Modifier.height(28.dp))
         PillButton("Delete everything on this phone", primary = false) { confirm = true }
     }

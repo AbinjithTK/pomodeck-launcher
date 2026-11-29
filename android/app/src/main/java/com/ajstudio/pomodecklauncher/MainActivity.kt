@@ -56,11 +56,25 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        takeOverlayAsk(intent)
+    }
+
+    /** Text typed in the floating Pomo goes through the same ask path as the home bubble. */
+    private fun takeOverlayAsk(intent: android.content.Intent?) {
+        val t = intent?.getStringExtra(com.ajstudio.pomodecklauncher.overlay.PomoOverlayService.EXTRA_ASK) ?: return
+        intent.removeExtra(com.ajstudio.pomodecklauncher.overlay.PomoOverlayService.EXTRA_ASK)
+        vm.submit(t)
+    }
+
     override fun onResume() {
         super.onResume()
         // On-device inference only runs while the app is in the foreground, which is
         // exactly when a launcher is showing. Prepare Pomo's line here.
         vm.onHomeShown()
         vm.refreshApps()
+        takeOverlayAsk(intent)
     }
 }
