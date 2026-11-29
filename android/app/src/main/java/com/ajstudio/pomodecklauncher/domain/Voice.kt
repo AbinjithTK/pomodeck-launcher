@@ -26,7 +26,8 @@ object VoiceCopy {
     const val LIVE_NOT_SET_UP = "Live voice isn't switched on in this copy yet."
 
     const val CHECKINS_TITLE = "Quiet check-ins"
-    const val CHECKINS_LINE = "On the phone: Pomo reads your usage here and picks a line by rules. Nothing goes to the cloud."
+    const val CHECKINS_LINE = "A few times a day Pomo looks at your usage on this phone and may leave one line for when you open home. Rules only: no cloud, no AI model, no notification unless you turned those on."
+    const val CHECKINS_OFF = "Off. Pomo will not look in on its own."
+    const val CHECKINS_NEEDS_ACCESS = "Needs Usage Access. Without it check-ins do nothing."
     const val CHIP_LINE = "The small chip on an answer shows where it really came from: on phone or cloud."
-    const val OVERLAY_LINE = "On the phone: the floating Pomo is drawn by this launcher. A question you type there follows the same ask rules, so it only leaves the phone when you tap Send."
 }

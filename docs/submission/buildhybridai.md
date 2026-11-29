@@ -2,7 +2,7 @@
 
 Repo: https://github.com/AbinjithTK/pomodeck-launcher
 Demo video: [VIDEO LINK HERE]
-Android APK: https://github.com/AbinjithTK/pomodeck-launcher/releases/latest
+Android APK (version 1.1): https://github.com/AbinjithTK/pomodeck-launcher/releases/latest
 Chrome demo page: web/nano in the repo
 
 ## Tagline
@@ -57,6 +57,9 @@ Goes to the cloud:
 - Goal text, for example "prepare for Friday's exam"
 - One typed question, only when the phone has no on-device model and you tap Send on it
 - Goal and step wording for cloud steps in Working on
+- Your voice, only while you have turned Live voice on. Pomo is told only who it is.
+
+Quiet check-ins never send anything.
 
 The Privacy page in the Deck shows real counts of what is stored and has one button to delete everything on the phone.
 
@@ -83,6 +86,30 @@ Pick an app you want to open less. Its icon slips away from the first two taps, 
 **One colour icons**
 Icons are drawn as one colour glyphs. Studies below link grayscale phones to less screen time.
 
+**Edit your home**
+Long-press empty space to drag icons, use five dock places and hide the Ask Pomo button. The Undo button names what it reverses, like "Undo hide Ask Pomo". Nothing moves unless you move it.
+
+**Pomo layout suggestion**
+With Usage Access on, Pomo may offer once a day to make page 1 calmer. It says each move in words, and you choose Apply or Not now. Apply can be undone. No app is hidden or removed.
+
+**Ghost hop**
+When you tap a haunted app, a see-through copy of its icon hops over its neighbours. The real icons stay where they are.
+
+**Moods and reading aloud**
+Pomo's face shows moods. With Speak replies on, the phone's own voice reads a reply and the mouth follows the words.
+
+**Live voice**
+Optional. Turn it on to talk with Pomo. The microphone is asked for only then. It is off every time the app starts.
+
+**Floating Pomo**
+Optional bubble over other apps. Drag it to an edge to tuck it into a thin red line.
+
+**Quiet check-ins**
+Optional. A few times a day Pomo reads your usage on the phone by rules and may leave one line for when you open home. Needs Usage Access.
+
+**Pomo switches**
+Speak replies, Live voice, Floating Pomo and Quiet check-ins sit together in the Deck on the Privacy page. All are off until you turn them on.
+
 **The Deck**
 Helpers, Look, Memory and Privacy in one place, opened by long press on Pomo or on empty home space.
 
@@ -100,7 +127,7 @@ These effects are modest, so we claim calm and control, not better sleep. They a
 
 - Kotlin and Jetpack Compose for the launcher.
 - Firebase AI Logic (firebase-ai 18.2.0) with firebase-ai-ondevice 16.0.0-beta08, App Check debug provider.
-- Plain Kotlin logic for the parser, memory, helpers, tasks and ghost rules, kept pure so it can be unit tested. 100 unit tests pass.
+- Plain Kotlin logic for the parser, memory, helpers, tasks and ghost rules, kept pure so it can be unit tested. 186 unit tests pass.
 - A local SQLite database with step by step upgrades that never drop data.
 - WorkManager wakes long tasks for the cloud and wait steps.
 - A Chrome page in web/nano uses the Firebase JS SDK with the same PREFER_ON_DEVICE setting and the same chip.
@@ -109,6 +136,8 @@ These effects are modest, so we claim calm and control, not better sleep. They a
 ### Honest status of on-device
 
 On-device was shown in Chrome on a PC through the web page, where the chip reads the SDK's inferenceSource. The Android test phone has no Gemini Nano. On that phone the same code takes the cloud path and the blue chip shows. The Android app is built to use Gemini Nano on phones that have it, with no change in the app.
+
+Version 1.1 uses the existing Pomo face. The new face file with full moods and mouth shapes is not in this release yet.
 
 ### Challenges
 
@@ -121,6 +150,7 @@ On-device was shown in Chrome on a PC through the web page, where the chip reads
 
 - Test on a phone with Gemini Nano and record the green chip on Android.
 - Slow open for apps you pick, with a short pause and a "Not now" button.
+- The new Pomo face with full moods and mouth shapes.
 - Ghost lines written by the on-device model.
 - An iOS version.
 

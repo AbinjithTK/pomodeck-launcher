@@ -9,9 +9,15 @@ Repo: https://github.com/AbinjithTK/pomodeck-launcher
 ## Features
 
 - **A normal home screen.** Paged app grid, a dock, one-colour glyph icons. Original icons are one switch away.
-- **Pomo, the side agent.** A floating Rive face that speaks in a speech bubble from the side. One or two warm sentences. Pomo asks, never orders. There is no chat box.
+- **Edit your home.** Long-press empty space. Drag icons, drop one on the dock (five places), hide the Ask Pomo button. The Undo button names what it reverses, like "Undo hide Ask Pomo". Nothing moves unless you move it.
+- **Pomo layout suggestion.** With Usage Access on, Pomo may offer once a day to make page 1 calmer, in words, with Apply and Not now. Apply can be undone. No app is hidden or removed.
+- **Pomo, the side agent.** A face that speaks in a speech bubble from the side. One or two warm sentences. Pomo asks, never orders. There is no chat box. The face shows moods, and replies can be read aloud with the mouth following the words.
+- **Floating Pomo.** An optional bubble over other apps. Drag it, tuck it to a thin red line, tap to bring it back. Off until you turn it on.
+- **Live voice.** Optional. Turn it on and talk with Pomo. It asks for the microphone only then, and your voice goes to the cloud while it is on. Off at every start.
+- **Quiet check-ins.** Optional. A few times a day Pomo looks at your usage on the phone, by rules only, and may leave one line for when you open home. No cloud, no model. Needs Usage Access. Off until you turn it on.
+- **Pomo switches.** One place in the Deck (Privacy page) for Speak replies, Live voice, Floating Pomo and Quiet check-ins, each with a plain line on what stays on the phone.
 - **Swipe-down search.** Find an app, or type an everyday request like "timer 25 min" or "remind me to call mum at 6". Pomo runs it.
-- **Haunted apps.** Pick an app you want to open less. It slips away from your finger twice, then opens. "Open anyway" is always there.
+- **Haunted apps.** Pick an app you want to open less. It slips away from your finger twice, then opens. A see-through copy of the icon hops over its neighbours (the real icons stay put). "Open anyway" is always there.
 - **Ghost apps.** With Usage Access on, an app unopened for 21 days fades into a ghost in its own spot. One tap still opens it.
 - **Local agents.** Small helpers on the phone read your usage and point out one thing at a time, such as how often you check an app or how late you stay on the phone.
 - **Pomo memory.** Say "remember: I like tea" or "forget tea". Pomo also learns which tips you accept. You can see, edit and delete all of it.
@@ -34,12 +40,15 @@ Repo: https://github.com/AbinjithTK/pomodeck-launcher
 - Usage data, notes and facts never leave the phone.
 - Typed asks try the on-device model first. If the phone has none, Pomo asks "Send just this question?" and only Send sends that one question, plus goal text, to the cloud.
 - Goal text powers the home line. Working on cloud steps send goal and step wording.
-- Usage Access and notifications are opt-in, and each is asked once.
+- Usage Access and notifications are opt-in, and each is asked once. Floating Pomo, Speak replies, Live voice and Quiet check-ins are off until you turn them on.
+- Live voice sends your voice to the cloud while it is on, and Pomo is told only who it is, never your usage, notes or goal. Quiet check-ins never send anything.
 - The Deck Privacy page shows real counts and has "Delete everything on this phone".
 
 ## Download
 
-Signed APK: https://github.com/AbinjithTK/pomodeck-launcher/releases/latest
+Signed APK (version 1.1): https://github.com/AbinjithTK/pomodeck-launcher/releases/latest
+
+Version 1.1 uses the existing Pomo face. The new face file with full moods and mouth shapes is not in this release yet, and the app picks it up automatically once it is added to a build.
 
 ## Build
 
@@ -73,7 +82,7 @@ Without a local model the page still answers from the cloud.
 The `.kiro/` folder is part of the repo.
 
 - **Steering** (`.kiro/steering/`): `product.md` holds the product rules, palette and Pomo's voice. `tech.md` holds the stack, build limits and the on-device prompt budget.
-- **Specs** (`.kiro/specs/`): requirements, design and tasks for ghost apps, haunted apps, local agents, Pomo memory, the Deck, Working on and the web Nano page. Tasks show what is done and what is still to check by hand.
+- **Specs** (`.kiro/specs/`): requirements, design and tasks for ghost apps, haunted apps, local agents, Pomo memory, the Deck, Working on, the web Nano page, edit home and living Pomo. Tasks show what is done and what is still to check by hand.
 - **Hooks** (`.kiro/hooks/`): a secret scan on save and after each agent turn that prints file names only, and a debug build started by hand.
 
 ## License

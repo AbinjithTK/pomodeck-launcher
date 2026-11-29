@@ -68,9 +68,10 @@ class CheckInTest {
         assertNull(CheckIn.gate(true, true, CheckIn.DAILY_CAP - 1))
     }
 
-    @Test fun `default is on and only an explicit zero turns it off`() {
-        assertTrue(CheckIn.isOn { null })
+    @Test fun `default is off and only an explicit one turns it on`() {
+        assertFalse(CheckIn.isOn { null })
         assertFalse(CheckIn.isOn { "0" })
+        assertTrue(CheckIn.isOn { "1" })
     }
 
     @Test fun `run counter resets on a new day`() {

@@ -20,7 +20,7 @@
 - R8 prints Kotlin metadata warnings (Kotlin 2.4 is newer than this R8). The build succeeds and the app runs.
 
 ## App Check finding (read only, nothing changed)
-- Project `fb-ailogic26vrt-3305`, app `1:613126209527:android:312442d6fcb3462777f8f2` (com.ajstudio.pomodecklauncher).
+- Project `fb-ailogic26vrt-3305`, app `1:(Firebase app id removed)` (com.ajstudio.pomodecklauncher).
 - App Check API, services list: empty. `firebaseml.googleapis.com` (the service behind Firebase AI Logic) has no enforcement mode set, which means not enforced. The other two AI service names returned 400 because App Check does not manage them.
 - So today a judge's phone using the debug provider is not blocked: its unregistered debug token is only recorded, and cloud calls should work. I could not prove this on a second phone (the only emulator image is arm and does not start).
 - Risk: if the owner turns enforcement on later, every phone except the Redmi would get 403 until its debug token is registered. The proper fix is the Play Integrity provider, but it only works for apps installed from Google Play, not a sideloaded APK. Recommendation: leave enforcement off for the judging window, and do not switch providers. Both are changes only the owner should make.

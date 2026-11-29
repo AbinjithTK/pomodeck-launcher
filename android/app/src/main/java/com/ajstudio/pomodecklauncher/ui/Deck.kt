@@ -442,12 +442,8 @@ private fun PomoSwitchesSection(deck: DeckState, vm: HomeViewModel) {
         Rule()
         Spacer(Modifier.height(12.dp))
         ValueRow(VoiceCopy.CHECKINS_TITLE) { Toggle(deck.checkins) { vm.setCheckins(it) } }
-        Body(
-            if (!deck.checkins) "Off. Pomo will not look in on its own."
-            else "A few times a day Pomo looks at your usage on this phone and may leave one line for when you open home. No cloud, no AI model, no notification unless you turned those on." +
-                if (deck.usageAccess) "" else " Needs Usage Access to do anything.",
-            TextMuted, 13,
-        )
+        Body(if (deck.checkins) VoiceCopy.CHECKINS_LINE else VoiceCopy.CHECKINS_OFF, TextMuted, 13)
+        if (!deck.usageAccess) Body(VoiceCopy.CHECKINS_NEEDS_ACCESS, Green, 13)
         Spacer(Modifier.height(12.dp))
         Rule()
         Spacer(Modifier.height(12.dp))

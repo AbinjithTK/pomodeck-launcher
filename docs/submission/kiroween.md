@@ -3,7 +3,7 @@
 Category: Costume Contest
 Repo: https://github.com/AbinjithTK/pomodeck-launcher
 Demo video: [VIDEO LINK HERE]
-Android APK: https://github.com/AbinjithTK/pomodeck-launcher/releases/latest
+Android APK (version 1.1): https://github.com/AbinjithTK/pomodeck-launcher/releases/latest
 
 ## Tagline
 
@@ -21,18 +21,24 @@ An app you have not opened in 21 days fades in place. It turns into an outline a
 **Haunted apps**
 Pick an app you want to open less. Its icon slips away from your first two taps, then opens on the third. It is a small pause that makes you ask if you meant it. Open anyway and long press always open it at once. Nothing is ever locked.
 
+**Ghost hop**
+Tap a haunted app and a see-through copy of its icon hops over its neighbours like a small ghost. The real icons never move, so taps still land on the right app. It stays still if Android animations are off.
+
 **Resting after a visit**
 After you open a haunted app it rests for 20 minutes. Pomo offers Open anyway if you tap it again.
 
 **Pomo the helper**
 Pomo is a small face that speaks in a short bubble. It says things like "Shopping hasn't been opened since October." It asks and never orders.
 
+**Pomo comes with you**
+Pomo can float over other apps, and it can talk. Floating Pomo, Speak replies, Live voice and Quiet check-ins are all opt-in and sit together in the Deck. Version 1.1 uses the existing Pomo face. The new face is not in this release yet.
+
 **Halloween ghost style**
 A switch in the Deck turns the ghost look on or off. Turn off all haunting is one tap.
 
 **You are in control**
 - Ghosts need Usage Access, which is off until you grant it.
-- Your app grid never moves on its own.
+- Your app grid never moves on its own. You can edit it, and Undo names what it reverses.
 - Usage data, notes and facts never leave the phone. A typed ask goes to the cloud only if you tap Send on that one question.
 
 ## Why the design is built this way
@@ -62,7 +68,7 @@ Three hooks in .kiro/hooks guard the repo.
 The scan itself is `.kiro/hooks/secret-scan.ps1`. It prints file names only, never the secret.
 
 **Agent sessions**
-Kiro Crew ran the work as separate agent sessions, each with one job and a short report in docs/work: memory and learning, the Deck app, long tasks, and the Chrome demo page. A planning review in docs/review checked the plan before building. The agents read the steering files and wrote tests as they went. 100 unit tests pass.
+Kiro Crew ran the work as separate agent sessions, each with one job and a short report in docs/work: memory and learning, the Deck app, long tasks, and the Chrome demo page, edit home and the living Pomo. A planning review in docs/review checked the plan before building. The agents read the steering files and wrote tests as they went. 186 unit tests pass.
 
 **Research with Kiro**
 `RESEARCH_AND_KIROWEEN.md` records the studies behind the design, with sources.

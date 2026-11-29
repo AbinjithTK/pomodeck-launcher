@@ -349,7 +349,7 @@ fun EditHome(
                     Row(Modifier.height(40.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                         val can = state.undoAvailable
                         Text(
-                            "Undo last change", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = if (can) TextMain else TextMuted,
+                            if (can) state.undoLabel else com.ajstudio.pomodecklauncher.home.UndoLabel.GENERIC, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = if (can) TextMain else TextMuted,
                             modifier = Modifier.graphicsLayer { alpha = if (can) 1f else 0.5f }
                                 .background(Surface2, RoundedCornerShape(99.dp)).border(1.dp, Separator, RoundedCornerShape(99.dp))
                                 .then(if (can) Modifier.clickable { onUndo() } else Modifier)

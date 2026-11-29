@@ -7,12 +7,25 @@ A normal Android home screen with a small side agent called Pomo. Familiar first
 - Clock and date at the top, then the app grid in pages. Swipe sideways to change page. Dots show the page.
 - A dock at the bottom with the phone's own Phone, Messages, Camera and Browser apps.
 - App icons are one-colour glyphs by default. The user can switch to the original icons in the Deck.
-- Swipe down anywhere to search. Long-press empty space to open the Deck.
+- Swipe down anywhere to search. Long-press empty space to edit home. The Deck opens from its own button, from Search, and from Pomo.
 - Background: near black with a faint light and a static grain tile drawn once.
+
+## Edit home
+
+- Long-press empty space. Icons wiggle. Hold an icon and drag: others ease aside, the page turns when held at a side edge, and a drop on a dock place puts it in the dock (five places).
+- Quick buttons Search, Ask Pomo and Deck sit above the dock. Ask Pomo can be hidden. Search and Deck stay on.
+- Undo and Done sit at the bottom. Undo names what it reverses, for example "Undo hide Ask Pomo", and keeps one change for 24 hours.
+- Only a drop or a button tap saves. Loading never moves anything. With animations off, icons do not wiggle and moves snap.
+- Pomo may offer a calmer page 1 once a day, only with Usage Access, in words, with Apply and Not now. Apply uses the same Undo.
 
 ## Pomo
 
-- Pomo is a floating bubble with a Rive face (sleep, wake, work, done). If the animation cannot load, a plain red circle stands in.
+- Pomo is a face on the home screen. It has moods (calm, happy, concerned, thinking while it waits for a model, listening during Live voice). If the animation cannot load, a plain red circle stands in.
+- Version 1.1 uses the existing face. The new face file with full moods and mouth shapes is not in this release yet, so the app falls back to the existing face. It switches over by itself once the file is in a build.
+- Speak replies (off by default) reads a reply with the phone's own voice and the mouth follows the words.
+- Live voice (off by default, off at every start) asks for the microphone only when turned on. Your voice goes to the cloud while it is on. Pomo is told only who it is.
+- Floating Pomo (off by default) is a small bubble over other apps. It hides on the launcher's own home. Drag it to an edge to tuck it to a thin red line. Its notification has Hide Pomo and Hide for today.
+- Quiet check-ins (off by default, needs Usage Access) run rules on the phone a few times a day and leave at most one line for the next time home is shown. No model and no cloud.
 - Pomo speaks in a speech bubble that peeks in from the side. One or two warm sentences. Pomo asks, never orders. There is no chat box and no message history.
 - One line shows at a time. Lines have a priority and a time to live, so a newer or more important line takes the bubble.
 - Long-press Pomo's face to open the Deck. Tap it to type a short ask.
@@ -32,14 +45,14 @@ A full-screen page with four pages and a floating pill nav.
 - Helpers: simple rules read as one sentence, and the "Working on" card for long tasks.
 - Look: icon style, columns, Pomo side, ghost apps (fade or leave), Halloween style, "Turn off all haunting".
 - Memory: what Pomo knows, each row marked "you told me" or "learned from your week". Edit or forget any row. A switch stops learning.
-- Privacy: what stays on the phone, real counts, Usage access, and "Delete everything on this phone" behind a confirm.
+- Privacy: what stays on the phone, real counts, Usage access, and "Delete everything on this phone" behind a confirm. The Pomo switches section here holds Speak replies, Live voice, Floating Pomo and Quiet check-ins, each with one plain line about what stays on the phone. When Usage Access is missing, the check-ins line says "Needs Usage Access".
 
 ## Ghosts and haunted apps
 
 Both are opt-in and neither blocks anything.
 
 - Ghost apps: with Usage Access on, an app not opened for 21 days fades to a ghost in its own spot. Tap opens it at once. Long-press offers Bring back, Lay to rest (Android's own uninstall screen) or Leave it.
-- Haunted apps: the user picks an app to open less. The first two taps within 8 seconds make the icon slip away. The third opens it. After opening, the app rests for 20 minutes and Pomo offers "Open anyway". Long-press always opens.
+- Haunted apps: the user picks an app to open less. The first two taps within 8 seconds make the icon slip away, and a see-through copy of the icon hops over at most two neighbours (the real icons never move). The third tap opens it. After opening, the app rests for 20 minutes and Pomo offers "Open anyway". Long-press always opens.
 - "Turn off all haunting" in the Deck stops every dodge.
 
 ## Hybrid routing
@@ -82,7 +95,7 @@ Both are opt-in and neither blocks anything.
 
 ## Motion
 
-- Small and calm. Ghosts drift 2 dp over 2.6 seconds. Haunted icons shimmer slowly.
+- Small and calm. Icons wiggle only in edit mode. Ghosts drift 2 dp over 2.6 seconds. Haunted icons shimmer slowly.
 - Pomo's bubble peeks in with a soft spring and hops a little for each new line.
 - With animations turned off in Android, ghosts and haunted icons stay still.
 

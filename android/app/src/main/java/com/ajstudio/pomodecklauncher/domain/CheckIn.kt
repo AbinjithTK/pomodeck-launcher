@@ -21,8 +21,8 @@ object CheckIn {
     const val MAX_QUEUED = 3
     const val LINE_LIFE_MS = 24 * 3_600_000L
 
-    /** On unless the person turned it off. Rules only, so it is safe to default on. */
-    fun isOn(meta: (String) -> String?) = meta(KEY_ON) != "0"
+    /** Off until the person turns it on: it reads usage, so it is opt-in. */
+    fun isOn(meta: (String) -> String?) = meta(KEY_ON) == "1"
 
     enum class Skip { OFF, NO_USAGE_ACCESS, DAILY_CAP }
 

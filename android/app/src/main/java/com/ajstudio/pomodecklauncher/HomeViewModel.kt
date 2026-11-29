@@ -92,6 +92,8 @@ data class HomeState(
     val essentials: List<com.ajstudio.pomodecklauncher.data.Essential> = com.ajstudio.pomodecklauncher.data.Essential.default(),
     /** There is a change from the last 24 hours to take back. */
     val undoAvailable: Boolean = false,
+    /** Names the change Undo reverses, e.g. "Undo hide Ask Pomo". */
+    val undoLabel: String = com.ajstudio.pomodecklauncher.home.UndoLabel.GENERIC,
     /** Changes each time home is shown; haunted apps play one ghost hop. */
     val hopTick: Long = 0L,
 )
@@ -119,7 +121,7 @@ data class DeckState(
     /** "Show Pomo over other apps" is on. */
     val overlay: Boolean = false,
     /** Quiet check-ins (rules only, on the phone) are on. */
-    val checkins: Boolean = true,
+    val checkins: Boolean = false,
     /** Replies are read aloud with the phone's own voice. */
     val speak: Boolean = false,
     /** A Live voice session is running (cloud). Never saved: off at every start. */
@@ -127,6 +129,8 @@ data class DeckState(
     /** A short warm line under the Live voice switch, when it could not start. */
     val liveNote: String? = null,
 )
+
+private const val UNDO_LABEL_KEY = "layout.undo_label"
 
 class HomeViewModel(app: Application) : AndroidViewModel(app) {
     private val ctx get() = getApplication<Application>()
@@ -225,7 +229,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 Triple(res, Ghosts.find(ctx, res.grid), layouts.undoAvailable())
             }
             rawGhosts = ghosts
-            _state.value = _state.value.copy(apps = r.grid, dock = r.dock, essentials = r.essentials, undoAvailable = undo, ghosts = ghostsShown())
+            _state.value = _state.value.copy(apps = r.grid, dock = r.dock, essentials = r.essentials, undoAvailable = undo, undoLabel = if (undo) (store.meta(UNDO_LABEL_KEY) ?: com.ajstudio.pomodecklauncher.home.UndoLabel.GENERIC) else com.ajstudio.pomodecklauncher.home.UndoLabel.GENERIC, ghosts = ghostsShown())
             loadingApps = false
             refreshPicks()
             // Not over the grid on the very first visit: the offer waits for the second time home is shown.
@@ -408,8 +412,13 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     fun commitLayout(grid: List<AppEntry>, dock: List<AppEntry>, essentials: List<com.ajstudio.pomodecklauncher.data.Essential>) {
         val s = _state.value
         val before = com.ajstudio.pomodecklauncher.data.Resolved(s.apps, s.dock, s.essentials)
-        _state.value = s.copy(apps = grid, dock = dock, essentials = essentials, undoAvailable = true)
-        viewModelScope.launch(Dispatchers.IO) { layouts.commit(before, com.ajstudio.pomodecklauncher.data.Resolved(grid, dock, essentials)) }
+        val label = com.ajstudio.pomodecklauncher.home.UndoLabel.of(
+            s.apps.map { it.label }, s.dock.map { it.label }, s.essentials, grid.map { it.label }, dock.map { it.label }, essentials)
+        _state.value = s.copy(apps = grid, dock = dock, essentials = essentials, undoAvailable = true, undoLabel = label)
+        viewModelScope.launch(Dispatchers.IO) {
+            layouts.commit(before, com.ajstudio.pomodecklauncher.data.Resolved(grid, dock, essentials))
+            store.setMeta(UNDO_LABEL_KEY, label)
+        }
     }
 
     /** A typed "move X to ..." that the person confirmed. Same store and Undo as a drag. */
@@ -426,7 +435,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             next.grid == s.apps && next.dock == s.dock -> say("${a.app.label} is already there.", Kind.REACTION, mood = Mood.CALM, ttlMs = 4_000)
             else -> {
                 commitLayout(next.grid, next.dock, s.essentials)
-                say("Moved ${a.app.label}. To put it back, long-press empty space and press Undo last change.",
+                say("Moved ${a.app.label}. To put it back, long-press empty space and press Undo.",
                     Kind.REACTION, mood = Mood.HAPPY, ttlMs = 6_000)
             }
         }
@@ -470,7 +479,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         // Only the order changes, through the same store and Undo as edit mode. Same apps, none hidden.
         if (idea.grid.toSet() != s.apps.toSet()) return
         commitLayout(idea.grid, s.dock, s.essentials)
-        say("Done. To undo it, long-press empty space and press Undo last change.", Kind.REACTION, mood = Mood.HAPPY, ttlMs = 6_000)
+        say("Done. To undo it, long-press empty space and press Undo.", Kind.REACTION, mood = Mood.HAPPY, ttlMs = 6_000)
     }
 
     // --- Ghost apps ---
