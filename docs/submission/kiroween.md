@@ -71,7 +71,7 @@ The scan itself is `.kiro/hooks/secret-scan.ps1`. It prints file names only, nev
 Kiro Crew ran the work as separate agent sessions, each with one job and a short report in docs/work: memory and learning, the Deck app, long tasks, and the Chrome demo page, edit home and the living Pomo. A planning review in docs/review checked the plan before building. The agents read the steering files and wrote tests as they went. 245 unit tests pass.
 
 **Research with Kiro**
-`RESEARCH_AND_KIROWEEN.md` records the studies behind the design, with sources.
+`docs/RESEARCH_AND_KIROWEEN.md` records the studies behind the design, with sources.
 
 ## Built with
 

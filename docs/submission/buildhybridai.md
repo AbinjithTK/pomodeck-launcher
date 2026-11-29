@@ -7,11 +7,11 @@ Chrome demo page: web/nano in the repo
 
 ## Tagline
 
-A calm Android home screen with a small helper
-
-Alternate: A home screen that helps you get things done
+A calm home screen that helps you open the apps you choose less, without locking you out
 
 ## Short description
+
+Take someone who opens the same one or two apps far more than they mean to. They pick those apps in PomoDeck Launcher. From then on, the apps they chose open a little more slowly, with a calm pause screen and a big Open anyway button, and a seven-day usage view shows how it is going. Nothing is blocked and nothing leaves the phone.
 
 PomoDeck Launcher is a normal Android home screen with a small helper called Pomo. Pomo answers short asks on the phone when it can and in the cloud when it must. A chip shows which one really answered. Your usage, notes, facts, chats and limits never leave the phone. A typed ask tries the phone first, and Pomo asks "Send just this question?" before anything goes to the cloud.
 
@@ -25,7 +25,13 @@ Pomo is a small face on the home screen. It talks in a short speech bubble, one 
 
 ### Who it helps
 
-People who want their phone to help with what they are trying to do, such as study for an exam, build a habit or just use the phone less. Pomo works from goals you give it and from what you tell it to remember.
+People who want to open a few chosen apps less and stay in charge of their own phone. They do not want a blocker that locks them out or a launcher that rearranges their apps.
+
+- The pause screen asks once and always lets them open the app.
+- The usage view shows today and the last 7 days, read on the phone.
+- Pomo answers short questions and sets timers, and says where each answer came from.
+
+It also suits anyone who wants an assistant on the phone without handing over their usage data.
 
 ### How hybrid inference works
 
@@ -127,6 +133,14 @@ Speak replies, Live voice, Floating Pomo and Quiet check-ins sit together in the
 **The Deck**
 Helpers, Look, Memory and Privacy in one place, opened by long press on Pomo or on empty home space.
 
+### What needs a model and why
+
+Plain code handles commands: the parser opens apps, sets timers and saves notes, so those never wait on a model. A model is used for open questions and for plans, which code cannot write. Wording built from usage data runs ONLY_ON_DEVICE by design, so private data has a technical reason to stay on the phone, and if the phone has no model the helper keeps its own plain line. The cloud gets only goal text and the one question the person chose to send.
+
+### Built since Nov 11 and what existed before
+
+The repository's first commit is dated 2026-11-29, so all code in it was written during the hackathon window. No earlier version of this launcher or its history is in the repo, and no other app was forked. Third-party fonts and libraries are listed in NOTICE. The Android work is the launcher, chat agent, memory, app limits, ghost and haunted apps and the Deck, plus the Chrome page in web/nano.
+
 ### Research behind the design
 
 - Holte and Ferraro (2020) found that a grayscale phone setting cut screen time by about 38 minutes a day in college students. Source: https://www.researchgate.net/publication/340421051_True_colors_Grayscale_setting_reduces_screen_time_in_college_students
@@ -167,6 +181,34 @@ The app uses the original Pomo face. It has no mouth, so there are no mouth shap
 - A Pomo face with mouth shapes and no splash.
 - Ghost lines written by the on-device model.
 - An iOS version.
+
+## Form answers
+
+- **Organization name:** N/A
+- **Start date:** 2026-11-29 (first commit)
+- **New or existing:** New
+- **Platforms:** Android, and Web (Chrome)
+- **How it meets the main requirement:** Firebase AI Logic hybrid inference is called at runtime in `android/app/src/main/java/com/ajstudio/pomodecklauncher/ai/HybridAi.kt`.
+  - Lines 36-40: model with `PREFER_ON_DEVICE`.
+  - Lines 44-49: model with `ONLY_ON_DEVICE`, for typed asks and usage-derived wording.
+  - Lines 54-58 and 76-80: models with `ONLY_IN_CLOUD`, for plans and tool calls.
+  - Lines 103, 116 and 125: the chip reads the real `inferenceSource`.
+  - App Check debug provider: `PomoApp.kt` line 25.
+- **Demo video:** [VIDEO LINK HERE]
+- **License:** Apache 2.0, `LICENSE` in the repo root.
+
+## Testing instructions
+
+Takes about 5 minutes. A phone with Android 8 or newer is enough. The release APK uses the author's Firebase project, so no keys are needed.
+
+1. Download and install the APK from https://github.com/AbinjithTK/pomodeck-launcher/releases/latest and press Home. Choose PomoDeck Launcher as the home app.
+2. Optional: open Deck, then Privacy, and grant Usage access to see ghost apps and the usage view. Everything else works without it.
+3. Tap Ask Pomo. Type `open Clock` and send. The offline parser opens the app and the chip reads "on phone".
+4. Type an open question such as `why is the sky blue`. On a phone without Gemini Nano, Pomo asks "Send just this question?". Tap Send. The answer shows a blue "cloud" chip. On a phone with Gemini Nano the same ask is answered on the phone with a green chip.
+5. Open a chat with the Pomo bubble. Flip the "Use cloud for this chat" switch and send a message. The switch is per chat and starts off.
+6. Needs Usage access from step 2. In the chat type `limit Clock to 1 min` and press Confirm on the card. Use that app for a couple of minutes, go home and tap it. The pause screen appears with Open anyway. This flow was run on an emulator (see docs/work/limits-done.md).
+
+Honest status: no phone in the project has Gemini Nano, so the green on-device chip was seen only in Chrome on a PC through web/nano.
 
 ## Built with
 

@@ -38,3 +38,7 @@ mockups/deck-*.png
 mockups/deck-*.html
 # Release APKs
 release/
+
+# stray build logs and a stray copy at the repo root
+android/*.err
+/HomeViewModel.kt

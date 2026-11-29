@@ -1,10 +1,47 @@
 # PomoDeck Launcher
 
-An Android home screen that looks and works like a normal one, with a small side agent called Pomo. It helps with whatever you want to get done.
+An Android home screen that looks and works like a normal one, with a small side agent called Pomo. It is for anyone who wants to open a few chosen apps less and stay in charge of their own phone.
 
 Your apps stay where you put them. Nothing is blocked and nothing is hidden without a way back.
 
 Repo: https://github.com/AbinjithTK/pomodeck-launcher
+Demo video: [VIDEO LINK HERE]
+
+## Screenshots
+
+Taken on a phone with the launcher in front.
+
+| Home | Ghost apps | Chat |
+|---|---|---|
+| ![Home screen with a big clock, one-colour icons, a dock and Pomo at the edge](docs/img/home.png) | ![Home screen where two apps show as ghosts](docs/img/ghost-apps.png) | ![Chat with the cloud switch on and an answer labelled on phone or cloud](docs/img/chat.png) |
+
+## Where Firebase AI Logic is used
+
+All model calls are in `android/app/src/main/java/com/ajstudio/pomodecklauncher/ai/HybridAi.kt`.
+
+| What | Mode | Where |
+|---|---|---|
+| Open questions and short lines | `PREFER_ON_DEVICE` | [HybridAi.kt:36-40](android/app/src/main/java/com/ajstudio/pomodecklauncher/ai/HybridAi.kt#L36-L40) |
+| Typed asks and wording built from usage | `ONLY_ON_DEVICE` | [HybridAi.kt:44-49](android/app/src/main/java/com/ajstudio/pomodecklauncher/ai/HybridAi.kt#L44-L49), [99-118](android/app/src/main/java/com/ajstudio/pomodecklauncher/ai/HybridAi.kt#L99-L118) |
+| Goal plans and chat tool calls | `ONLY_IN_CLOUD` | [HybridAi.kt:54-58](android/app/src/main/java/com/ajstudio/pomodecklauncher/ai/HybridAi.kt#L54-L58), [76-80](android/app/src/main/java/com/ajstudio/pomodecklauncher/ai/HybridAi.kt#L76-L80) |
+| The chip that shows the real `inferenceSource` | none | [HybridAi.kt:103, 116, 125](android/app/src/main/java/com/ajstudio/pomodecklauncher/ai/HybridAi.kt#L121-L125) |
+| App Check debug provider | none | [PomoApp.kt:25](android/app/src/main/java/com/ajstudio/pomodecklauncher/PomoApp.kt#L25) |
+| Browser version with the same setting | `PREFER_ON_DEVICE` | `web/nano/app.js` |
+
+A parser handles commands first. A model is used only for open questions and plans.
+
+## Testing instructions
+
+About 5 minutes on any phone with Android 8 or newer. The release APK uses the author's Firebase project, so no keys are needed.
+
+1. Install the APK from https://github.com/AbinjithTK/pomodeck-launcher/releases/latest and set PomoDeck Launcher as the home app.
+2. Optional: Deck, then Privacy, then grant Usage access. Everything else works without it.
+3. Tap Ask Pomo and type `open Clock`. The parser opens it and the chip says "on phone".
+4. Type `why is the sky blue`. Without Gemini Nano, Pomo asks "Send just this question?". Tap Send and the chip says "cloud".
+5. In the chat, flip "Use cloud for this chat" and send a message. It is per chat and starts off.
+6. With Usage access on, type `limit Clock to 1 min` and press Confirm. Use the app past the limit, then tap it from home to see the pause screen with Open anyway.
+
+No phone in the project has Gemini Nano, so the green on-device chip was seen only in Chrome on a PC.
 
 ## Features
 
