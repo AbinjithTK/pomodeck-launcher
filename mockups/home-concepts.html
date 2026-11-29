@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PomoDeck Launcher, new home screen concepts</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+:root{--f:'Inter Tight',system-ui,sans-serif;--red:#D03535;--redDeep:#A82626;--bg:#f5f5f7;--ink:#1a1d23;--g:#8890a0;--g2:#c9c9d0;--card:#fff;--ghost:#d6d6d6}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#e4e3df;font-family:var(--f);color:var(--ink);padding:40px 24px;width:1600px}
+h1{font-size:34px;font-weight:800;letter-spacing:-.02em}
+.sub{color:#666;font-size:14.5px;line-height:1.5;margin:8px 0 28px;max-width:1150px}
+.row{display:flex;gap:36px}
+.col{width:380px}
+.label{font-weight:700;font-size:17px;margin-bottom:4px}
+.tag{display:inline-block;font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;background:var(--red);color:#fff;border-radius:99px;padding:3px 9px;margin-left:6px;vertical-align:2px}
+.idea{font-size:13px;color:#555;margin-bottom:12px;line-height:1.4;min-height:36px}
+.note{font-size:12.5px;color:#666;line-height:1.5;margin-top:14px}
+.note b{color:#222}
+.phone{width:360px;height:760px;border-radius:46px;padding:9px;background:#0b0b0b}
+.scr{position:relative;height:100%;border-radius:38px;overflow:hidden;background:var(--bg)}
+.status{display:flex;justify-content:space-between;padding:13px 26px 0;font-size:12.5px;font-weight:700}
+.top{display:flex;align-items:center;justify-content:space-between;padding:12px 18px 0}
+.top h2{font-size:21px;font-weight:800;letter-spacing:-.02em}
+.pillsm{display:flex;align-items:center;gap:5px;background:#fff;border-radius:99px;padding:7px 11px;font-size:12.5px;font-weight:700}
+.dotg{width:7px;height:7px;border-radius:50%;background:#3dbb7a}
+.ci{width:30px;height:30px;border-radius:50%;background:var(--ink);display:grid;place-items:center;flex:none}
+.ci svg{width:15px;height:15px;stroke:#fff;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.ci.r{background:var(--red)}
+.ci.lg{width:48px;height:48px}.ci.lg svg{width:22px;height:22px}
+.dock{position:absolute;left:14px;right:14px;bottom:16px;height:62px;border-radius:31px;background:rgba(255,255,255,.9);display:flex;align-items:center;justify-content:space-around;font-size:10.5px;font-weight:600}
+.dk{display:flex;flex-direction:column;align-items:center;gap:3px}
+.dk svg{width:21px;height:21px;stroke:var(--ink);fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.dk.rest{color:var(--g)}.dk.rest b{font-size:15px;color:var(--ink)}
+
+/* A: intent first */
+.now{margin:14px 14px 0;border-radius:26px;background:linear-gradient(160deg,var(--red),var(--redDeep));color:#fff;padding:18px}
+.now .lb{font-size:12px;opacity:.8}
+.now b{display:block;font-size:22px;letter-spacing:-.02em;margin-top:4px}
+.now .bar{height:4px;border-radius:4px;background:rgba(255,255,255,.3);margin-top:12px}.now .bar i{display:block;height:100%;width:62%;background:#fff;border-radius:4px}
+.sh{font-size:12.5px;font-weight:700;color:var(--g);padding:18px 20px 8px}
+.act{margin:0 14px 8px;border-radius:20px;background:#fff;padding:12px 14px;display:flex;align-items:center;gap:12px}
+.act .t{font-size:15px;font-weight:700;letter-spacing:-.01em}
+.act .s{font-size:11.5px;color:var(--g);margin-top:2px}
+.act .go{margin-left:auto;font-size:18px;color:var(--g2)}
+.ask{position:absolute;left:14px;right:14px;bottom:90px;border-radius:22px;background:#fff;border:1.5px solid var(--ink);padding:14px 16px;font-size:15px;font-weight:600}
+.ask .ph{color:var(--g)}
+.ask .hint{display:flex;gap:6px;margin-top:10px}
+.ask .hint span{font-size:11.5px;font-weight:600;background:var(--bg);border-radius:99px;padding:6px 10px;color:#555}
+
+/* B: day river */
+.river{position:relative;padding:10px 14px 0 74px}
+.river::before{content:"";position:absolute;left:56px;top:16px;bottom:0;width:2px;background:var(--g2)}
+.slot{position:relative;margin-bottom:10px}
+.slot .tm{position:absolute;left:-70px;top:3px;width:42px;text-align:right;font-size:11px;font-weight:700;color:var(--g);font-family:'JetBrains Mono'}
+.slot .nd{position:absolute;left:-22px;top:6px;width:10px;height:10px;border-radius:50%;background:var(--g2)}
+.slot.done .nd{background:var(--ink)}
+.slot.cur .nd{background:var(--red);box-shadow:0 0 0 5px rgba(208,53,53,.18)}
+.blk{border-radius:20px;background:#fff;padding:12px 14px}
+.slot.done .blk{background:transparent;border:1.5px solid var(--ghost)}
+.slot.done .blk .t{color:var(--g)}
+.slot.cur .blk{background:linear-gradient(160deg,var(--red),var(--redDeep));color:#fff}
+.blk .t{font-size:15px;font-weight:700}
+.blk .s{font-size:11.5px;color:var(--g);margin-top:2px}
+.slot.cur .blk .s{color:rgba(255,255,255,.8)}
+.apps{display:flex;gap:8px;margin-top:10px}
+.slot.cur .ci{background:#fff}.slot.cur .ci svg{stroke:var(--red)}
+.free{font-size:12px;color:var(--g);font-weight:600;padding:4px 0 10px}
+
+/* C: orbit */
+.orbit{position:absolute;left:0;right:0;top:120px;height:470px}
+.ring{position:absolute;left:50%;top:50%;border-radius:50%;border:1.5px dashed var(--g2);transform:translate(-50%,-50%)}
+.core{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:132px;height:132px;border-radius:50%;background:linear-gradient(160deg,var(--red),var(--redDeep));color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+.core small{font-size:11px;opacity:.8}
+.core b{font-size:17px;line-height:1.1;margin-top:4px;letter-spacing:-.01em}
+.core span{font-size:12px;margin-top:6px;font-weight:700}
+.pl{position:absolute;display:flex;flex-direction:column;align-items:center;gap:4px;font-size:10.5px;font-weight:700;transform:translate(-50%,-50%)}
+.pl.far .ci{background:#e3e3e8}.pl.far .ci svg{stroke:var(--g)}.pl.far{color:var(--g)}
+.legend{position:absolute;left:18px;right:18px;bottom:92px;font-size:11.5px;color:var(--g);text-align:center;line-height:1.4}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="book" viewBox="0 0 24 24"><path d="M4 5.5c2.5-1.3 5.5-1.3 8 0v14c-2.5-1.3-5.5-1.3-8 0z"/><path d="M12 5.5c2.5-1.3 5.5-1.3 8 0v14c-2.5-1.3-5.5-1.3-8 0"/></symbol>
+  <symbol id="notes" viewBox="0 0 24 24"><rect x="5" y="3.5" width="14" height="17" rx="3"/><path d="M8.5 8.5h7M8.5 12h7M8.5 15.5h4"/></symbol>
+  <symbol id="dict" viewBox="0 0 24 24"><path d="M5 18l4.5-12L14 18M6.7 13.5h5.6"/></symbol>
+  <symbol id="calc" viewBox="0 0 24 24"><rect x="5" y="3.5" width="14" height="17" rx="3"/><path d="M8.5 7.5h7M8.5 12h.01M12 12h.01M15.5 12h.01M8.5 15.5h.01M12 15.5h.01"/></symbol>
+  <symbol id="chat" viewBox="0 0 24 24"><path d="M4.5 12a7.5 7 0 1 1 3.3 5.8L4.5 19l1-3.2A6.8 6.8 0 0 1 4.5 12z"/></symbol>
+  <symbol id="play" viewBox="0 0 24 24"><rect x="3.5" y="5.5" width="17" height="13" rx="3"/><path d="m10.5 9.5 4 2.5-4 2.5z"/></symbol>
+  <symbol id="feed" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="5"/><circle cx="12" cy="12" r="3.5"/></symbol>
+  <symbol id="game" viewBox="0 0 24 24"><path d="M7 9h10a4 4 0 0 1 3.8 5.2l-.8 2.5a2 2 0 0 1-3.4.6L15 15H9l-1.6 2.3a2 2 0 0 1-3.4-.6l-.8-2.5A4 4 0 0 1 7 9z"/></symbol>
+  <symbol id="music" viewBox="0 0 24 24"><path d="M9 18V6l10-2v12"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="16" r="2"/></symbol>
+  <symbol id="map" viewBox="0 0 24 24"><path d="M9 4 3.5 6v14L9 18l6 2 5.5-2V4L15 6z"/></symbol>
+  <symbol id="phone" viewBox="0 0 24 24"><path d="M6 4h3l1.5 4-2 1.3a10 10 0 0 0 6.2 6.2l1.3-2L20 15v3a2 2 0 0 1-2 2A15 15 0 0 1 4 6a2 2 0 0 1 2-2z"/></symbol>
+  <symbol id="cam" viewBox="0 0 24 24"><path d="M4 8h3l1.5-2.5h7L17 8h3v11H4z"/><circle cx="12" cy="13.5" r="3.5"/></symbol>
+  <symbol id="grid" viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6" rx="1.5"/><rect x="14" y="4" width="6" height="6" rx="1.5"/><rect x="4" y="14" width="6" height="6" rx="1.5"/><rect x="14" y="14" width="6" height="6" rx="1.5"/></symbol>
+  <symbol id="mail" viewBox="0 0 24 24"><rect x="3.5" y="5.5" width="17" height="13" rx="2.5"/><path d="m4.5 7 7.5 6 7.5-6"/></symbol>
+</svg>
+
+<h1>Three new ways to lay out the home screen</h1>
+<p class="sub">Every launcher today is a grid of app icons, so the phone asks "which app?" first. These concepts start from what you're doing instead. Same moment in all three: Focus block, studying chapter 4. Drawings only, not a running app.</p>
+
+<div class="row">
+
+<!-- A intent -->
+<div class="col"><div class="label">A · Actions, not apps <span class="tag">Recommended</span></div>
+<div class="idea">The home screen lists things to do next. Each row opens the right app at the right place.</div>
+<div class="phone"><div class="scr">
+  <div class="status"><span>10:20</span><span>86%</span></div>
+  <div class="top"><h2>focus.</h2><div class="pillsm"><i class="dotg"></i>on phone</div></div>
+  <div class="now"><div class="lb">Block 2 · 40 min left</div><b>Finish chapter 4</b><div class="bar"><i></i></div></div>
+  <div class="sh">Next for this goal</div>
+  <div class="act"><div class="ci r"><svg><use href="#book"/></svg></div><div><div class="t">Continue section 4.2</div><div class="s">Reader · page 104</div></div><span class="go">›</span></div>
+  <div class="act"><div class="ci"><svg><use href="#notes"/></svg></div><div><div class="t">Add to chapter summary</div><div class="s">Notes · 3 points so far</div></div><span class="go">›</span></div>
+  <div class="act"><div class="ci"><svg><use href="#play"/></svg></div><div><div class="t">Watch the Bernoulli lecture</div><div class="s">Videos · 12 min · you saved it</div></div><span class="go">›</span></div>
+  <div class="act"><div class="ci"><svg><use href="#chat"/></svg></div><div><div class="t">Reply to Riya about the 2018 paper</div><div class="s">Messages</div></div><span class="go">›</span></div>
+  <div class="ask"><span class="ph">What do you want to do?</span><div class="hint"><span>look up a word</span><span>call mum</span><span>play music</span></div></div>
+  <div class="dock"><div class="dk"><svg><use href="#phone"/></svg>Phone</div><div class="dk"><svg><use href="#cam"/></svg>Camera</div><div class="dk rest"><b>14</b>resting</div><div class="dk"><svg><use href="#grid"/></svg>All apps</div></div>
+</div></div>
+<p class="note"><b>How it works:</b> rows come from app shortcuts a default launcher can read, deep links, and the plan's steps. Typing "what do you want to do?" is matched to an app on the phone, so your intent never leaves it. <b>Why judges care:</b> it's the most non-obvious use of on-device AI, and the hybrid split is clear.</p></div>
+
+<!-- B river -->
+<div class="col"><div class="label">B · The day as a timeline</div>
+<div class="idea">Apps hang off the time block they belong to. Scroll down to see later in the day.</div>
+<div class="phone"><div class="scr">
+  <div class="status"><span>10:20</span><span>86%</span></div>
+  <div class="top"><h2>today.</h2><div class="pillsm"><i class="dotg"></i>on phone</div></div>
+  <div class="river" style="margin-top:12px">
+    <div class="slot done"><span class="tm">9:00</span><i class="nd"></i><div class="blk"><div class="t">Read 4.1</div><div class="s">50 min · done</div></div></div>
+    <div class="slot cur"><span class="tm">10:10</span><i class="nd"></i><div class="blk"><div class="t">Read 4.2 to 4.3</div><div class="s">40 min left</div>
+      <div class="apps"><div class="ci"><svg><use href="#book"/></svg></div><div class="ci"><svg><use href="#notes"/></svg></div><div class="ci"><svg><use href="#dict"/></svg></div><div class="ci"><svg><use href="#calc"/></svg></div></div></div></div>
+    <div class="slot"><span class="tm">11:00</span><i class="nd"></i><div class="free">Break · everything open</div></div>
+    <div class="slot"><span class="tm">11:20</span><i class="nd"></i><div class="blk"><div class="t">One-page summary</div><div class="s">20 min</div>
+      <div class="apps"><div class="ci"><svg><use href="#notes"/></svg></div></div></div></div>
+    <div class="slot"><span class="tm">1:00</span><i class="nd"></i><div class="blk"><div class="t">Lunch with Riya</div><div class="s">from your calendar</div>
+      <div class="apps"><div class="ci"><svg><use href="#map"/></svg></div><div class="ci"><svg><use href="#chat"/></svg></div></div></div></div>
+  </div>
+  <div class="dock"><div class="dk"><svg><use href="#phone"/></svg>Phone</div><div class="dk"><svg><use href="#cam"/></svg>Camera</div><div class="dk rest"><b>14</b>resting</div><div class="dk"><svg><use href="#grid"/></svg>All apps</div></div>
+</div></div>
+<p class="note"><b>Strength:</b> the plan and the apps are one thing, so you can see your whole day. <b>Weak spot:</b> on days without a plan it's mostly empty, and getting to an app takes more reading than a grid.</p></div>
+
+<!-- C orbit -->
+<div class="col"><div class="label">C · Apps orbit the goal</div>
+<div class="idea">The goal sits in the middle. The closer an app is, the more it helps right now.</div>
+<div class="phone"><div class="scr">
+  <div class="status"><span>10:20</span><span>86%</span></div>
+  <div class="top"><h2>focus.</h2><div class="pillsm"><i class="dotg"></i>on phone</div></div>
+  <div class="orbit">
+    <div class="ring" style="width:220px;height:220px"></div>
+    <div class="ring" style="width:330px;height:330px"></div>
+    <div class="ring" style="width:440px;height:440px;opacity:.6"></div>
+    <div class="core"><small>Block 2</small><b>Finish<br>chapter 4</b><span>40 min</span></div>
+    <div class="pl" style="left:50%;top:22%"><div class="ci lg r"><svg><use href="#book"/></svg></div>Reader</div>
+    <div class="pl" style="left:78%;top:44%"><div class="ci lg"><svg><use href="#notes"/></svg></div>Notes</div>
+    <div class="pl" style="left:24%;top:60%"><div class="ci lg"><svg><use href="#dict"/></svg></div>Dictionary</div>
+    <div class="pl" style="left:70%;top:76%"><div class="ci"><svg><use href="#calc"/></svg></div>Calculator</div>
+    <div class="pl" style="left:16%;top:32%"><div class="ci"><svg><use href="#play"/></svg></div>Videos</div>
+    <div class="pl far" style="left:90%;top:14%"><div class="ci"><svg><use href="#feed"/></svg></div>Photos</div>
+    <div class="pl far" style="left:6%;top:86%"><div class="ci"><svg><use href="#game"/></svg></div>Games</div>
+    <div class="pl far" style="left:94%;top:92%"><div class="ci"><svg><use href="#mail"/></svg></div>Mail</div>
+  </div>
+  <div class="legend">Drag an app closer to keep it near during this goal.</div>
+  <div class="dock"><div class="dk"><svg><use href="#phone"/></svg>Phone</div><div class="dk"><svg><use href="#cam"/></svg>Camera</div><div class="dk rest"><b>14</b>resting</div><div class="dk"><svg><use href="#grid"/></svg>All apps</div></div>
+</div></div>
+<p class="note"><b>Strength:</b> the most striking image, and the mode change is very visible as apps drift in and out. <b>Weak spot:</b> positions shift, so muscle memory breaks, and small icons at the edge are hard to tap.</p></div>
+
+</div>
+</body>
+</html>

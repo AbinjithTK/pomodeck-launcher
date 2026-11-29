@@ -1,0 +1,29 @@
+package com.ajstudio.pomodecklauncher
+
+import android.app.Application
+import com.ajstudio.pomodecklauncher.ai.HybridAi
+import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
+import com.google.firebase.FirebaseOptions
+import com.google.firebase.appcheck.appCheck
+import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory
+
+class PomoApp : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        // Firebase is initialised from local.properties values (see app/build.gradle.kts).
+        // Without them the launcher still works; only AI features report "not set up".
+        if (BuildConfig.FB_PROJECT_ID.isNotBlank() && BuildConfig.FB_APP_ID.isNotBlank()) {
+            val options = FirebaseOptions.Builder()
+                .setProjectId(BuildConfig.FB_PROJECT_ID)
+                .setApplicationId(BuildConfig.FB_APP_ID)
+                .setApiKey(BuildConfig.FB_API_KEY)
+                .build()
+            FirebaseApp.initializeApp(this, options)
+            // Debug provider: the token appears in logcat and must be registered in
+            // Firebase console > App Check > Manage debug tokens. Accepted for submissions.
+            Firebase.appCheck.installAppCheckProviderFactory(DebugAppCheckProviderFactory.getInstance())
+            HybridAi.configured = true
+        }
+    }
+}

@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PomoDeck Launcher mockups</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --page:#f3f1ec; --pageInk:#1b1c1f; --muted:#6c6a66;
+  --display:'Bricolage Grotesque',system-ui,sans-serif;
+  --text:'Inter',system-ui,sans-serif;
+  --mono:'JetBrains Mono',ui-monospace,monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--page);color:var(--pageInk);font-family:var(--text);padding:48px 56px;width:1440px}
+section{margin-bottom:72px}
+h1{font-family:var(--display);font-weight:700;font-size:40px;letter-spacing:-.02em}
+h2{font-family:var(--display);font-weight:600;font-size:28px;letter-spacing:-.01em;margin-bottom:6px}
+.sub{color:var(--muted);font-size:15px;max-width:900px;line-height:1.5;margin-bottom:28px}
+.row{display:flex;gap:40px;align-items:flex-start}
+.col{display:flex;flex-direction:column;gap:14px}
+.label{font-family:var(--display);font-weight:600;font-size:18px}
+.note{font-size:13px;color:var(--muted);line-height:1.5;max-width:360px}
+.tag{display:inline-block;font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;background:#1b1c1f;color:#f3f1ec;border-radius:99px;padding:4px 10px;margin-left:8px;vertical-align:middle}
+
+/* ---------- phone shell ---------- */
+.phone{width:360px;height:760px;border-radius:44px;padding:10px;background:#0c0c0d;box-shadow:0 1px 0 #fff inset,0 24px 48px -24px rgba(0,0,0,.35)}
+.screen{position:relative;width:100%;height:100%;border-radius:36px;overflow:hidden;display:flex;flex-direction:column}
+.status{display:flex;justify-content:space-between;padding:14px 26px 0;font-size:12px;font-weight:600;opacity:.85}
+.grain::after{content:"";position:absolute;inset:0;pointer-events:none;opacity:.06;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)'/%3E%3C/svg%3E")}
+
+/* mode tokens */
+.focus{--bg:#15171b;--fg:#eeeae3;--fg2:#9a978f;--line:rgba(238,234,227,.12);--surf:#1f2227;--surf2:#262a30;--acc:#ef6a45;--accInk:#1a0f0b;--tile:#23262c}
+.open{--bg:#f4f1ea;--fg:#1c1d20;--fg2:#75726b;--line:rgba(28,29,32,.12);--surf:#ffffff;--surf2:#ece8df;--acc:#2e5bd8;--accInk:#fff;--tile:#ffffff}
+.wind{--bg:#1d1714;--fg:#e9d9c4;--fg2:#9c8a75;--line:rgba(233,217,196,.12);--surf:#272019;--surf2:#30271f;--acc:#d9a35a;--accInk:#1d1714;--tile:#262019}
+.screen{background:var(--bg);color:var(--fg)}
+.focus,.open,.wind{color:var(--fg)}
+
+/* shared pieces */
+.now{padding:20px 22px 8px}
+.now .meta{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--fg2);font-weight:500}
+.now .goal{font-family:var(--display);font-weight:600;font-size:27px;line-height:1.08;letter-spacing:-.015em;margin-top:8px}
+.bar{height:4px;border-radius:4px;background:var(--line);margin-top:12px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--acc);border-radius:4px}
+.chip{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:600;padding:4px 9px;border-radius:99px;background:var(--surf2);color:var(--fg)}
+.chip .dot{width:6px;height:6px;border-radius:50%;background:#53c28b}
+.chip.cloud .dot{background:#7aa7ff}
+.mode{font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--acc)}
+
+/* card (A2UI surface) */
+.card{background:var(--surf);border:1px solid var(--line);border-radius:24px;padding:16px 16px 14px}
+.card .eb{font-size:11px;font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--acc)}
+.card .tt{font-family:var(--display);font-weight:600;font-size:19px;line-height:1.2;margin-top:6px}
+.card .ln{font-size:13px;color:var(--fg2);margin-top:6px;line-height:1.4}
+.choices{display:flex;gap:8px;margin-top:12px}
+.btn{flex:1;text-align:center;font-size:13px;font-weight:600;padding:10px 8px;border-radius:14px;background:var(--surf2);color:var(--fg)}
+.btn.p{background:var(--acc);color:var(--accInk)}
+.btn.g{background:transparent;border:1px solid var(--line);color:var(--fg2)}
+.step{display:flex;align-items:center;gap:10px;font-size:13.5px;padding:8px 0;border-top:1px solid var(--line)}
+.step:first-of-type{border-top:0}
+.box{width:18px;height:18px;border-radius:6px;border:1.5px solid var(--fg2);flex:none;display:grid;place-items:center}
+.box.on{background:var(--acc);border-color:var(--acc)}
+.box.on::after{content:"";width:8px;height:4px;border-left:2px solid var(--accInk);border-bottom:2px solid var(--accInk);transform:rotate(-45deg) translate(1px,-1px)}
+.step.done span{color:var(--fg2);text-decoration:line-through}
+.step .min{margin-left:auto;font-size:11.5px;color:var(--fg2);font-family:var(--mono)}
+.field{margin-top:12px;border:1px solid var(--line);background:var(--bg);border-radius:14px;padding:11px 12px;font-size:13px;color:var(--fg)}
+.field .ph{color:var(--fg2)}
+.caret{display:inline-block;width:1.5px;height:14px;background:var(--acc);vertical-align:-2px;margin-left:1px}
+.prog{height:8px;border-radius:8px;background:var(--surf2);overflow:hidden;margin-top:6px}
+.prog i{display:block;height:100%;background:var(--acc)}
+.prow{margin-top:10px;font-size:12.5px}
+.prow b{font-weight:600}
+.prow span{float:right;color:var(--fg2);font-family:var(--mono);font-size:11.5px}
+
+/* icons */
+.ic{width:52px;height:52px;border-radius:16px;display:grid;place-items:center;background:var(--tile);border:1px solid var(--line)}
+.ic svg{width:24px;height:24px;stroke:var(--fg);fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.app{display:flex;flex-direction:column;align-items:center;gap:6px;font-size:11.5px;color:var(--fg)}
+
+/* tucked pill */
+.pill{display:flex;align-items:center;gap:10px;border-radius:99px;background:var(--surf2);padding:9px 14px 9px 10px;font-size:12.5px;color:var(--fg2)}
+.pill .stack{display:flex}
+.pill .stack i{width:20px;height:20px;border-radius:7px;background:var(--line);border:2px solid var(--surf2);margin-left:-7px}
+.pill .stack i:first-child{margin-left:0}
+.pill b{color:var(--fg);font-weight:600}
+
+.capture{margin:auto 16px 18px;border-radius:18px;background:var(--surf2);padding:13px 16px;font-size:13px;color:var(--fg2);display:flex;justify-content:space-between}
+.capture kbd{font-family:var(--mono);font-size:11px;opacity:.7}
+
+/* ---------- Direction A: Ledger ---------- */
+.ledger .list{padding:6px 22px}
+.ledger .li{display:flex;align-items:baseline;justify-content:space-between;padding:11px 0;border-bottom:1px solid var(--line)}
+.ledger .li b{font-family:var(--display);font-weight:600;font-size:22px;letter-spacing:-.01em}
+.ledger .li small{font-size:11.5px;color:var(--fg2)}
+.ledger .cardwrap{padding:10px 16px 6px}
+.ledger .card{border-radius:6px;background:transparent;border:1px dashed var(--fg2)}
+
+/* ---------- Direction B: Bento ---------- */
+.bento .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;padding:10px 16px}
+.bento .big{grid-column:span 2;border-radius:22px;background:var(--tile);border:1px solid var(--line);padding:14px;display:flex;flex-direction:column;justify-content:space-between;height:112px}
+.bento .big .ic{background:var(--surf2);border:0;width:40px;height:40px;border-radius:12px}
+.bento .big .ic svg{width:20px;height:20px}
+.bento .big b{font-size:14px;font-weight:600}
+.bento .big small{display:block;font-size:11px;color:var(--fg2);margin-top:2px}
+.bento .sm{display:flex;flex-direction:column;align-items:center;gap:6px;font-size:11.5px}
+.bento .sm .ic{width:100%;height:64px;border-radius:20px}
+
+/* ---------- Direction C: Stage ---------- */
+.stage .stagecard{margin:8px 16px 0;flex:1;border-radius:30px;background:var(--surf);border:1px solid var(--line);padding:22px;display:flex;flex-direction:column}
+.stage .stagecard .big{font-family:var(--display);font-weight:600;font-size:34px;line-height:1.02;letter-spacing:-.02em;margin-top:10px}
+.stage .ring{width:150px;height:150px;margin:22px auto 8px;position:relative}
+.stage .ring svg{width:100%;height:100%;transform:rotate(-90deg)}
+.stage .ring span{position:absolute;inset:0;display:grid;place-items:center;font-family:var(--display);font-weight:600;font-size:34px}
+.stage .dock{display:flex;justify-content:space-between;padding:14px 22px 22px}
+
+/* ---------- flow diagram ---------- */
+.flow{display:grid;grid-template-columns:1fr 60px 1.2fr 60px 380px;align-items:center;gap:0}
+.code{background:#16181c;color:#e7e3da;border-radius:18px;padding:18px 20px;font-family:var(--mono);font-size:12px;line-height:1.6;white-space:pre}
+.code .k{color:#ef8f6d}.code .s{color:#a8d59a}.code .c{color:#7d7a73}
+.arrow{display:grid;place-items:center;color:var(--muted);font-size:26px}
+.box2{border:1px solid rgba(0,0,0,.12);background:#fff;border-radius:18px;padding:16px 18px}
+.box2 h3{font-family:var(--display);font-size:17px;font-weight:600;margin-bottom:6px}
+.box2 p{font-size:13px;color:var(--muted);line-height:1.5}
+.lane{font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:26px 0 10px}
+.cardsolo{width:340px;border-radius:30px;padding:18px}
+
+.gallery{display:grid;grid-template-columns:repeat(3,380px);gap:28px}
+.gcell{border-radius:30px;padding:22px}
+.gcell .cap{font-size:12px;font-weight:600;margin-bottom:12px;display:flex;justify-content:space-between;color:var(--fg2)}
+</style>
+</head>
+<body>
+
+<!-- ============ ICON SPRITES (generic placeholders, not real app logos) ============ -->
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="i-notes" viewBox="0 0 24 24"><rect x="5" y="3.5" width="14" height="17" rx="3"/><path d="M8.5 8.5h7M8.5 12h7M8.5 15.5h4"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5.5c2.5-1.3 5.5-1.3 8 0v14c-2.5-1.3-5.5-1.3-8 0z"/><path d="M12 5.5c2.5-1.3 5.5-1.3 8 0v14c-2.5-1.3-5.5-1.3-8 0"/></symbol>
+  <symbol id="i-timer" viewBox="0 0 24 24"><circle cx="12" cy="13" r="7.5"/><path d="M12 9v4l2.5 2M10 2.8h4"/></symbol>
+  <symbol id="i-dict" viewBox="0 0 24 24"><path d="M5 18l4.5-12L14 18M6.7 13.5h5.6"/><path d="M16 12.5c.6-.7 1.4-1 2.2-1 1.3 0 2 .8 2 2V18M20.2 15.2c-2.6-.2-4.3.4-4.3 1.6 0 .8.6 1.3 1.6 1.3 1.4 0 2.7-1 2.7-2.4"/></symbol>
+  <symbol id="i-calc" viewBox="0 0 24 24"><rect x="5" y="3.5" width="14" height="17" rx="3"/><path d="M8.5 7.5h7M8.5 12h.01M12 12h.01M15.5 12h.01M8.5 15.5h.01M12 15.5h.01M15.5 15.5h.01"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4.5 12a7.5 7 0 1 1 3.3 5.8L4.5 19l1-3.2A6.8 6.8 0 0 1 4.5 12z"/></symbol>
+  <symbol id="i-music" viewBox="0 0 24 24"><path d="M9 18V6l10-2v12"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="16" r="2"/></symbol>
+  <symbol id="i-alarm" viewBox="0 0 24 24"><circle cx="12" cy="13" r="7"/><path d="M12 9.5V13l2 1.5M5 4.5 3 6.5M19 4.5l2 2"/></symbol>
+  <symbol id="i-map" viewBox="0 0 24 24"><path d="M9 4 3.5 6v14L9 18l6 2 5.5-2V4L15 6z"/><path d="M9 4v14M15 6v14"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><path d="M6 4h3l1.5 4-2 1.3a10 10 0 0 0 6.2 6.2l1.3-2L20 15v3a2 2 0 0 1-2 2A15 15 0 0 1 4 6a2 2 0 0 1 2-2z"/></symbol>
+  <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 8h3l1.5-2.5h7L17 8h3v11H4z"/><circle cx="12" cy="13.5" r="3.5"/></symbol>
+  <symbol id="i-mail" viewBox="0 0 24 24"><rect x="3.5" y="5.5" width="17" height="13" rx="2.5"/><path d="m4.5 7 7.5 6 7.5-6"/></symbol>
+</svg>
+
+<!-- ================= SECTION 1: three directions ================= -->
+<section id="s1">
+  <h1>PomoDeck Launcher · home screen directions</h1>
+  <p class="sub">Same moment in all three: Focus mode, 5 minutes before the study block ends, so the on-device check-in card is showing. These are drawings, not captures of a running app. Icons are generic placeholders.</p>
+  <div class="row">
+
+    <!-- A Ledger -->
+    <div class="col">
+      <div class="label">A · Ledger</div>
+      <div class="phone"><div class="screen focus grain ledger">
+        <div class="status"><span>10:55</span><span>●●● 82%</span></div>
+        <div class="now">
+          <div class="meta"><span class="mode">Focus</span><span>· 5 min left</span><span style="margin-left:auto" class="chip"><i class="dot"></i>on phone</span></div>
+          <div class="goal">Finish chapter 4</div>
+          <div class="bar"><i style="width:88%"></i></div>
+        </div>
+        <div class="cardwrap"><div class="card">
+          <div class="eb">5 min left</div>
+          <div class="tt">Section 4.3 is the last one.</div>
+          <div class="choices"><div class="btn p">Wrap up</div><div class="btn">Add 10 min</div></div>
+        </div></div>
+        <div class="list">
+          <div class="li"><b>Notes</b><small>your chapter summary</small></div>
+          <div class="li"><b>Reader</b><small>chapter 4 PDF</small></div>
+          <div class="li"><b>Dictionary</b><small></small></div>
+          <div class="li"><b>Timer</b><small>running</small></div>
+        </div>
+        <div style="padding:14px 22px"><div class="pill"><span class="stack"><i></i><i></i><i></i></span><span><b>14 tucked</b> until 11:00</span></div></div>
+        <div class="capture"><span>Add a thought…</span><kbd>↵</kbd></div>
+      </div></div>
+      <p class="note">Text-first, quiet, very fast to read. Closest to existing minimalist launchers, so it scores lower on "non-obvious" and the mode change is less visible.</p>
+    </div>
+
+    <!-- B Bento -->
+    <div class="col">
+      <div class="label">B · Bento <span class="tag">Recommended</span></div>
+      <div class="phone"><div class="screen focus grain bento">
+        <div class="status"><span>10:55</span><span>●●● 82%</span></div>
+        <div class="now">
+          <div class="meta"><span class="mode">Focus</span><span>· 5 min left</span><span style="margin-left:auto" class="chip"><i class="dot"></i>on phone</span></div>
+          <div class="goal">Finish chapter 4</div>
+          <div class="bar"><i style="width:88%"></i></div>
+        </div>
+        <div style="padding:8px 16px 0"><div class="card">
+          <div class="eb">5 min left</div>
+          <div class="tt">Section 4.3 is the last one.</div>
+          <div class="ln">Next: revise the formulas sheet.</div>
+          <div class="choices"><div class="btn p">Wrap up</div><div class="btn">Add 10 min</div></div>
+        </div></div>
+        <div class="grid">
+          <div class="big"><div class="ic"><svg><use href="#i-book"/></svg></div><div><b>Reader</b><small>chapter 4 · p. 112</small></div></div>
+          <div class="big"><div class="ic"><svg><use href="#i-notes"/></svg></div><div><b>Notes</b><small>summary, 6 points</small></div></div>
+          <div class="sm"><div class="ic"><svg><use href="#i-dict"/></svg></div>Dictionary</div>
+          <div class="sm"><div class="ic"><svg><use href="#i-calc"/></svg></div>Calculator</div>
+          <div class="sm"><div class="ic"><svg><use href="#i-timer"/></svg></div>Timer</div>
+          <div class="sm"><div class="ic"><svg><use href="#i-phone"/></svg></div>Phone</div>
+        </div>
+        <div style="padding:4px 16px"><div class="pill"><span class="stack"><i></i><i></i><i></i></span><span><b>14 tucked</b> until 11:00</span></div></div>
+        <div class="capture"><span>Add a thought…</span><kbd>↵</kbd></div>
+      </div></div>
+      <p class="note">Goal tools get large tiles with live context lines; the card sits in the grid like another tile. Tiles visibly re-sort when the mode changes, which is the "alive" moment for the video.</p>
+    </div>
+
+    <!-- C Stage -->
+    <div class="col">
+      <div class="label">C · Stage</div>
+      <div class="phone"><div class="screen focus grain stage">
+        <div class="status"><span>10:55</span><span>●●● 82%</span></div>
+        <div class="stagecard">
+          <div class="meta" style="display:flex;gap:8px;align-items:center;font-size:12px;color:var(--fg2)"><span class="mode">Focus</span><span style="margin-left:auto" class="chip"><i class="dot"></i>on phone</span></div>
+          <div class="big">Finish chapter 4</div>
+          <div class="ring"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="44" stroke="var(--line)" stroke-width="6" fill="none"/><circle cx="50" cy="50" r="44" stroke="var(--acc)" stroke-width="6" fill="none" stroke-linecap="round" stroke-dasharray="276" stroke-dashoffset="33"/></svg><span>5:00</span></div>
+          <div class="ln" style="text-align:center;color:var(--fg2);font-size:14px">Section 4.3 is the last one.</div>
+          <div class="choices" style="margin-top:auto"><div class="btn p">Wrap up</div><div class="btn">Add 10 min</div></div>
+          <div style="margin-top:12px"><div class="pill"><span class="stack"><i></i><i></i><i></i></span><span><b>14 tucked</b> until 11:00</span></div></div>
+        </div>
+        <div class="dock">
+          <div class="ic"><svg><use href="#i-book"/></svg></div>
+          <div class="ic"><svg><use href="#i-notes"/></svg></div>
+          <div class="ic"><svg><use href="#i-dict"/></svg></div>
+          <div class="ic"><svg><use href="#i-calc"/></svg></div>
+          <div class="ic"><svg><use href="#i-phone"/></svg></div>
+        </div>
+      </div></div>
+      <p class="note">The whole screen is the current card; apps shrink to a dock. Strongest single image, but the home screen stops feeling like a launcher, and every A2UI card has to fill a full page.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ================= SECTION 2: Bento in three modes ================= -->
+<section id="s2">
+  <h2>B · Bento across the three modes</h2>
+  <p class="sub">Accent, background, motion speed and which apps are up front change together. Same launcher, three states. Morning Open mode shows a cloud-built plan card.</p>
+  <div class="row">
+    <div class="col">
+      <div class="label">Open · 8:40 AM</div>
+      <div class="phone"><div class="screen open bento">
+        <div class="status"><span>8:40</span><span>●●● 100%</span></div>
+        <div class="now">
+          <div class="meta"><span class="mode">Open</span><span>· first block at 9:00</span><span style="margin-left:auto" class="chip cloud"><i class="dot"></i>cloud</span></div>
+          <div class="goal">Exam on Friday</div>
+        </div>
+        <div style="padding:8px 16px 0"><div class="card">
+          <div class="eb">Today's plan</div>
+          <div class="tt">Chapter 4, then past paper</div>
+          <div style="margin-top:8px">
+            <div class="step"><i class="box"></i><span>Read 4.1 to 4.3</span><span class="min">50m</span></div>
+            <div class="step"><i class="box"></i><span>Write one-page summary</span><span class="min">20m</span></div>
+            <div class="step"><i class="box"></i><span>2019 paper, Q1 to Q3</span><span class="min">45m</span></div>
+          </div>
+          <div class="choices"><div class="btn p">Start at 9:00</div><div class="btn">Edit</div></div>
+        </div></div>
+        <div class="grid">
+          <div class="sm"><div class="ic"><svg><use href="#i-chat"/></svg></div>Messages</div>
+          <div class="sm"><div class="ic"><svg><use href="#i-mail"/></svg></div>Mail</div>
+          <div class="sm"><div class="ic"><svg><use href="#i-music"/></svg></div>Music</div>
+          <div class="sm"><div class="ic"><svg><use href="#i-camera"/></svg></div>Camera</div>
+          <div class="sm"><div class="ic"><svg><use href="#i-map"/></svg></div>Maps</div>
+          <div class="sm"><div class="ic"><svg><use href="#i-book"/></svg></div>Reader</div>
+          <div class="sm"><div class="ic"><svg><use href="#i-notes"/></svg></div>Notes</div>
+          <div class="sm"><div class="ic"><svg><use href="#i-phone"/></svg></div>Phone</div>
+        </div>
+        <div class="capture"><span>Add a thought…</span><kbd>↵</kbd></div>
+      </div></div>
+    </div>
+
+    <div class="col">
+      <div class="label">Focus · 10:20 AM, tucked app tapped</div>
+      <div class="phone"><div class="screen focus grain bento">
+        <div class="status"><span>10:20</span><span>●●● 86%</span></div>
+        <div class="now">
+          <div class="meta"><span class="mode">Focus</span><span>· 40 min left</span><span style="margin-left:auto" class="chip"><i class="dot"></i>on phone</span></div>
+          <div class="goal">Finish chapter 4</div>
+          <div class="bar"><i style="width:35%"></i></div>
+        </div>
+        <div style="padding:8px 16px 0"><div class="card">
+          <div class="eb">Tucked until 11:00</div>
+          <div class="tt">What do you need Videos for?</div>
+          <div class="field">a lecture on Bernoulli's equation<span class="caret"></span></div>
+          <div class="choices"><div class="btn p">Open for 15 min</div><div class="btn g">Not now</div></div>
+          <div class="ln" style="font-size:11.5px">Your reason stays on this phone.</div>
+        </div></div>
+        <div class="grid">
+          <div class="big"><div class="ic"><svg><use href="#i-book"/></svg></div><div><b>Reader</b><small>chapter 4 · p. 104</small></div></div>
+          <div class="big"><div class="ic"><svg><use href="#i-notes"/></svg></div><div><b>Notes</b><small>summary, 3 points</small></div></div>
+          <div class="sm"><div class="ic"><svg><use href="#i-dict"/></svg></div>Dictionary</div>
+          <div class="sm"><div class="ic"><svg><use href="#i-calc"/></svg></div>Calculator</div>
+          <div class="sm"><div class="ic"><svg><use href="#i-timer"/></svg></div>Timer</div>
+          <div class="sm"><div class="ic"><svg><use href="#i-phone"/></svg></div>Phone</div>
+        </div>
+        <div style="padding:4px 16px"><div class="pill"><span class="stack"><i></i><i></i><i></i></span><span><b>14 tucked</b> until 11:00</span></div></div>
+      </div></div>
+    </div>
+
+    <div class="col">
+      <div class="label">Wind down · 10:45 PM</div>
+      <div class="phone"><div class="screen wind grain bento">
+        <div class="status"><span>22:45</span><span>●●● 31%</span></div>
+        <div class="now">
+          <div class="meta"><span class="mode">Wind down</span><span style="margin-left:auto" class="chip"><i class="dot"></i>on phone</span></div>
+          <div class="goal">Good day. 3 of 3 done.</div>
+        </div>
+        <div style="padding:8px 16px 0"><div class="card">
+          <div class="eb">Tomorrow</div>
+          <div class="tt">Start with the 2020 paper, Q4.</div>
+          <div class="ln">Alarm is set for 7:30.</div>
+          <div class="choices"><div class="btn p">Done for today</div><div class="btn">Change alarm</div></div>
+        </div></div>
+        <div class="grid">
+          <div class="big"><div class="ic"><svg><use href="#i-music"/></svg></div><div><b>Music</b><small>sleep playlist</small></div></div>
+          <div class="big"><div class="ic"><svg><use href="#i-alarm"/></svg></div><div><b>Alarm</b><small>7:30</small></div></div>
+          <div class="sm"><div class="ic"><svg><use href="#i-chat"/></svg></div>Messages</div>
+          <div class="sm"><div class="ic"><svg><use href="#i-phone"/></svg></div>Phone</div>
+          <div class="sm"><div class="ic"><svg><use href="#i-book"/></svg></div>Reader</div>
+          <div class="sm"><div class="ic"><svg><use href="#i-notes"/></svg></div>Notes</div>
+        </div>
+        <div style="padding:4px 16px"><div class="pill"><span class="stack"><i></i><i></i><i></i></span><span><b>18 tucked</b> until 7:00</span></div></div>
+      </div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= SECTION 3: how A2UI renders a card ================= -->
+<section id="s3">
+  <h2>How a card gets from the model to the home screen</h2>
+  <p class="sub">Two producers, one renderer. Nano fills a tiny schema; the app compiles it into A2UI messages. Cloud Gemini writes A2UI directly. Either way the renderer only accepts components from our own catalog, drawn with our own Compose code. Message shape is illustrative; check field names against the A2UI 0.9.1 spec before coding.</p>
+
+  <div class="lane">On phone · Gemini Nano 4 · structured output</div>
+  <div class="flow">
+    <div class="code"><span class="c">// Nano returns this (JSON schema enforced)</span>
+{
+  <span class="k">"card"</span>: <span class="s">"checkin"</span>,
+  <span class="k">"title"</span>: <span class="s">"Section 4.3 is the last one."</span>,
+  <span class="k">"line"</span>: <span class="s">"Next: revise the formulas sheet."</span>,
+  <span class="k">"options"</span>: [<span class="s">"Wrap up"</span>, <span class="s">"Add 10 min"</span>]
+}</div>
+    <div class="arrow">→</div>
+    <div class="code"><span class="c">// CardCompiler.kt turns it into A2UI messages</span>
+{ <span class="k">"createSurface"</span>: { <span class="k">"surfaceId"</span>: <span class="s">"checkin"</span>,
+    <span class="k">"catalogId"</span>: <span class="s">"pomodeck/v1"</span> } }
+{ <span class="k">"updateComponents"</span>: { <span class="k">"surfaceId"</span>: <span class="s">"checkin"</span>,
+  <span class="k">"components"</span>: [
+   { <span class="k">"id"</span>:<span class="s">"root"</span>, <span class="k">"component"</span>:<span class="s">"Card"</span>,
+     <span class="k">"eyebrow"</span>:<span class="s">"5 min left"</span>, <span class="k">"children"</span>:[<span class="s">"t"</span>,<span class="s">"n"</span>,<span class="s">"c"</span>] },
+   { <span class="k">"id"</span>:<span class="s">"t"</span>, <span class="k">"component"</span>:<span class="s">"Line"</span>, <span class="k">"style"</span>:<span class="s">"strong"</span>, ... },
+   { <span class="k">"id"</span>:<span class="s">"c"</span>, <span class="k">"component"</span>:<span class="s">"Choice"</span>,
+     <span class="k">"options"</span>:[...], <span class="k">"action"</span>:<span class="s">"checkin_pick"</span> } ] } }</div>
+    <div class="arrow">→</div>
+    <div class="focus cardsolo" style="background:var(--bg)"><div class="card">
+      <div class="eb">5 min left</div>
+      <div class="tt">Section 4.3 is the last one.</div>
+      <div class="ln">Next: revise the formulas sheet.</div>
+      <div class="choices"><div class="btn p">Wrap up</div><div class="btn">Add 10 min</div></div>
+    </div></div>
+  </div>
+
+  <div class="lane">Cloud · Gemini via Firebase AI Logic · full catalog in the prompt</div>
+  <div class="flow">
+    <div class="box2"><h3>New goal: "Exam on Friday"</h3><p>Only the goal text leaves the phone. Cloud Gemini gets the pomodeck/v1 catalog schema and writes the A2UI messages itself: a Card with three Steps, minutes per step, and Choice buttons.</p></div>
+    <div class="arrow">→</div>
+    <div class="box2"><h3>A2uiMessageProcessor</h3><p>Validates every message against the catalog. Unknown components or bad properties never reach the screen; the error goes back to the model so it can fix itself. Button presses go to our ActionInterceptor, not straight to the model.</p></div>
+    <div class="arrow">→</div>
+    <div class="open cardsolo" style="background:var(--bg)"><div class="card">
+      <div class="eb">Today's plan</div>
+      <div class="tt">Chapter 4, then past paper</div>
+      <div style="margin-top:8px">
+        <div class="step done"><i class="box on"></i><span>Read 4.1 to 4.3</span><span class="min">50m</span></div>
+        <div class="step"><i class="box"></i><span>Write one-page summary</span><span class="min">20m</span></div>
+        <div class="step"><i class="box"></i><span>2019 paper, Q1 to Q3</span><span class="min">45m</span></div>
+      </div>
+      <div class="choices"><div class="btn p">Next block</div><div class="btn">Edit</div></div>
+    </div></div>
+  </div>
+</section>
+
+<!-- ================= SECTION 4: card gallery ================= -->
+<section id="s4">
+  <h2>Card catalog in use · pomodeck/v1</h2>
+  <p class="sub">Every card below is built only from catalog components: Card, Line, Step, Choice, Timer, AppTile, Reason, Progress, Actions. The model picks and fills them; the look is ours.</p>
+  <div class="gallery">
+    <div class="gcell focus" style="background:var(--bg)">
+      <div class="cap"><span>Check-in</span><span class="chip"><i class="dot"></i>on phone</span></div>
+      <div class="card"><div class="eb">5 min left</div><div class="tt">Section 4.3 is the last one.</div><div class="ln">Next: revise the formulas sheet.</div><div class="choices"><div class="btn p">Wrap up</div><div class="btn">Add 10 min</div></div></div>
+      <p class="ln" style="margin-top:12px;font-size:11.5px">Card · Line · Choice</p>
+    </div>
+    <div class="gcell focus" style="background:var(--bg)">
+      <div class="cap"><span>Unlock gate, reason accepted</span><span class="chip"><i class="dot"></i>on phone</span></div>
+      <div class="card"><div class="eb">Videos · 15 min</div><div class="tt">Lecture sounds useful. Go ahead.</div>
+        <div style="display:flex;align-items:center;gap:12px;margin-top:12px">
+          <svg width="44" height="44" viewBox="0 0 100 100" style="transform:rotate(-90deg)"><circle cx="50" cy="50" r="42" stroke="var(--line)" stroke-width="10" fill="none"/><circle cx="50" cy="50" r="42" stroke="var(--acc)" stroke-width="10" fill="none" stroke-dasharray="264" stroke-dashoffset="0"/></svg>
+          <div class="ln" style="margin:0">Back to Reader at 10:35.<br>It stays tucked after that.</div></div>
+        <div class="choices"><div class="btn p">Open Videos</div><div class="btn g">Never mind</div></div></div>
+      <p class="ln" style="margin-top:12px;font-size:11.5px">Card · Line · Timer · Actions</p>
+    </div>
+    <div class="gcell focus" style="background:var(--bg)">
+      <div class="cap"><span>Unlock gate, nudged</span><span class="chip"><i class="dot"></i>on phone</span></div>
+      <div class="card"><div class="eb">Feed · tucked until 11:00</div><div class="tt">Sounds like you need a break.</div><div class="ln">Take 5 after this section? 12 minutes to go.</div><div class="choices"><div class="btn p">Break at 10:32</div><div class="btn g">Open anyway</div></div></div>
+      <p class="ln" style="margin-top:12px;font-size:11.5px">Card · Line · Choice · Actions</p>
+    </div>
+    <div class="gcell open" style="background:var(--bg)">
+      <div class="cap"><span>Capture bar result</span><span class="chip"><i class="dot"></i>on phone</span></div>
+      <div class="card"><div class="eb">Added to Friday's exam</div><div class="tt">"Ask Riya for the 2018 paper"</div><div class="ln">Saved as a step for tomorrow, 5 min.</div><div class="choices"><div class="btn">Move to today</div><div class="btn g">Undo</div></div></div>
+      <p class="ln" style="margin-top:12px;font-size:11.5px">Card · Line · Actions</p>
+    </div>
+    <div class="gcell open" style="background:var(--bg)">
+      <div class="cap"><span>Plan with app shortcuts</span><span class="chip cloud"><i class="dot"></i>cloud</span></div>
+      <div class="card"><div class="eb">Block 2 · 20 min</div><div class="tt">Write the one-page summary</div>
+        <div style="display:flex;gap:14px;margin-top:12px">
+          <div class="app"><div class="ic"><svg><use href="#i-notes"/></svg></div>Notes</div>
+          <div class="app"><div class="ic"><svg><use href="#i-book"/></svg></div>Reader</div>
+          <div class="app"><div class="ic"><svg><use href="#i-dict"/></svg></div>Dictionary</div></div>
+        <div class="choices"><div class="btn p">Start block</div></div></div>
+      <p class="ln" style="margin-top:12px;font-size:11.5px">Card · AppTile · Timer</p>
+    </div>
+    <div class="gcell wind" style="background:var(--bg)">
+      <div class="cap"><span>Weekly review</span><span class="chip cloud"><i class="dot"></i>cloud</span></div>
+      <div class="card"><div class="eb">This week</div><div class="tt">11 of 14 blocks done</div>
+        <div class="prow"><b>Exam prep</b><span>9/10</span><div class="prog"><i style="width:90%"></i></div></div>
+        <div class="prow"><b>Reading</b><span>2/4</span><div class="prog"><i style="width:50%"></i></div></div>
+        <div class="ln">Evenings went best. Mornings got lost to the feed twice.</div>
+        <div class="choices"><div class="btn p">Keep this rhythm</div><div class="btn">Lighter week</div></div></div>
+      <p class="ln" style="margin-top:12px;font-size:11.5px">Card · Progress · Line · Choice</p>
+    </div>
+  </div>
+</section>
+
+<script>
+  const h = location.hash.slice(1);
+  if (h) document.querySelectorAll('section').forEach(s => { if (s.id !== h) s.style.display = 'none'; });
+</script>
+</body>
+</html>

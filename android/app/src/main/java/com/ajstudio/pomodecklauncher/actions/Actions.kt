@@ -1,0 +1,158 @@
+package com.ajstudio.pomodecklauncher.actions
+
+import android.app.SearchManager
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.AlarmClock
+import android.widget.Toast
+import com.ajstudio.pomodecklauncher.data.AppEntry
+import com.ajstudio.pomodecklauncher.data.Apps
+
+sealed class Action {
+    data class Alarm(val hour: Int, val minute: Int, val label: String) : Action()
+    data class Timer(val minutes: Int, val label: String) : Action()
+    data class OpenApp(val app: AppEntry) : Action()
+    data class Dial(val who: String) : Action()
+    data class WebSearch(val query: String) : Action()
+    data class Note(val text: String) : Action()
+    data class SetGoal(val goal: String) : Action()
+}
+
+data class Plan(val title: String, val detail: String, val action: Action, val button: String)
+
+/**
+ * Instant, rule-based understanding of everyday asks. Runs before any model, so common
+ * commands work on every phone, offline, with no wait.
+ */
+object LocalParser {
+    private val ic = RegexOption.IGNORE_CASE
+    private val timeRe = Regex("""\bat\s+(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm)?""", ic)
+    private val minutesRe = Regex("""(\d+)\s*(?:min|mins|minute|minutes|m)\b""", ic)
+    private val remindRe = Regex("""remind me (?:to )?(.+?)(?:\s+at\s+\d.*)?$""", ic)
+
+    fun parse(raw: String, apps: List<AppEntry>): Plan? {
+        val t = raw.trim()
+        val lower = t.lowercase()
+        if (t.isEmpty()) return null
+
+        prefixed(t, "note")?.let { return Plan("Save note", it, Action.Note(it), "Save") }
+        prefixed(t, "goal")?.let { return Plan("Set goal", it, Action.SetGoal(it), "Set") }
+
+        if (lower.contains("timer") || lower.startsWith("set ") || lower.contains("break")) {
+            minutesRe.find(lower)?.let {
+                val m = it.groupValues[1].toInt().coerceIn(1, 600)
+                val label = if (lower.contains("break")) "Break" else "Timer"
+                return Plan("$label for $m min", "Starts in your clock app", Action.Timer(m, label), "Start")
+            }
+        }
+
+        if (lower.contains("remind") || lower.contains("alarm") || lower.contains("wake me")) {
+            val time = parseTime(lower)
+            if (time != null) {
+                val label = remindRe.find(t)?.groupValues?.get(1)?.trim()?.ifBlank { null }
+                    ?: if (lower.contains("wake")) "Wake up" else "Reminder"
+                return Plan(
+                    "${capital(label)} at ${fmt(time.first, time.second)}",
+                    "Sets an alarm in your clock app",
+                    Action.Alarm(time.first, time.second, capital(label)),
+                    "Set",
+                )
+            }
+        }
+
+        if (lower.startsWith("call ")) {
+            val who = t.substring(5).trim()
+            return Plan("Call ${capital(who)}", "Opens your phone app", Action.Dial(who), "Open phone")
+        }
+
+        val appName = if (lower.startsWith("open ")) lower.substring(5).trim() else lower
+        matchApp(appName, apps, exactOnly = !lower.startsWith("open "))?.let {
+            return Plan("Open ${it.label}", "", Action.OpenApp(it), "Open")
+        }
+
+        for (p in listOf("search ", "google ", "look up ")) {
+            if (lower.startsWith(p)) {
+                val q = t.substring(p.length).trim()
+                return Plan("Search the web", q, Action.WebSearch(q), "Search")
+            }
+        }
+        return null
+    }
+
+    private fun prefixed(t: String, word: String): String? {
+        val l = t.lowercase()
+        if (!l.startsWith("$word:") && !l.startsWith("$word ")) return null
+        return t.substring(word.length + 1).trim().ifBlank { null }
+    }
+
+    private fun matchApp(name: String, apps: List<AppEntry>, exactOnly: Boolean): AppEntry? {
+        if (name.isBlank()) return null
+        apps.firstOrNull { it.label.lowercase() == name }?.let { return it }
+        if (exactOnly) return null
+        return apps.firstOrNull { it.label.lowercase().startsWith(name) }
+            ?: apps.firstOrNull { it.label.lowercase().contains(name) }
+    }
+
+    private fun parseTime(lower: String): Pair<Int, Int>? {
+        val m = timeRe.find(lower) ?: return null
+        var h = m.groupValues[1].toInt()
+        val min = m.groupValues[2].toIntOrNull() ?: 0
+        val ap = m.groupValues[3]
+        if (h > 23 || min > 59) return null
+        if (ap == "pm" && h < 12) h += 12
+        if (ap == "am" && h == 12) h = 0
+        if (ap.isEmpty() && h in 1..7) h += 12 // "call mum at 6" means the evening
+        return h to min
+    }
+
+    fun fmt(h: Int, m: Int): String {
+        val hh = if (h % 12 == 0) 12 else h % 12
+        return "%d:%02d %s".format(hh, m, if (h < 12) "AM" else "PM")
+    }
+
+    private fun capital(s: String) = s.replaceFirstChar { it.uppercase() }
+}
+
+object ActionRunner {
+    /** Runs an action through the phone's own apps. Never sends or deletes anything itself. */
+    fun run(context: Context, action: Action) {
+        try {
+            when (action) {
+                is Action.Alarm -> context.startActivity(
+                    Intent(AlarmClock.ACTION_SET_ALARM)
+                        .putExtra(AlarmClock.EXTRA_HOUR, action.hour)
+                        .putExtra(AlarmClock.EXTRA_MINUTES, action.minute)
+                        .putExtra(AlarmClock.EXTRA_MESSAGE, action.label)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+                is Action.Timer -> context.startActivity(
+                    Intent(AlarmClock.ACTION_SET_TIMER)
+                        .putExtra(AlarmClock.EXTRA_LENGTH, action.minutes * 60)
+                        .putExtra(AlarmClock.EXTRA_MESSAGE, action.label)
+                        .putExtra(AlarmClock.EXTRA_SKIP_UI, false)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+                is Action.OpenApp -> Apps.launch(context, action.app)
+                is Action.Dial -> context.startActivity(
+                    Intent(Intent.ACTION_DIAL).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+                is Action.WebSearch -> try {
+                    context.startActivity(
+                        Intent(Intent.ACTION_WEB_SEARCH).putExtra(SearchManager.QUERY, action.query)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
+                } catch (e: ActivityNotFoundException) {
+                    context.startActivity(
+                        Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + Uri.encode(action.query)))
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
+                }
+                is Action.Note, is Action.SetGoal -> Unit // handled in the view model
+            }
+        } catch (e: ActivityNotFoundException) {
+            Toast.makeText(context, "No app on this phone can do that", Toast.LENGTH_SHORT).show()
+        }
+    }
+}

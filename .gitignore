@@ -1,0 +1,16 @@
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/build.log*
+android/hs_err_pid*.log
+**/google-services.json
+secrets/
+mockups/device-*.png
+mockups/reference/
+*.keystore
+*.jks
+.idea/
+*.iml
+android/replay_pid*.log
+mockups/*stoic*

@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PomoDeck Launcher, simple home</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--f:'Inter Tight',system-ui,sans-serif;--red:#D03535;--redDeep:#A82626;--bg:#f5f5f7;--ink:#1a1d23;--g:#8890a0;--g2:#c9c9d0}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#e4e3df;font-family:var(--f);color:var(--ink);padding:40px 24px;width:1240px}
+h1{font-size:34px;font-weight:800;letter-spacing:-.02em}
+.sub{color:#666;font-size:14.5px;line-height:1.5;margin:8px 0 28px;max-width:1100px}
+.row{display:flex;gap:36px}
+.col{width:360px}
+.label{font-weight:700;font-size:17px;margin-bottom:12px}
+.note{font-size:12.5px;color:#666;line-height:1.5;margin-top:14px}
+.phone{width:360px;height:760px;border-radius:46px;padding:9px;background:#0b0b0b}
+.scr{position:relative;height:100%;border-radius:38px;overflow:hidden;background:var(--bg)}
+.status{display:flex;justify-content:space-between;padding:13px 26px 0;font-size:12.5px;font-weight:700}
+.top{padding:18px 20px 0}
+.top .d{font-size:13px;color:var(--g);font-weight:600}
+.top h2{font-size:26px;font-weight:800;letter-spacing:-.02em;margin-top:2px}
+.next{margin:16px 14px 0;border-radius:24px;background:#fff;padding:16px;display:flex;align-items:center;gap:12px}
+.next .lb{font-size:11.5px;color:var(--g);font-weight:600}
+.next b{display:block;font-size:16px;margin-top:2px;letter-spacing:-.01em}
+.next .go{margin-left:auto;border-radius:99px;background:var(--red);color:#fff;font-size:13px;font-weight:700;padding:9px 14px}
+.sh{font-size:12.5px;font-weight:700;color:var(--g);padding:20px 20px 10px}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:16px 6px;padding:0 14px}
+.app{display:flex;flex-direction:column;align-items:center;gap:6px;font-size:11.5px;font-weight:600}
+.ic{width:58px;height:58px;border-radius:18px;display:grid;place-items:center;background:#fff}
+.ic svg{width:26px;height:26px;stroke:var(--ink);fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.sugg .ic{background:var(--ink)}.sugg .ic svg{stroke:#fff}
+.ask{position:absolute;left:14px;right:14px;bottom:20px;border-radius:26px;background:#fff;padding:15px 18px;font-size:15px;font-weight:600;display:flex;align-items:center;gap:10px;box-shadow:0 6px 20px rgba(0,0,0,.07)}
+.ask .ph{color:var(--g);flex:1}
+.ask svg{width:20px;height:20px;stroke:var(--g);fill:none;stroke-width:1.8;stroke-linecap:round}
+.ask.on{border:1.5px solid var(--ink);bottom:auto;top:110px}
+.res{position:absolute;left:14px;right:14px;top:184px}
+.r{border-radius:20px;background:#fff;padding:13px 14px;display:flex;align-items:center;gap:12px;margin-bottom:8px}
+.r .ic{width:40px;height:40px;border-radius:13px;background:var(--bg)}
+.r .ic svg{width:20px;height:20px}
+.r b{font-size:14.5px;display:block}
+.r small{font-size:11.5px;color:var(--g)}
+.r.main{background:var(--red);color:#fff}
+.r.main small{color:rgba(255,255,255,.8)}
+.r.main .ic{background:rgba(255,255,255,.18)}.r.main .ic svg{stroke:#fff}
+.kb{position:absolute;left:0;right:0;bottom:0;height:250px;background:#d8d9de;border-top-left-radius:18px;border-top-right-radius:18px}
+.kb::after{content:"keyboard";position:absolute;left:0;right:0;top:110px;text-align:center;color:#9a9ca4;font-size:13px}
+.chip{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:700;background:#fff;border-radius:99px;padding:5px 10px;margin:10px 20px 0}
+.dotg{width:7px;height:7px;border-radius:50%;background:#3dbb7a}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="book" viewBox="0 0 24 24"><path d="M4 5.5c2.5-1.3 5.5-1.3 8 0v14c-2.5-1.3-5.5-1.3-8 0z"/><path d="M12 5.5c2.5-1.3 5.5-1.3 8 0v14c-2.5-1.3-5.5-1.3-8 0"/></symbol>
+  <symbol id="notes" viewBox="0 0 24 24"><rect x="5" y="3.5" width="14" height="17" rx="3"/><path d="M8.5 8.5h7M8.5 12h7M8.5 15.5h4"/></symbol>
+  <symbol id="chat" viewBox="0 0 24 24"><path d="M4.5 12a7.5 7 0 1 1 3.3 5.8L4.5 19l1-3.2A6.8 6.8 0 0 1 4.5 12z"/></symbol>
+  <symbol id="music" viewBox="0 0 24 24"><path d="M9 18V6l10-2v12"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="16" r="2"/></symbol>
+  <symbol id="map" viewBox="0 0 24 24"><path d="M9 4 3.5 6v14L9 18l6 2 5.5-2V4L15 6z"/></symbol>
+  <symbol id="phone" viewBox="0 0 24 24"><path d="M6 4h3l1.5 4-2 1.3a10 10 0 0 0 6.2 6.2l1.3-2L20 15v3a2 2 0 0 1-2 2A15 15 0 0 1 4 6a2 2 0 0 1 2-2z"/></symbol>
+  <symbol id="cam" viewBox="0 0 24 24"><path d="M4 8h3l1.5-2.5h7L17 8h3v11H4z"/><circle cx="12" cy="13.5" r="3.5"/></symbol>
+  <symbol id="mail" viewBox="0 0 24 24"><rect x="3.5" y="5.5" width="17" height="13" rx="2.5"/><path d="m4.5 7 7.5 6 7.5-6"/></symbol>
+  <symbol id="play" viewBox="0 0 24 24"><rect x="3.5" y="5.5" width="17" height="13" rx="3"/><path d="m10.5 9.5 4 2.5-4 2.5z"/></symbol>
+  <symbol id="photo" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="3"/><path d="m4 16 5-5 4 4 3-3 4 4"/></symbol>
+  <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></symbol>
+  <symbol id="cal" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M9 3v4M15 3v4"/></symbol>
+  <symbol id="cart" viewBox="0 0 24 24"><path d="M4 5h2l2 10h9l2-7H7"/><circle cx="9" cy="19" r="1.3"/><circle cx="16" cy="19" r="1.3"/></symbol>
+  <symbol id="set" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/></symbol>
+  <symbol id="search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></symbol>
+  <symbol id="bell" viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20a2 2 0 0 0 4 0"/></symbol>
+</svg>
+
+<h1>Simple home: a normal phone that helps</h1>
+<p class="sub">It looks like the home screen people already know. The AI adds only two things: one "next up" line and an ask box. Your own apps stay exactly where you put them. Nothing is hidden or blocked. Drawings, not a running app.</p>
+
+<div class="row">
+
+<div class="col"><div class="label">1 · Home</div>
+<div class="phone"><div class="scr">
+  <div class="status"><span>8:40</span><span>100%</span></div>
+  <div class="top"><div class="d">Wednesday 25</div><h2>good morning.</h2></div>
+  <div class="next"><div><div class="lb">Next up</div><b>Chapter 4 for Friday's exam</b></div><div class="go">Start</div></div>
+  <div class="sh">For right now</div>
+  <div class="grid sugg">
+    <div class="app"><div class="ic"><svg><use href="#book"/></svg></div>Reader</div>
+    <div class="app"><div class="ic"><svg><use href="#notes"/></svg></div>Notes</div>
+    <div class="app"><div class="ic"><svg><use href="#music"/></svg></div>Music</div>
+    <div class="app"><div class="ic"><svg><use href="#chat"/></svg></div>Messages</div>
+  </div>
+  <div class="sh">Your apps</div>
+  <div class="grid">
+    <div class="app"><div class="ic"><svg><use href="#phone"/></svg></div>Phone</div>
+    <div class="app"><div class="ic"><svg><use href="#cam"/></svg></div>Camera</div>
+    <div class="app"><div class="ic"><svg><use href="#photo"/></svg></div>Photos</div>
+    <div class="app"><div class="ic"><svg><use href="#mail"/></svg></div>Mail</div>
+    <div class="app"><div class="ic"><svg><use href="#map"/></svg></div>Maps</div>
+    <div class="app"><div class="ic"><svg><use href="#play"/></svg></div>Videos</div>
+    <div class="app"><div class="ic"><svg><use href="#cal"/></svg></div>Calendar</div>
+    <div class="app"><div class="ic"><svg><use href="#set"/></svg></div>Settings</div>
+  </div>
+  <div class="ask"><svg><use href="#search"/></svg><span class="ph">Ask or search</span></div>
+</div></div>
+<p class="note">"For right now" is guessed on the phone from the time and your goal. "Your apps" is yours and never moves. No goal set? The "Next up" line just isn't there.</p></div>
+
+<div class="col"><div class="label">2 · Type what you want</div>
+<div class="phone"><div class="scr">
+  <div class="status"><span>8:41</span><span>100%</span></div>
+  <div class="chip"><i class="dotg"></i>answered on this phone</div>
+  <div class="ask on"><svg><use href="#search"/></svg><span>remind me to call mum at 6</span></div>
+  <div class="res">
+    <div class="r main"><div class="ic"><svg><use href="#bell"/></svg></div><div><b>Remind me at 6:00 PM</b><small>Call mum · tap to set</small></div></div>
+    <div class="r"><div class="ic"><svg><use href="#phone"/></svg></div><div><b>Call mum now</b><small>Phone</small></div></div>
+    <div class="r"><div class="ic"><svg><use href="#cal"/></svg></div><div><b>Add to calendar</b><small>Calendar</small></div></div>
+  </div>
+  <div class="kb"></div>
+</div></div>
+<p class="note">Type anything in plain words. The phone's own model turns it into one clear action and a couple of alternatives. Bigger asks ("plan my week for the exam") go to the cloud.</p></div>
+
+<div class="col"><div class="label">3 · Focus, only if you tap Start</div>
+<div class="phone"><div class="scr">
+  <div class="status"><span>9:02</span><span>98%</span></div>
+  <div class="top"><div class="d">Focus · 48 min left</div><h2>chapter 4.</h2></div>
+  <div class="next" style="background:linear-gradient(160deg,var(--red),var(--redDeep));color:#fff"><div><div class="lb" style="color:rgba(255,255,255,.8)">Up to you</div><b>Quieter home until 9:50</b></div><div class="go" style="background:#fff;color:var(--red)">Stop</div></div>
+  <div class="sh">For this</div>
+  <div class="grid sugg">
+    <div class="app"><div class="ic"><svg><use href="#book"/></svg></div>Reader</div>
+    <div class="app"><div class="ic"><svg><use href="#notes"/></svg></div>Notes</div>
+    <div class="app"><div class="ic"><svg><use href="#clock"/></svg></div>Timer</div>
+    <div class="app"><div class="ic"><svg><use href="#search"/></svg></div>Dictionary</div>
+  </div>
+  <div class="sh">Your apps</div>
+  <div class="grid" style="opacity:.45">
+    <div class="app"><div class="ic"><svg><use href="#phone"/></svg></div>Phone</div>
+    <div class="app"><div class="ic"><svg><use href="#cam"/></svg></div>Camera</div>
+    <div class="app"><div class="ic"><svg><use href="#photo"/></svg></div>Photos</div>
+    <div class="app"><div class="ic"><svg><use href="#mail"/></svg></div>Mail</div>
+    <div class="app"><div class="ic"><svg><use href="#map"/></svg></div>Maps</div>
+    <div class="app"><div class="ic"><svg><use href="#play"/></svg></div>Videos</div>
+    <div class="app"><div class="ic"><svg><use href="#cal"/></svg></div>Calendar</div>
+    <div class="app"><div class="ic"><svg><use href="#set"/></svg></div>Settings</div>
+  </div>
+  <div class="ask"><svg><use href="#search"/></svg><span class="ph">Ask or search</span></div>
+</div></div>
+<p class="note">Focus only dims your other apps. They still open with one tap, no questions. Stop is always one tap away.</p></div>
+
+</div>
+</body>
+</html>
