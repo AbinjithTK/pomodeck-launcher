@@ -57,6 +57,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onPause() {
+        com.ajstudio.pomodecklauncher.overlay.OverlayControl.setLauncherInFront(false)
+        super.onPause()
+    }
+
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -72,6 +77,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        com.ajstudio.pomodecklauncher.overlay.OverlayControl.setLauncherInFront(true)
         // On-device inference only runs while the app is in the foreground, which is
         // exactly when a launcher is showing. Prepare Pomo's line here.
         vm.onHomeShown()

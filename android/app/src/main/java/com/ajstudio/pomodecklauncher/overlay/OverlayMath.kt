@@ -95,7 +95,7 @@ object OverlayCopy {
     const val SWITCH_ON = "On. A small Pomo floats on top. Use Hide Pomo in its notification to put it away."
     const val SWITCH_OFF = "Off. Pomo only shows on the home screen."
     const val ASK_PERMISSION = "Android needs you to allow this once. Settings will open. Turn on \"Allow display over other apps\" for this launcher, then come back."
-    const val PHONE_STEPS = "On Xiaomi phones, also turn on \"Display pop-up windows while running in the background\" and \"Autostart\" in the app's settings. Without them the phone may hide Pomo after a while."
+    const val PHONE_STEPS = "On some phones, also allow pop-up windows in the background and Autostart in the app's settings. Without them the phone may hide Pomo after a while."
     const val KILLED = "Your phone may have stopped Pomo in the background. Open the battery settings for this app and allow it to run, then I can stay on top."
     const val NOTIF_TITLE = "Pomo is on top"
     const val NOTIF_TEXT = "Pomo floats over your screen because you turned it on."

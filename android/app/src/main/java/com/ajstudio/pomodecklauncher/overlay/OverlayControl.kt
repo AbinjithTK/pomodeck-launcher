@@ -53,6 +53,9 @@ object OverlayControl {
         return if (killed) OverlayCopy.KILLED else null
     }
 
+    /** Called from the launcher's onResume and onPause: the floating Pomo hides while our home screen is in front. Main thread. */
+    fun setLauncherInFront(front: Boolean) = PomoOverlayService.onLauncherFront(front)
+
     fun start(c: Context) {
         runCatching { ContextCompat.startForegroundService(c, Intent(c, PomoOverlayService::class.java)) }
     }

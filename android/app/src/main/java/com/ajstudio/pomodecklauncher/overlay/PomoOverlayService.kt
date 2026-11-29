@@ -78,6 +78,7 @@ class PomoOverlayService : Service() {
         super.onCreate()
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         running = true
+        instance = this
         side = if (store.meta(OverlayState.KEY_SIDE) == "L") EdgeSide.LEFT else EdgeSide.RIGHT
         topPx = store.meta(OverlayState.KEY_Y)?.toIntOrNull() ?: (screenH * 0.55f).toInt()
         ContextCompat.registerReceiver(
@@ -110,6 +111,7 @@ class PomoOverlayService : Service() {
 
     override fun onDestroy() {
         running = false
+        if (instance === this) instance = null
         runCatching { unregisterReceiver(screenReceiver) }
         anim?.cancel()
         removeAsk(); removeBubble(); removeLine()
@@ -182,6 +184,7 @@ class PomoOverlayService : Service() {
         runCatching { wm.addView(root, lp) }
         if (screenOn) playRive("sleep")
         if (startOffEdge) springIn()
+        applyFront()
     }
 
     private fun release(vx: Float) {
@@ -239,6 +242,7 @@ class PomoOverlayService : Service() {
         }
         line = root
         runCatching { wm.addView(root, lp) }
+        applyFront()
     }
 
     private fun pullOut() {
@@ -339,6 +343,23 @@ class PomoOverlayService : Service() {
         )
     }
 
+    // --- Hidden while our own home screen is in front, so there are never two Pomos ---
+
+    /** Hide or show the face and line windows. Hidden windows also stop taking touches. */
+    private fun applyFront() {
+        val hide = launcherInFront
+        if (hide) removeAsk()
+        listOfNotNull(bubble, line).forEach { v ->
+            v.visibility = if (hide) View.GONE else View.VISIBLE
+            (v.layoutParams as? WindowManager.LayoutParams)?.let { lp ->
+                lp.flags = if (hide) lp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                    else lp.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+                runCatching { wm.updateViewLayout(v, lp) }
+            }
+        }
+        if (hide) pauseRive() else if (bubble != null && !tucked && screenOn) playRive("sleep")
+    }
+
     // --- Rive ---
 
     private fun playRive(clip: String) { runCatching { rive?.let { it.stop(); it.play(clip, Loop.LOOP) } } }
@@ -397,5 +418,10 @@ class PomoOverlayService : Service() {
 
         /** Process-local: false again after the phone kills the process, which is how a kill is noticed. */
         @Volatile var running = false
+
+        private var instance: PomoOverlayService? = null
+        /** True while the launcher activity is resumed. Set on the main thread through OverlayControl.setLauncherInFront. */
+        @Volatile var launcherInFront = false
+        fun onLauncherFront(front: Boolean) { launcherInFront = front; instance?.applyFront() }
     }
 }

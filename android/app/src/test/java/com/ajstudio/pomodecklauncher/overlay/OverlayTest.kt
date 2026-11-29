@@ -87,5 +87,7 @@ class OverlayTest {
         val all = listOf(OverlayCopy.SWITCH_ON, OverlayCopy.SWITCH_OFF, OverlayCopy.ASK_PERMISSION, OverlayCopy.PHONE_STEPS,
             OverlayCopy.KILLED, OverlayCopy.NOTIF_TITLE, OverlayCopy.NOTIF_TEXT)
         all.forEach { assertFalse(it, it.contains('\u2014') || it.contains("->") || it.contains('\u2192')) }
+        val brands = listOf("xiaomi", "redmi", "miui", "poco", "samsung", "google", "pixel")
+        all.forEach { line -> assertFalse(line, brands.any { line.lowercase().contains(it) }) }
     }
 }

@@ -58,3 +58,11 @@ Behaviour:
 - Dock to grid drag, dock reorder and quick button drag reorder were not tapped.
 - Any tap on the Redmi (MIUI blocks adb input).
 - With a Pomo bubble showing, the first long-press on empty space only closes the bubble; a second one enters edit mode.
+
+
+## Folded in from the overlay test (`docs/work/qa-overlay.md`)
+
+1. **Two Pomos on our own home screen.** `MainActivity.onResume` and `onPause` now call `OverlayControl.setLauncherInFront(true/false)`. `PomoOverlayService.applyFront()` sets the face and red line windows to GONE and not touchable while the launcher is resumed, closes the ask window, and pauses Rive. It shows them again on pause, and it also runs right after a window is added, so a bubble created while home is in front starts hidden. Checked on the emulator with `dumpsys window windows`: the overlay window had `mViewVisibility=0x8` (gone) with the launcher resumed, `0x0` with Settings in front, and `0x8` again after Home. The home screenshot showed only the home Pomo. Not checked: the tucked red line, and the Redmi.
+2. **Brand name in copy.** `OverlayCopy.PHONE_STEPS` in `overlay/OverlayMath.kt` now reads "On some phones, also allow pop-up windows in the background and Autostart in the app's settings. Without them the phone may hide Pomo after a while." `OverlayTest.copyHasNoDashesArrowsOrAppNames` now also fails on phone brand names. The Deck still checks the phone's maker in code to decide whether to show this line; that is code, not copy.
+
+After these: 145 tests, 0 failures. Redmi reinstall: events 10230 before, 10264 after (new events ingested on launch, none lost), 0 FATAL.
