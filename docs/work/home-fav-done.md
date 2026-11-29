@@ -32,3 +32,8 @@ Fresh data: favourites seed line shown, OK dismissed it. Ask Pomo opened the ask
 - "Added X to search" for new apps is not said; they just appear in search.
 - Text sent to the cloud path (Send just this question) was not run again.
 - Not built: release APK, GitHub release. Not pushed unless the commit line below says so.
+
+
+## Commits
+
+d7a8f89 (main work) and cfa0159 (run path), branch work tree of `submission`. **Not pushed:** the first push failed on a GitHub server error, the retry returned 403 because the signed-in GitHub account is now thepluuto, not AbinjithTK. The exact step to run once signed in as AbinjithTK: `git push origin HEAD:submission` from `F:\Abin\Buildhybridai`. Redmi check after the run-path build: usage.db version 5, 10,728 events kept, no FATAL in logcat. Final test count: 191 pass.
