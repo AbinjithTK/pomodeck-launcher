@@ -1,0 +1,13 @@
+{
+  "enabled": true,
+  "name": "Build debug APK (manual)",
+  "description": "User triggered only. Builds the debug APK from android/. Run it alone: the PC has little memory, so never start it while another Gradle run is going.",
+  "version": "1",
+  "when": {
+    "type": "userTriggered"
+  },
+  "then": {
+    "type": "askAgent",
+    "prompt": "Build the debug APK. First check that no other Gradle or java build is running and stop if one is. Then run the debug assemble task from the android/ folder with the JDK and Gradle cache paths from .kiro/steering/tech.md, using the small heap settings. Report whether it passed, the APK path and size, and the first error if it failed. Do not print any key from local.properties."
+  }
+}

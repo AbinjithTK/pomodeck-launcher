@@ -17,3 +17,22 @@ mockups/*stoic*
 
 android/*.log
 android/*.log.err
+
+# Secrets and local config (never commit)
+local.properties
+**/local.properties
+web/nano/config.js
+**/config.js
+*.log
+*.log.err
+
+# Build output
+build/
+**/build/
+.gradle/
+.kotlin/
+
+# Mockups that mention third-party apps
+mockups/deck-redesign.html
+mockups/deck-*.png
+mockups/deck-*.html
