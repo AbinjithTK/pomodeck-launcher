@@ -1,7 +1,7 @@
 # PomoDeck Launcher: #BuildHybridAI 2026 submission
 
 Repo: https://github.com/AbinjithTK/pomodeck-launcher
-Demo video: [Watch on YouTube](https://youtu.be/Ho_5x2bSmHI)
+Demo video: [Watch on YouTube](https://youtu.be/WAWJYgwSQvU)
 Android APK (latest release): https://github.com/AbinjithTK/pomodeck-launcher/releases/latest
 Chrome demo page: web/nano in the repo
 
@@ -204,7 +204,7 @@ The app uses the original Pomo face. It has no mouth, so there are no mouth shap
   - `ONLY_IN_CLOUD` for goal plans, chat tool calls and widget specs.
   - The chip reads the real `inferenceSource`.
   - App Check debug provider and Remote Config: `PomoApp.kt` and `AiConfig.kt`.
-- **Demo video:** [Watch on YouTube](https://youtu.be/Ho_5x2bSmHI)
+- **Demo video:** [Watch on YouTube](https://youtu.be/WAWJYgwSQvU)
 - **License:** Apache 2.0, `LICENSE` in the repo root.
 
 ## Testing instructions
