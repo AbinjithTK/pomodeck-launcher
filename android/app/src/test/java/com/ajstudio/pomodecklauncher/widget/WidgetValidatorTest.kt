@@ -107,11 +107,11 @@ class WidgetValidatorTest {
         assertTrue("E_ROW" in codes(p))
     }
 
-    @Test fun `calls and mcp are parsed but refused for now`() {
+    @Test fun `a connector that is not one made on this phone, and a call to nothing, are refused`() {
         val o = base(); o.put("connectors", JSONArray().put(JSONObject().put("id", "wx").put("ref", "conn_a1")))
         assertTrue("E_CONN" in codes(o))
         val p = base(); p.getJSONArray("steps").put(JSONObject().put("action", "add").put("op", "call").put("call", "x"))
-        assertTrue("E_CONN" in codes(p))
+        assertTrue("E_REF" in codes(p))
     }
 
     @Test fun `schedules are checked`() {

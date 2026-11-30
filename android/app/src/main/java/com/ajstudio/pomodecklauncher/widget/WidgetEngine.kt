@@ -1,5 +1,7 @@
 package com.ajstudio.pomodecklauncher.widget
 
+import com.ajstudio.pomodecklauncher.widget.connector.CallFetcher
+import com.ajstudio.pomodecklauncher.widget.connector.CallOutcome
 import java.time.ZoneId
 
 /** Things a run asks the phone to do after the state is saved. */
@@ -39,7 +41,7 @@ object WidgetEngine {
 
     fun run(
         spec: WidgetSpec, state: WState, action: String, rowId: Long? = null, inputs: Map<String, String> = emptyMap(),
-        now: Long, zone: ZoneId = ZoneId.systemDefault(),
+        now: Long, zone: ZoneId = ZoneId.systemDefault(), fetcher: CallFetcher? = null,
     ): RunResult {
         val steps = spec.stepsOf(action)
         if (steps.isEmpty()) return RunResult.Failed("E_ACTION", "no steps for '$action'")
@@ -102,6 +104,27 @@ object WidgetEngine {
                 "clear_input" -> st.target?.let { clear += it }
                 "open_app" -> effects += Effect.OpenApp(st.app.orEmpty())
                 "notify" -> effects += Effect.Notify(WidgetCalc.fmt(st.text.orEmpty(), env).take(TEXT_CAP))
+                "call" -> {
+                    // A call is a segment break: the phone fetches, the answer is mapped, and only if the whole run finishes is anything kept.
+                    val f = fetcher ?: return RunResult.Failed("E_CONN", "not available here")
+                    val c = spec.calls.firstOrNull { it.id == st.call } ?: return RunResult.Failed("E_REF", "unknown call")
+                    when (val o = f.fetch(c, env)) {
+                        is CallOutcome.Fail -> return RunResult.Failed(o.code, o.code)
+                        is CallOutcome.Ok -> {
+                            for ((k, v) in o.mapped.vars) {
+                                val d = spec.vars.firstOrNull { it.id == k } ?: return RunResult.Failed("E_REF", "unknown var")
+                                s = s.copy(vars = s.vars + (k to coerce(d.type, v)))
+                            }
+                            for ((tid, feed) in o.mapped.rows) {
+                                val t = spec.table(tid) ?: return RunResult.Failed("E_REF", "unknown table")
+                                var next = (spec.tables.filter { it.id != tid }.flatMap { s.rows(it.id) }.maxOfOrNull { it.id } ?: 0L) + 1
+                                val rows = feed.take(t.max).map { r -> WRow(next++, t.cols.associate { col -> col.id to coerce(col.type, r[col.id] ?: zero(col.type)) }, now) }
+                                s = s.copy(tables = s.tables + (tid to rows))
+                            }
+                            touched = true
+                        }
+                    }
+                }
                 else -> return RunResult.Failed("E_CONN", "not available yet")
             }
         }

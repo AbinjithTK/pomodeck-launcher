@@ -37,6 +37,12 @@ import com.ajstudio.pomodecklauncher.widget.WidgetRec
 import com.ajstudio.pomodecklauncher.widget.WidgetSpec
 import com.ajstudio.pomodecklauncher.widget.WidgetStore
 import com.ajstudio.pomodecklauncher.widget.WidgetValidator
+import com.ajstudio.pomodecklauncher.widget.ApiCardParams
+import com.ajstudio.pomodecklauncher.widget.WidgetSchedule
+import com.ajstudio.pomodecklauncher.widget.connector.ConnCopy
+import com.ajstudio.pomodecklauncher.widget.connector.ConnFail
+import com.ajstudio.pomodecklauncher.widget.connector.WidgetRefresh
+import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -67,6 +73,8 @@ sealed class WMode {
     /** What a cloud build in a drawn frame is doing, with the buttons that fit. */
     data class Build(val id: String) : WMode()
     data class Preview(val pending: Pending) : WMode()
+    /** The API card: pick a connection and say where the number sits. Nothing is sent to the cloud. */
+    data class Api(val page: Int, val cells: Cells, val text: String) : WMode()
     /** Name, frame and Remove for a placed widget. */
     data class Edit(val id: String) : WMode()
 }
@@ -97,6 +105,12 @@ class WidgetsViewModel(app: Application) : AndroidViewModel(app) {
     var goTo by mutableStateOf<Int?>(null)
     /** The one-time line shown the first time edit mode opens. */
     var coach by mutableStateOf(false)
+    /** What each widget's error strip says: the last failed refresh, with the old numbers still drawn. */
+    val strips = mutableStateMapOf<String, Strip>()
+    /** The connections screen (S12) is open. */
+    var connectionsOpen by mutableStateOf(false)
+    private val refreshing = HashSet<String>()
+    private val scheduled = HashMap<String, Int?>()
 
     private val hints = app.getSharedPreferences("widget_hints", android.content.Context.MODE_PRIVATE)
 
@@ -114,7 +128,7 @@ class WidgetsViewModel(app: Application) : AndroidViewModel(app) {
     fun editPages(): Int = maxOf(widgetPages, 1, ((mode as? WMode.Draw)?.page ?: -1) + 1)
 
     /** Delete everything ran: the database is already empty, so show that and drop anything that could be undone. */
-    fun dataCleared() { undos = emptyList(); refresh() }
+    fun dataCleared() { undos = emptyList(); strips.clear(); scheduled.clear(); connectionsOpen = false; refresh() }
 
     private fun io(block: suspend () -> Unit) = viewModelScope.launch { lock.withLock { block() } }
 
@@ -137,6 +151,7 @@ class WidgetsViewModel(app: Application) : AndroidViewModel(app) {
             store.widgets().filter { it.state == WidgetRec.PLACED }.map { load(it, now) }
         }
         items.clear(); items.addAll(list)
+        withContext(Dispatchers.IO) { syncStripsAndJobs(list, now) }
         loadBuilds()
         loaded = true
     }
@@ -166,6 +181,62 @@ class WidgetsViewModel(app: Application) : AndroidViewModel(app) {
         recomputePages()
         list.firstOrNull { it.state == BuildState.READY && before[it.id] == BuildState.BUILDING }?.let { r ->
             say(BuildCopy.READY_LINE, "See it" to { openBuild(r.id) })
+        }
+    }
+
+    /** One plain line for a failed refresh, and the button that fits it. */
+    class Strip(val fail: ConnFail, val line: String, val button: String?)
+
+    /** Reads the last failure of each widget that has calls, and keeps one background job per widget that has a schedule. */
+    private fun syncStripsAndJobs(list: List<WidgetItem>, now: Long) {
+        val ctx = getApplication<Application>()
+        val next = HashMap<String, Strip>()
+        for (item in list) {
+            val spec = item.spec ?: continue
+            if (spec.calls.isEmpty()) continue
+            val id = item.rec.id
+            val fail = sql.meta(WidgetRefresh.failKey(id))?.substringBefore(':')?.let(ConnFail::of)
+            if (fail != null) {
+                val ok = sql.meta(WidgetRefresh.okKey(id))?.toLongOrNull()
+                next[id] = Strip(fail, ConnCopy.line(fail, ok?.let { t -> ConnCopy.ago(t, now) }), ConnCopy.button(fail))
+            }
+            val period = WidgetSchedule.periodMinutes(spec)
+            if (!scheduled.containsKey(id) || scheduled[id] != period) { WidgetRefresh.schedule(ctx, id, spec); scheduled[id] = period }
+        }
+        strips.keys.toList().filter { it !in next }.forEach { strips.remove(it) }
+        strips.putAll(next)
+    }
+
+    /** Runs an action that holds a call, off the main thread and without holding the page queue while the network works. */
+    private fun refreshCall(w: String, action: String, rowId: Long?) {
+        if (!refreshing.add(w)) return
+        viewModelScope.launch {
+            val r = withContext(Dispatchers.IO) { WidgetRefresh.run(getApplication(), w, action, inputs[w].orEmpty(), rowId) }
+            refreshing.remove(w)
+            if (r is RunResult.Ok) { r.clearInputs.takeIf { it.isNotEmpty() }?.let { c -> inputs[w] = inputs[w].orEmpty() - c.toSet() } }
+            refresh()
+        }
+    }
+
+    /** A widget with a schedule that is due is refreshed once when its page is on screen. This is the path that works where background work is stopped. */
+    fun lazyRefresh(page: Int) {
+        val now = System.currentTimeMillis()
+        for (item in items.filter { x -> x.rec.page == page }) {
+            val spec = item.spec ?: continue
+            if (spec.calls.isEmpty() || item.rec.id in refreshing) continue
+            val last = sql.meta(WidgetRefresh.tryKey(item.rec.id))?.toLongOrNull()
+            WidgetSchedule.dueAction(spec, last, now, ZoneId.systemDefault())?.let { a -> refreshCall(item.rec.id, a, null) }
+        }
+    }
+
+    /** The error strip was tapped: fix the key or address, add a connection, or try again. */
+    fun stripTap(w: String) {
+        val s = strips[w] ?: return
+        when (s.fail) {
+            ConnFail.AUTH, ConnFail.KEY, ConnFail.NEEDS_CONN, ConnFail.ADDRESS, ConnFail.PRIVATE, ConnFail.KEY_STORE -> connectionsOpen = true
+            else -> items.firstOrNull { it.rec.id == w }?.spec?.let { spec ->
+                (spec.schedules.map { x -> x.action } + spec.actions).firstOrNull { a -> WidgetSchedule.hasCall(spec, a) }?.let { a -> refreshCall(w, a, null) }
+            }
         }
     }
 
@@ -267,11 +338,20 @@ class WidgetsViewModel(app: Application) : AndroidViewModel(app) {
 
     fun chooseTemplate(id: TemplateId, params: TemplateParams = TemplateParams(), source: String = "template") {
         val m = mode as? WMode.Ask ?: return
+        if (id == TemplateId.API) { if (m.cells.w >= id.w && m.cells.h >= id.h) mode = WMode.Api(m.page, m.cells, m.text) else notice = "${id.title} needs at least ${id.w} x ${id.h}. Draw a bigger box."; return }
         if (m.cells.w < id.w || m.cells.h < id.h) { notice = "${id.title} needs at least ${id.w} x ${id.h}. Draw a bigger box."; return }
         val json = Templates.build(id, params)
         val v = WidgetValidator.validate(json)
         val spec = v.spec ?: run { notice = "I could not build that one. Try another template."; return }
         mode = WMode.Preview(Pending(spec, json, m.cells, m.page, m.text, source = source))
+    }
+
+    /** The API card was filled in: build its spec on the phone and show the preview. */
+    fun apiPreview(p: ApiCardParams) {
+        val m = mode as? WMode.Api ?: return
+        val json = Templates.build(TemplateId.API, TemplateParams(api = p))
+        val spec = WidgetValidator.validate(json).spec ?: run { notice = "I could not build that one. Check the path and the spot of the number."; return }
+        mode = WMode.Preview(Pending(spec, json, m.cells, m.page, m.text))
     }
 
     // --- cloud builds in a drawn frame ---
@@ -347,6 +427,7 @@ class WidgetsViewModel(app: Application) : AndroidViewModel(app) {
             // Read the widget inside the queue, so a tap right after another sees the saved state.
             val item = items.firstOrNull { it.rec.id == w } ?: return@io
             val spec = item.spec ?: return@io
+            if (WidgetSchedule.hasCall(spec, action)) { refreshCall(w, action, rowId); return@io }
             val now = System.currentTimeMillis()
             val r = WidgetEngine.run(spec, item.state, action, rowId, inputs[w].orEmpty(), now)
             when (r) {
@@ -400,6 +481,7 @@ class WidgetsViewModel(app: Application) : AndroidViewModel(app) {
     fun remove(id: String) {
         val rec = items.firstOrNull { it.rec.id == id }?.rec ?: return
         mode = WMode.Idle
+        WidgetRefresh.cancel(getApplication(), id); scheduled.remove(id)
         io {
             withContext(Dispatchers.IO) { store.softDelete(id, System.currentTimeMillis()) }
             undos = WidgetLayout.push(undos, WidgetMove(id, rec.name, rec.page, rec.cells, "remove"))

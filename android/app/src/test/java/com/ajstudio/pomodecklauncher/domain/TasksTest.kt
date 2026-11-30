@@ -180,7 +180,7 @@ class SchemaTest {
     }
 
     @Test fun `upgrades never drop, delete or rewrite existing data`() {
-        for (old in 1..6) for (s in Schema.upgrade(old, 7)) {
+        for (old in 1..7) for (s in Schema.upgrade(old, 8)) {
             val u = s.uppercase()
             assertTrue(s, listOf("DROP ", "DELETE ", "ALTER ", "UPDATE ", "INSERT ").none { u.contains(it) })
         }
@@ -189,9 +189,9 @@ class SchemaTest {
     @Test fun `from version 1 every later table is added in order, and a current database changes nothing`() {
         val sql = Schema.upgrade(1, 4)
         assertTrue(sql[0].contains("memories(") && sql[1].contains("helpers(") && sql[2].contains("tasks("))
-        assertTrue(Schema.upgrade(7, 7).isEmpty())
+        assertTrue(Schema.upgrade(8, 8).isEmpty())
         assertEquals(Schema.upgrade(1), Schema.fresh())
-        assertEquals(7, Schema.VERSION)
+        assertEquals(8, Schema.VERSION)
     }
 
     @Test fun `upgrade from 4 to 5 only creates the layout table and leaves every other table alone`() {

@@ -5,7 +5,7 @@ package com.ajstudio.pomodecklauncher.domain
  * existing is dropped or rewritten, so an upgrade keeps all data. Pure, so a test can check it.
  */
 object Schema {
-    const val VERSION = 7
+    const val VERSION = 8
 
     /** The home arrangement: a few key and text rows (see data/LayoutStore.kt). */
     private val layout = "CREATE TABLE IF NOT EXISTS layout(k TEXT PRIMARY KEY, v TEXT NOT NULL)"
@@ -36,7 +36,7 @@ object Schema {
     /** Tables that hold what the person said or set in v1.3. "Delete everything" clears each of them. */
     val AGENT_TABLES = listOf("messages", "threads", "limits", "haunt_spot")
 
-    /** v1.5: Widget Studio. Widgets, their values, entries, older specs for Undo and a short run log. No connector table yet. */
+    /** v1.5: Widget Studio. Widgets, their values, entries, older specs for Undo and a short run log. */
     private val widgets = listOf(
         "CREATE TABLE IF NOT EXISTS widget(id TEXT PRIMARY KEY, name TEXT NOT NULL, spec TEXT NOT NULL, rev INTEGER NOT NULL, state TEXT NOT NULL, " +
             "step TEXT NOT NULL DEFAULT '', ask TEXT NOT NULL DEFAULT '', err TEXT NOT NULL DEFAULT '', source TEXT NOT NULL, " +
@@ -50,8 +50,17 @@ object Schema {
         "CREATE TABLE IF NOT EXISTS widget_run(widget_id TEXT NOT NULL, at INTEGER NOT NULL, action TEXT NOT NULL, ok INTEGER NOT NULL, code TEXT NOT NULL DEFAULT '')",
     )
 
+    /**
+     * v1.5 W3: connections to web services. The key is never in this table: `secret_enc` holds text sealed by a key that lives in the
+     * phone's secure store, and is empty when the connection has no key.
+     */
+    private val connectors = listOf(
+        "CREATE TABLE IF NOT EXISTS connector(id TEXT PRIMARY KEY, kind TEXT NOT NULL, label TEXT NOT NULL, base_url TEXT NOT NULL, host TEXT NOT NULL, " +
+            "auth TEXT NOT NULL, auth_name TEXT NOT NULL DEFAULT '', secret_enc TEXT NOT NULL DEFAULT '', tools TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL)",
+    )
+
     /** Tables that hold what the person made in v1.5. "Delete everything" clears each of them. */
-    val WIDGET_TABLES = listOf("widget_run", "widget_old", "widget_row", "widget_var", "widget")
+    val WIDGET_TABLES = listOf("widget_run", "widget_old", "widget_row", "widget_var", "widget", "connector")
 
     /** Statements that bring a database at [old] up to [new]. Version 1 is created by onCreate itself. */
     fun upgrade(old: Int, new: Int = VERSION): List<String> = buildList {
@@ -61,6 +70,7 @@ object Schema {
         if (old < 5 && new >= 5) add(layout)
         if (old < 6 && new >= 6) addAll(agent)
         if (old < 7 && new >= 7) addAll(widgets)
+        if (old < 8 && new >= 8) addAll(connectors)
     }
 
     /** What a fresh install adds on top of the version 1 tables. */

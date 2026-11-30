@@ -1014,7 +1014,9 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             withContext(Dispatchers.IO) { DeleteAll.run(store, store, store, store); Ghosts.forgetKept(ctx)
             // Widget builds: stop the jobs and clear the day's build count (the widget tables are wiped with the rest).
-            com.ajstudio.pomodecklauncher.data.WidgetBuilds.cancelAll(ctx); store.clearMeta("w.") }
+            com.ajstudio.pomodecklauncher.data.WidgetBuilds.cancelAll(ctx); store.clearMeta("w.")
+            // Connections: stop the refresh jobs and forget every saved key (the connector rows went with the widget tables).
+            com.ajstudio.pomodecklauncher.widget.connector.WidgetRefresh.purge(ctx) }
             onDataCleared?.invoke()
             plan = null; insight = null
             _state.value.haunted.forEach { tracker.wake(it) }

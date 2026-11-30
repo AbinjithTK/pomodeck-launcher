@@ -83,6 +83,8 @@ fun WidgetPage(vm: WidgetsViewModel, page: Int, editing: Boolean, still: Boolean
         val taken = vm.cellsOn(page)
         val buildsHere = vm.builds.filter { it.page == page }
         val drawing = editing && mode is WMode.Draw && mode.page == page
+        // Widgets that bring in numbers refresh when their page is shown and a refresh is due (the background job covers the rest).
+        LaunchedEffect(page, vm.items.size) { while (true) { vm.lazyRefresh(page); delay(60_000) } }
         var start by remember { mutableStateOf<Pair<Int, Int>?>(null) }
         var end by remember { mutableStateOf<Pair<Int, Int>?>(null) }
         var drag by remember { mutableStateOf<Ghost?>(null) }
@@ -133,6 +135,7 @@ fun WidgetPage(vm: WidgetsViewModel, page: Int, editing: Boolean, still: Boolean
                         if (item.spec == null) Text(item.problem.orEmpty(), color = TextMuted, fontSize = Tokens.Type.CAPTION.sp.sp)
                         else WidgetView(item.spec, item.state, vm.inputs[id].orEmpty(), cb, remember(item.state) { System.currentTimeMillis() }, Modifier.fillMaxSize())
                     }
+                    vm.strips[id]?.let { s -> if (!editing) ErrorStrip(s, Modifier.align(Alignment.BottomCenter)) { vm.stripTap(id) } }
                     if (editing && !drawing) {
                         // A cover over the content: a tap names it or changes its frame, hold and drag moves it.
                         Box(
@@ -227,6 +230,19 @@ fun WidgetPage(vm: WidgetsViewModel, page: Int, editing: Boolean, still: Boolean
     }
 }
 
+/** S16: one quiet line at the bottom of a widget when its last refresh failed. The old numbers stay drawn above it. Never red, never a blank frame. */
+@Composable
+private fun ErrorStrip(s: WidgetsViewModel.Strip, modifier: Modifier, onClick: () -> Unit) {
+    Row(
+        modifier.fillMaxWidth().padding(4.dp).clip(RoundedCornerShape(Tokens.Radius.M)).background(Surface2).border(1.dp, Separator, RoundedCornerShape(Tokens.Radius.M))
+            .clickable(onClick = onClick).heightIn(min = 32.dp).padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(s.line, color = TextMain, fontSize = Tokens.Type.CAPTION.sp.sp, maxLines = 2, modifier = Modifier.weight(1f))
+        s.button?.let { Text(it, color = Green, fontSize = Tokens.Type.CAPTION.sp.sp, fontWeight = FontWeight.Medium) }
+    }
+}
+
 /** A small round button in a widget's top end corner: the trash can. */
 @Composable
 private fun CornerButton(modifier: Modifier, touch: Dp, description: String, onClick: () -> Unit) {
@@ -277,12 +293,14 @@ fun WidgetSheets(vm: WidgetsViewModel) {
                 mode.text, mode.cells, mode.busy, vm::askText, vm::build, { vm.chooseTemplate(it) },
                 { TemplateMatch.match(mode.text)?.let { m -> vm.chooseTemplate(m.id, m.params) } }, vm::cancel,
             )
+            is WMode.Api -> ApiCardSheet(vm::apiPreview, vm::cancel)
             is WMode.Preview -> PreviewSheet(mode.pending, pitch, vm::setPendingFrame, vm::place, vm::cancel)
             is WMode.Edit -> vm.items.firstOrNull { it.rec.id == mode.id }?.let { item ->
                 EditWidgetSheet(item.rec.name, FrameStyle.of(item.rec.frame), { vm.rename(item.rec.id, it) }, { vm.setFrame(item.rec.id, it) }, { vm.remove(item.rec.id) }, vm::cancel)
             }
             else -> {}
         }
+        if (vm.connectionsOpen) ConnectionsDialog { vm.connectionsOpen = false; vm.refresh() }
     }
 }
 

@@ -10,10 +10,20 @@ enum class TemplateId(val title: String, val blurb: String, val w: Int, val h: I
     CHECKLIST("Checklist", "Tick things off", 2, 2),
     TIMER("Timer", "Count down a short stretch", 2, 1),
     NOTES("Notes", "Short lines, newest first", 2, 2),
+    API("API card", "Show one number from a service", 2, 2),
 }
 
+/** What the API card needs: the connection to use, where on that service to look, and which value to show. Everything is cut and checked. */
+data class ApiCardParams(
+    val connRef: String = "conn_000000", val label: String = "Reading", val path: String = "/",
+    /** Lines like `city=Kochi`. Each becomes a literal in the call; bad lines are dropped. */
+    val query: List<String> = emptyList(),
+    /** Where the value sits in the answer, like `/current/temperature`. Empty means the whole answer. */
+    val pointer: String = "/value", val unit: String = "",
+)
+
 /** Small knobs a person (or the matcher) can set. Everything is cut to a safe length. */
-data class TemplateParams(val name: String? = null, val unit: String? = null, val goal: Int? = null, val label: String? = null, val minutes: List<Int>? = null)
+data class TemplateParams(val name: String? = null, val unit: String? = null, val goal: Int? = null, val label: String? = null, val minutes: List<Int>? = null, val api: ApiCardParams? = null)
 
 object Templates {
     private fun clean(s: String?, fallback: String, max: Int = 24): String =
@@ -25,6 +35,7 @@ object Templates {
         TemplateId.CHECKLIST -> checklist(clean(p.name, "To do"))
         TemplateId.TIMER -> timer(clean(p.name, "Focus"), (p.minutes ?: listOf(25, 5)).filter { it in 1..180 }.take(4).ifEmpty { listOf(25) })
         TemplateId.NOTES -> notes(clean(p.name, "Notes"))
+        TemplateId.API -> apiCard(p.api ?: ApiCardParams())
     }.toString()
 
     private fun o(vararg kv: Pair<String, Any?>) = JSONObject().also { j -> kv.forEach { (k, v) -> if (v != null) j.put(k, if (v is List<*>) JSONArray(v) else v) } }
@@ -106,6 +117,28 @@ object Templates {
         comp("n0", "Column", "children" to listOf("n1")),
         comp("n1", "Timer", "label" to name, "options" to minutes.map { it.toString() }),
     ))
+
+    private fun apiCard(a: ApiCardParams): JSONObject {
+        val unit = clean(a.unit, "", 8)
+        val query = a.query.mapNotNull { line ->
+            val i = line.indexOf('=')
+            val k = if (i > 0) line.substring(0, i).trim() else return@mapNotNull null
+            val v = line.substring(i + 1).trim().filter { !it.isISOControl() }.take(60)
+            if (k.matches(Regex("^[A-Za-z][A-Za-z0-9_.-]{0,39}$"))) "$k='$v" else null
+        }.take(6)
+        val pointer = a.pointer.trim().take(100).let { if (it.isEmpty() || it.startsWith("/")) it else "/$it" }
+        return root(clean(a.label, "Reading"), TemplateId.API, o(
+            "vars" to listOf(o("id" to "val", "type" to "text", "init" to "-")),
+            "connectors" to listOf(o("id" to "c", "ref" to a.connRef)),
+            "calls" to listOf(o("id" to "get", "conn" to "c", "kind" to "http", "method" to "GET", "path" to a.path.trim(), "query" to query, "map" to listOf("$pointer>var.val:text"))),
+            "steps" to listOf(o("action" to "load", "op" to "call", "call" to "get")),
+            "schedules" to listOf(o("every_min" to 30, "action" to "load")),
+        ), listOf(
+            comp("n0", "Column", "children" to listOf("n1", "n2")),
+            comp("n1", "Stat", "label" to clean(a.label, "Reading"), "text" to if (unit.isEmpty()) "{var.val}" else "{var.val} $unit"),
+            comp("n2", "Button", "label" to "Refresh", "action" to "load"),
+        ))
+    }
 
     private fun notes(name: String) = root(name, TemplateId.NOTES, o(
         "tables" to listOf(o("id" to "notes", "cols" to listOf("line:text"), "max" to 50, "keep_days" to 365)),

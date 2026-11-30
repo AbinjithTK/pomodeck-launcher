@@ -41,6 +41,8 @@ import com.ajstudio.pomodecklauncher.widget.WState
 import com.ajstudio.pomodecklauncher.widget.WidgetRec
 import com.ajstudio.pomodecklauncher.widget.WidgetSpec
 import com.ajstudio.pomodecklauncher.widget.WidgetStore
+import com.ajstudio.pomodecklauncher.widget.connector.Connection
+import com.ajstudio.pomodecklauncher.widget.connector.ConnectorStore
 import org.json.JSONObject
 
 /**
@@ -49,7 +51,7 @@ import org.json.JSONObject
  * and is excluded from cloud backup.
  */
 class SqliteUsageStore private constructor(context: Context) :
-    SQLiteOpenHelper(context, "usage.db", null, Schema.VERSION), UsageStore, MemoryStore, HelperStore, TaskStore, LayoutStorage, ChatStore, LimitStore, WidgetStore {
+    SQLiteOpenHelper(context, "usage.db", null, Schema.VERSION), UsageStore, MemoryStore, HelperStore, TaskStore, LayoutStorage, ChatStore, LimitStore, WidgetStore, ConnectorStore {
 
     companion object {
         @Volatile private var instance: SqliteUsageStore? = null
@@ -408,6 +410,23 @@ class SqliteUsageStore private constructor(context: Context) :
         db.insert("widget_run", null, ContentValues().apply { put("widget_id", id); put("at", at); put("action", action); put("ok", if (ok) 1 else 0); put("code", code) })
         db.execSQL("DELETE FROM widget_run WHERE widget_id = ? AND rowid NOT IN (SELECT rowid FROM widget_run WHERE widget_id = ? ORDER BY at DESC LIMIT 20)", arrayOf<Any>(id, id))
     }
+
+    // --- ConnectorStore ---
+    override fun connections(): List<Connection> =
+        readableDatabase.rawQuery("SELECT id, kind, label, base_url, host, auth, auth_name, secret_enc, created FROM connector ORDER BY created, id", null).use { c ->
+            buildList { while (c.moveToNext()) add(Connection(c.getString(0), c.getString(1), c.getString(2), c.getString(3), c.getString(4), c.getString(5), c.getString(6), c.getString(7), c.getLong(8))) }
+        }
+
+    override fun connection(id: String): Connection? = connections().firstOrNull { it.id == id }
+
+    override fun saveConnection(c: Connection) {
+        writableDatabase.insertWithOnConflict("connector", null, ContentValues().apply {
+            put("id", c.id); put("kind", c.kind); put("label", c.label); put("base_url", c.baseUrl); put("host", c.host)
+            put("auth", c.auth); put("auth_name", c.authName); put("secret_enc", c.secretEnc); put("created", c.created)
+        }, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    override fun deleteConnection(id: String) { writableDatabase.delete("connector", "id = ?", arrayOf(id)) }
 
     override fun wipe() {
         val db = writableDatabase

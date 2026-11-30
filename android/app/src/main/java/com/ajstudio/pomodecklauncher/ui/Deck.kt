@@ -469,6 +469,7 @@ private fun PomoSwitchesSection(deck: DeckState, vm: HomeViewModel) {
 @Composable
 private fun PrivacyPage(deck: DeckState, vm: HomeViewModel) {
     var confirm by remember { mutableStateOf(false) }
+    var connections by remember { mutableStateOf(false) }
     Page {
         Label("Stays on this phone")
         PrivacyCopy.onPhone.forEach { line ->
@@ -497,10 +498,17 @@ private fun PrivacyPage(deck: DeckState, vm: HomeViewModel) {
                 Text(if (deck.usageAccess) "Manage" else "Turn on", fontFamily = Mono, fontSize = 12.sp, color = Green)
             }
         }
+        Label("Widget connections")
+        Card {
+            ValueRow("Services your widgets read numbers from. Keys stay on this phone.", onClick = { connections = true }) {
+                Text("Manage", fontFamily = Mono, fontSize = 12.sp, color = Green)
+            }
+        }
         PomoSwitchesSection(deck, vm)
         Spacer(Modifier.height(28.dp))
         PillButton("Delete everything on this phone", primary = false) { confirm = true }
     }
+    if (connections) ConnectionsDialog { connections = false }
     if (confirm) {
         Dialog(onDismissRequest = { confirm = false }) {
             Column(Modifier.fillMaxWidth().background(Surface1, RoundedCornerShape(24.dp)).padding(20.dp)) {

@@ -1,5 +1,9 @@
 package com.ajstudio.pomodecklauncher.widget
 
+import com.ajstudio.pomodecklauncher.widget.connector.Connection
+import com.ajstudio.pomodecklauncher.widget.connector.ConnectorGuard
+import com.ajstudio.pomodecklauncher.widget.connector.DryFetcher
+import com.ajstudio.pomodecklauncher.widget.connector.JsonMap
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.ZoneOffset
@@ -12,7 +16,7 @@ class ValidationResult(val errors: List<SpecError>, val spec: WidgetSpec?) {
 /**
  * Checks a spec before anything runs it. Pure, no Android types. Returns up to 5 errors, each a code,
  * a path and one plain line. It never repairs by guessing: a spec with any error is not run.
- * Calls and MCP steps are parsed but refused for now (E_CONN, "not available yet").
+ * HTTP calls are checked here (W3). MCP calls are parsed but refused for now (E_CONN, "not available yet").
  */
 object WidgetValidator {
     const val MAX_BYTES = 12 * 1024
@@ -102,9 +106,65 @@ object WidgetValidator {
 
         fun run() {
             caps(); ids()
-            if (s.calls.isNotEmpty() || s.connectors.isNotEmpty() || s.steps.any { it.op == "call" }) e("E_CONN", "calls", "not available yet")
+            calls()
             ui()
             calcs(); steps(); schedules(); components(); fit(); dry()
+        }
+
+        /** Vars a call writes. Text from a service never goes into a notification. */
+        val callVars: Set<String> = s.calls.flatMap { c -> c.map.mapNotNull { JsonMap.parseEntry(it) }.filter { it.table == null }.map { it.target } }.toSet()
+
+        /** HTTP calls: a declared connector of this phone, a path that stays on its host, only vars and literals going out, and maps that fit the targets. */
+        fun calls() {
+            val connIds = s.connectors.map { it.id }
+            s.connectors.forEachIndexed { i, c ->
+                if (!isId(c.id)) e("E_ID", "connectors[$i]", "bad id '${c.id}'")
+                else if (connIds.indexOf(c.id) != i) e("E_ID", "connectors[$i]", "id '${c.id}' repeats")
+                if (!Connection.REF_RE.matches(c.ref)) e("E_CONN", "connectors[$i].ref", "not a connection made on this phone")
+            }
+            val callIds = s.calls.map { it.id }
+            s.calls.forEachIndexed { i, c ->
+                val p = "calls[$i]"
+                if (!isId(c.id)) e("E_ID", p, "bad id '${c.id}'") else if (callIds.indexOf(c.id) != i) e("E_ID", p, "id '${c.id}' repeats")
+                if (c.conn !in connIds) e("E_CONN", p, "unknown connector '${c.conn}'")
+                if (c.kind != "http") return@forEachIndexed e("E_CONN", p, "servers are not available yet")
+                if (c.method != null && c.method != "GET") e("E_CONN", p, "only GET")
+                if (c.path == null || !ConnectorGuard.pathOk(c.path)) e("E_CONN", "$p.path", "a path starts with / and stays on the host")
+                if (c.tool != null || c.args.isNotEmpty()) e("E_CONN", p, "an http call takes a path and query only")
+                for (q in c.query) {
+                    val k = q.indexOf('=')
+                    if (k <= 0 || !ConnectorGuard.queryNameOk(q.substring(0, k))) { e("E_CONN", "$p.query", "'$q' is not name=value"); continue }
+                    when (val r = Ref.parse(q.substring(k + 1))) {
+                        null -> e("E_REF", "$p.query", "'$q' has no valid value")
+                        is Ref.Var -> if (r.id !in varIds) e("E_REF", "$p.query", "unknown var '${r.id}'")
+                        is Ref.Lit, Ref.Now, Ref.Today -> {}
+                        else -> e("E_CONN", "$p.query", "a call may only send vars and literals")
+                    }
+                }
+                val entries = c.map.map { JsonMap.parseEntry(it) ?: run { e("E_REF", "$p.map", "'$it' is not /pointer>target:type"); null } }.filterNotNull()
+                if (c.list == null) {
+                    for (m in entries) {
+                        val v = s.vars.firstOrNull { it.id == m.target }
+                        when {
+                            m.table != null -> e("E_TYPE", "$p.map", "a table target needs a list")
+                            v == null -> e("E_REF", "$p.map", "unknown var '${m.target}'")
+                            v.type != m.type -> e("E_TYPE", "$p.map", "'${m.target}' is ${v.type.id}, the map says ${m.type.id}")
+                        }
+                    }
+                } else {
+                    if (c.list.isNotEmpty() && !c.list.startsWith("/")) e("E_REF", "$p.list", "a pointer starts with /")
+                    val tables = entries.map { it.table }.distinct()
+                    if (entries.isEmpty() || tables.size != 1 || tables[0] == null) e("E_TYPE", "$p.map", "a list fills one table")
+                    else {
+                        val t = s.table(tables[0]!!)
+                        if (t == null) e("E_REF", "$p.map", "unknown table '${tables[0]}'")
+                        else for (m in entries) {
+                            val col = t.cols.firstOrNull { it.id == m.target }
+                            if (col == null) e("E_REF", "$p.map", "unknown column '${m.target}'") else if (col.type != m.type) e("E_TYPE", "$p.map", "'${m.target}' is ${col.type.id}, the map says ${m.type.id}")
+                        }
+                    }
+                }
+            }
         }
 
         fun caps() {
@@ -268,7 +328,11 @@ object WidgetValidator {
                     }
                     "clear_input" -> if (st.target !in inputIds) e("E_REF", "$p.target", "unknown input")
                     "open_app" -> if (st.app.isNullOrBlank() || st.app.length > 24) e("E_CAP", "$p.app", "app label is 1 to 24 characters")
-                    "notify" -> if (st.text == null) e("E_TPL", p, "notify needs text") else tplOk(st.text, "$p.text", rowOf)
+                    "call" -> if (s.calls.none { it.id == st.call }) e("E_REF", "$p.call", "unknown call")
+                    "notify" -> if (st.text == null) e("E_TPL", p, "notify needs text") else {
+                        tplOk(st.text, "$p.text", rowOf)
+                        if (parseTpl(st.text)?.any { it is TplPart.Slot && (it.ref as? Ref.Var)?.id in callVars } == true) e("E_TPL", "$p.text", "text from a service cannot go in a notification")
+                    }
                 }
             }
         }
@@ -352,7 +416,7 @@ object WidgetValidator {
                 val sample = s.inputs.associate { it.id to (if (it.type.numeric) "1" else "x") }
                 for (a in s.actions) {
                     val rowId = rowActions[a]?.let { st.rows(it).firstOrNull()?.id }
-                    val r = WidgetEngine.run(s, st, a, rowId, sample, now, zone)
+                    val r = WidgetEngine.run(s, st, a, rowId, sample, now, zone, DryFetcher(s))
                     if (r is RunResult.Failed) return e("E_DRY", "steps.$a", r.reason)
                 }
                 val big = WState(st.vars, s.tables.associate { t -> t.id to List(500) { i -> WRow(i + 1L, st.rows(t.id).first().data, now - i * 1000L) } })
