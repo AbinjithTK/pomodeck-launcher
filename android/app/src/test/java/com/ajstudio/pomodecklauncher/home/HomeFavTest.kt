@@ -64,25 +64,30 @@ class HomeFavTest {
         assertEquals(Visemes.REST, Visemes.at(s, 99))
     }
 
-    @Test fun `the trip is one smooth arc that ends in the new cell and turns the icon into the ghost`() {
-        assertTrue(GhostTravel.MS in 1200..1800)
-        for (fc in 0..3) for (fr in 0..4) for (tc in 0..3) for (tr in 0..4) {
-            if (fc == tc && fr == tr) continue
-            val first = GhostTravel.at(fc, fr, tc, tr, 0)
-            assertEquals((fc - tc).toFloat(), first.first, 0.001f); assertEquals((fr - tr).toFloat(), first.second, 0.001f)
+    @Test fun `the trip drifts over its stops, pauses on them, ends in the gap and turns the icon into the ghost`() {
+        assertTrue(GhostTravel.MS in 1400..2000)
+        for (peeks in 0..2) {
+            val path = listOf(0 to 0) + (1..peeks).map { it to it } + (3 to 4)
+            val first = GhostTravel.at(path, 0)
+            assertEquals(0f to 0f, first)
             var last = first
             for (t in 10..GhostTravel.MS step 10) {
-                val (x, y) = GhostTravel.at(fc, fr, tc, tr, t)
+                val (x, y) = GhostTravel.at(path, t)
                 assertTrue("no jumps", kotlin.math.abs(x - last.first) < 0.3f && kotlin.math.abs(y - last.second) < 0.3f)
                 last = x to y
             }
-            assertEquals(0f to 0f, GhostTravel.at(fc, fr, tc, tr, GhostTravel.MS))
+            assertEquals(3f to 4f, GhostTravel.at(path, GhostTravel.MS))
+            // It rests on every peek for the whole pause.
+            for (k in 1..peeks) {
+                val at = k * GhostTravel.legMs(peeks) + (k - 1) * GhostTravel.DWELL
+                assertEquals(k.toFloat() to k.toFloat(), GhostTravel.at(path, at + GhostTravel.DWELL / 2))
+            }
+            assertTrue(GhostTravel.flipAt(peeks) in 0 until GhostTravel.MS)
         }
         assertEquals(0f, GhostTravel.morph(0, true), 0f); assertEquals(1f, GhostTravel.morph(GhostTravel.MS, true), 0f)
         assertEquals(1f, GhostTravel.morph(0, false), 0f)
         assertFalse(GhostTravel.enabled(0f))
-    }
-    @Test fun `a run-away dodge writes nothing, so the saved order and undo are untouched`() {
+    }    @Test fun `a run-away dodge writes nothing, so the saved order and undo are untouched`() {
         val legacy = store.resolve(apps, listOf("a"))
         store.commit(legacy, Resolved(listOf("b", "c"), listOf("a"), legacy.essentials, favs = true))
         val saved = m.toMap()

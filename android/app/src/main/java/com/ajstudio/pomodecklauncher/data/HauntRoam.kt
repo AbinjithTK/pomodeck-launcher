@@ -8,12 +8,15 @@ import com.ajstudio.pomodecklauncher.domain.LookPrefs
 /**
  * Haunted apps wander a little on their own. Rules only, no model, nothing leaves the phone. Called from the
  * background check-in worker (battery not low). Only apps the person haunted move, at most
- * [HauntMove.MAX_ROAMS_PER_DAY] times a day, and the person's Undo is never touched.
+ * [HauntMove.MAX_ROAMS_PER_DAY] times a day, and the person's Undo is never touched. Each one slips into a gap
+ * between two other apps (the others shift along). The home screen also roams when it is shown and a roam is due
+ * (same counter), because some phones stop background work.
  * It needs the page size the home screen last reported; without it nothing moves.
  */
 object HauntRoam {
     const val KEY_CAPS = "home.caps"
-    private const val KEY_ROAMS = "haunt.roams"
+    const val KEY_ROAMS = "haunt.roams"
+    private const val KEY_BASE = "haunt.base"
 
     /** Returns how many apps moved. Call off the main thread. */
     fun run(c: Context, now: Long = System.currentTimeMillis(), rnd: kotlin.random.Random = kotlin.random.Random.Default): Int {
@@ -24,17 +27,19 @@ object HauntRoam {
         if (!HauntMove.roamDue(roams, now)) return 0
         val caps = store.meta(KEY_CAPS)?.split(",")?.mapNotNull { it.toIntOrNull() }?.takeIf { it.size == 2 && it[1] > 0 }
             ?.let { Reorder.Caps(it[0], it[1]) } ?: return 0
-        val cols = LookPrefs.from(store::meta).columns
         val layouts = LayoutStore<AppEntry>(store, key = { it.component.flattenToString() })
         val every = Apps.load(c)
         val res = layouts.resolve(every, Apps.dock(c, every))
         var grid = res.grid
         var moved = 0
+        val before = grid
         for (pkg in haunted.sorted()) {
             val app = grid.firstOrNull { it.component.packageName == pkg } ?: continue
-            HauntMove.flee(grid, app, caps, cols, rnd)?.let { grid = it.grid; moved++ }
+            HauntMove.flee(grid, app, caps, rnd)?.let { grid = it.second; moved++ }
         }
         if (moved == 0) return 0
+        // The original order is stored once, before the first move.
+        if (store.meta(KEY_BASE).isNullOrEmpty()) store.setMeta(KEY_BASE, HauntMove.encodeBase(before.map { it.component.flattenToString() }))
         layouts.replace(Resolved(grid, res.dock, res.essentials, res.favs))
         store.setMeta(KEY_ROAMS, HauntMove.encode(roams, now))
         return moved

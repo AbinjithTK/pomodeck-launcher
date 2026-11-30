@@ -120,6 +120,7 @@ fun HomeScreen(
     onOpenDeck: () -> Unit,
     edit: EditActions,
     widgets: WidgetsViewModel,
+    onHopFlip: (Int) -> Unit = {},
     onHopDone: (Int) -> Unit = {},
     quick: QuickBridge? = null,
 ) {
@@ -254,20 +255,21 @@ fun HomeScreen(
                                 androidx.compose.runtime.key(app.component.flattenToString()) {
                                     val pkg = app.component.packageName
                                     val haunted = pkg in state.haunted
-                                    val hop = state.hop?.takeIf { it.pkg == pkg && it.from - start in pkgs.indices && it.to - start in pkgs.indices && !still }
+                                    val hop = state.hop?.takeIf { it.pkg == pkg && it.from - start in pkgs.indices && it.to - start in pkgs.indices }
                                     val running = hop != null
                                     val target = with(density) { IntOffset((hopCell * (i % cols)).roundToPx(), (top + cell * (i / cols)).roundToPx()) }
-                                    val at by animateIntOffsetAsState(target, if (still || running) snap() else spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessLow), label = "slot")
+                                    val at by animateIntOffsetAsState(target, if (still || running) snap() else if (state.hop != null) tween(450, easing = androidx.compose.animation.core.FastOutSlowInEasing) else spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessLow), label = "slot")
                                     // A ghost draws above the others, so its run shows over the neighbours.
                                     Box(Modifier.offset { at }.size(hopCell, cell).zIndex(if (haunted) 1f else 0f), contentAlignment = Alignment.TopCenter) {
                                         if (haunted) {
                                             val trip = hop?.let {
-                                                val f = it.from - start
-                                                GhostTrip(it.id, f % cols, f / cols, i % cols, i / cols, hopCell, cell, it.fresh)
+                                                val stops = listOf(it.from) + it.peeks + it.to
+                                                GhostTrip(it.id, stops.map { s -> (s - start) % cols to (s - start) / cols }, hopCell, cell, it.fresh, it.peeks.size)
                                             }
                                             HauntedTile(app, avatar = true, original = state.look.icons == IconStyle.ORIGINAL, still = still,
                                                 onTap = { onTapHaunted(app) },
-                                                onLongPress = { onLongPress(app) }, trip = trip, onRan = { hop?.let { h -> onHopDone(h.id) } })
+                                                onLongPress = { onLongPress(app) }, trip = trip, slotCol = i % cols, slotRow = i / cols,
+                                                onFlip = { hop?.let { h -> onHopFlip(h.id) } }, onRan = { hop?.let { h -> onHopDone(h.id) } })
                                         } else {
                                             AppTile(app, showLabel = true, ghost = pkg in state.ghosts, still = still,
                                                 original = state.look.icons == IconStyle.ORIGINAL, halloween = state.look.halloween,

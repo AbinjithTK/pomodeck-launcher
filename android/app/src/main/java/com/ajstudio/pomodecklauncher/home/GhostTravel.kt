@@ -1,32 +1,46 @@
 package com.ajstudio.pomodecklauncher.home
 
-import kotlin.math.PI
-import kotlin.math.sin
-import kotlin.math.sqrt
-
 /**
- * The look of a real haunt move. The grid has already changed: the app is in its new cell. This is only the
- * trip the icon appears to make from the old cell to the new one, over the apps in between. When the app is
- * first haunted its icon turns into the ghost at the start of the trip. Offsets are in cells, relative to the
- * new cell, so the trip ends at zero. No shake.
+ * The look of a haunt move. The ghost drifts over the grid, pauses over one or two spots as if looking for a
+ * place to hide, then slips into the gap. The other apps shift along when it starts the last leg ([flipAt]), so
+ * the gap is open when it arrives. Positions are absolute page cells (col, row); the tile subtracts the cell it
+ * currently sits in. When the app is first haunted its icon turns into the ghost at the start. No shake, no bounce.
  */
 object GhostTravel {
-    const val MS = 1500
+    const val MS = 1700
+    const val DWELL = 250
     private const val TURN_END = 0.30f
 
     private fun smooth(f: Float): Float { val c = f.coerceIn(0f, 1f); return c * c * (3f - 2f * c) }
 
+    /** Time of one drift leg between two stops. */
+    fun legMs(peeks: Int) = (MS - DWELL * peeks) / (peeks + 1)
+
+    /** When the others start to shift: the start of the last leg. */
+    fun flipAt(peeks: Int) = MS - legMs(peeks)
+
     /** 0 while it is the icon, 1 once it is the ghost. Without [fresh] it is already the ghost. */
     fun morph(t: Int, fresh: Boolean): Float = if (!fresh) 1f else smooth(t.toFloat() / (MS * TURN_END))
 
-    /** Offset (cols, rows) from the new cell at [t] ms. Zero at the end. */
-    fun at(fromCol: Int, fromRow: Int, toCol: Int, toRow: Int, t: Int): Pair<Float, Float> {
-        if (t >= MS) return 0f to 0f
-        val p = smooth(t.coerceAtLeast(0).toFloat() / MS)
-        val dx = (fromCol - toCol).toFloat(); val dy = (fromRow - toRow).toFloat()
-        val len = sqrt(dx * dx + dy * dy).coerceAtLeast(0.001f)
-        val bow = 0.35f * sin(PI.toFloat() * p) // a gentle arc, so it reads as travelling, not sliding on a rail
-        return dx * (1 - p) - dy / len * bow to dy * (1 - p) + dx / len * bow
+    /** Absolute cell position (col, row) at [t] ms along [path] (start, peeks, end). At or after [MS] it is the end. */
+    fun at(path: List<Pair<Int, Int>>, t: Int): Pair<Float, Float> {
+        val end = path.last()
+        if (path.size < 2 || t >= MS) return end.first.toFloat() to end.second.toFloat()
+        val leg = legMs(path.size - 2)
+        var rest = t.coerceAtLeast(0)
+        for (k in 0 until path.size - 1) {
+            if (rest < leg) {
+                val p = smooth(rest.toFloat() / leg)
+                val a = path[k]; val b = path[k + 1]
+                return (a.first + (b.first - a.first) * p) to (a.second + (b.second - a.second) * p)
+            }
+            rest -= leg
+            if (k < path.size - 2) {
+                if (rest < DWELL) return path[k + 1].let { it.first.toFloat() to it.second.toFloat() }
+                rest -= DWELL
+            }
+        }
+        return end.first.toFloat() to end.second.toFloat()
     }
 
     fun enabled(animatorScale: Float) = animatorScale != 0f

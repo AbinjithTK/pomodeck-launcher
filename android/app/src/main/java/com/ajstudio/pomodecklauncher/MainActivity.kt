@@ -86,7 +86,7 @@ class MainActivity : ComponentActivity() {
                 preview = vm::preview,
                 onRunPlan = vm::runPlan,
                 onOpenDeck = { vm.refreshDeck(); deckOpen = true },
-                onHopDone = vm::hopDone,
+                onHopFlip = vm::hopFlip, onHopDone = vm::hopDone,
                 quick = com.ajstudio.pomodecklauncher.ui.QuickBridge(
                     state = quickState,
                     message = { id -> chatUi.messages.firstOrNull { it.id == id } },

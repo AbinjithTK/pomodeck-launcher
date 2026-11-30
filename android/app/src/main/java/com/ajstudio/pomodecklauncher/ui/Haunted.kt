@@ -43,8 +43,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** The trip a haunted app makes after a real move: from its old cell to the one it now sits in (page cells). */
-data class GhostTrip(val id: Int, val fromCol: Int, val fromRow: Int, val toCol: Int, val toRow: Int, val cellW: Dp, val cellH: Dp, val fresh: Boolean)
+/** The trip a haunted app makes: from its old cell over one or two spots to the gap it slips into (page cells, col to row). */
+data class GhostTrip(val id: Int, val path: List<Pair<Int, Int>>, val cellW: Dp, val cellH: Dp, val fresh: Boolean, val peeks: Int)
 
 /**
  * A haunted app. With [avatar] on (the home grid) it is drawn as a small ghost that keeps the app's name; the
@@ -57,7 +57,8 @@ data class GhostTrip(val id: Int, val fromCol: Int, val fromRow: Int, val toCol:
 @Composable
 fun HauntedTile(
     app: AppEntry, onTap: () -> HauntTracker.Result, onLongPress: () -> Unit, still: Boolean,
-    avatar: Boolean = false, original: Boolean = false, trip: GhostTrip? = null, onRan: () -> Unit = {},
+    avatar: Boolean = false, original: Boolean = false, trip: GhostTrip? = null, slotCol: Int = 0, slotRow: Int = 0,
+    onFlip: () -> Unit = {}, onRan: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -70,19 +71,28 @@ fun HauntedTile(
     val clock = remember { Animatable(GhostTravel.MS.toFloat()) }
     var started by remember { mutableStateOf(false) }
 
-    LaunchedEffect(trip) {
+    LaunchedEffect(trip?.id) {
         if (trip == null) return@LaunchedEffect
         if (!still) {
             started = true
             clock.snapTo(0f)
+            // The others shift along when the last leg starts, so the gap is open when the ghost slips in.
+            val flipAt = GhostTravel.flipAt(trip.peeks)
+            val flip = launch { kotlinx.coroutines.delay(flipAt.toLong()); onFlip() }
             clock.animateTo(GhostTravel.MS.toFloat(), tween(GhostTravel.MS, easing = LinearEasing))
+            flip.join()
             started = false
+        } else {
+            // Animations off: no drift. The order changes and the app fades in at its new spot.
+            onFlip()
+            dim.snapTo(0f)
+            dim.animateTo(1f, tween(200))
         }
         onRan()
     }
     val running = trip != null && !still
     val ms = if (running) (if (started) clock.value.toInt() else 0) else GhostTravel.MS
-    val g = if (!avatar) 0f else if (running) GhostTravel.morph(ms, trip?.fresh == true) else 1f
+    val g = if (!avatar) 0f else if (running) GhostTravel.morph(ms, trip.fresh) else 1f
 
     // Tapping answers with a small hop, so a tap is always seen (also in All apps). Nothing travels.
     fun hop() = scope.launch {
@@ -114,8 +124,8 @@ fun HauntedTile(
                 Modifier
                     .graphicsLayer {
                         if (trip != null && running) {
-                            val (cx, cy) = GhostTravel.at(trip.fromCol, trip.fromRow, trip.toCol, trip.toRow, ms)
-                            translationX = cx * trip.cellW.toPx(); translationY = cy * trip.cellH.toPx()
+                            val (cx, cy) = GhostTravel.at(trip.path, ms)
+                            translationX = (cx - slotCol) * trip.cellW.toPx(); translationY = (cy - slotRow) * trip.cellH.toPx()
                         }
                         scaleX = bump.value; scaleY = bump.value; alpha = dim.value
                     }

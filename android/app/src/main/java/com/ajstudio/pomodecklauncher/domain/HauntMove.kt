@@ -5,10 +5,9 @@ import kotlin.math.abs
 import kotlin.random.Random
 
 /**
- * The real haunt move. A haunted app swaps places with another app on its own page, so the saved order changes
- * and every other app stays where it was. The grid is a plain list with no holes, so a page with room left has
- * no empty cell inside it: there is nothing free to land in, and a swap is the only move that leaves the
- * other apps alone. (shortcut: no gaps in the layout; to land in a true empty cell the layout needs holes.)
+ * The real haunt move. A haunted app does not swap: it slips out of its place and into a gap between two other
+ * apps on its own page, and the apps in between shift one place along (the grid wraps them to the next row).
+ * The original order is stored once, when haunting starts, and Stop haunting puts it back exactly.
  */
 object HauntMove {
     /** At most this many roams a day, at least [MIN_GAP_MS] apart. Taps do not count. */
@@ -18,42 +17,60 @@ object HauntMove {
 
     private fun cap(page: Int, caps: Reorder.Caps) = if (page == 0) caps.first else caps.rest
 
-    /** The cell on the page of grid index [from] to flee to: another occupied cell, two or more steps away when there is one. */
-    fun target(size: Int, from: Int, caps: Reorder.Caps, cols: Int, rnd: Random): Int? {
-        if (from !in 0 until size || cols <= 0) return null
+    /**
+     * [from] to [to] are grid indexes on one page; the app ends at index [to] after the others shift.
+     * [peeks] are cells it pauses over on the way, looking for a place to hide (0 to 2, never [from] or [to]).
+     */
+    data class Plan(val from: Int, val to: Int, val peeks: List<Int>)
+
+    /** Pick where the app at grid index [from] hides. Null when it has nowhere to go. Same seed, same plan. */
+    fun plan(size: Int, from: Int, caps: Reorder.Caps, rnd: Random): Plan? {
+        if (from !in 0 until size) return null
         val page = Reorder.pageOf(from, caps)
         val start = Reorder.pageStart(page, caps)
         val end = minOf(size, start + cap(page, caps))
         val others = (start until end).filter { it != from }
         if (others.isEmpty()) return null
-        fun dist(a: Int, b: Int) = abs((a - start) % cols - (b - start) % cols) + abs((a - start) / cols - (b - start) / cols)
-        val far = others.filter { dist(from, it) >= 2 }
-        return (far.ifEmpty { others }).random(rnd)
+        val far = others.filter { abs(it - from) >= 2 } // one place along would look like a swap
+        val to = (far.ifEmpty { others }).random(rnd)
+        val rest = others.filter { it != to }.shuffled(rnd)
+        val n = if (rest.isEmpty()) 0 else minOf(rest.size, 1 + rnd.nextInt(2))
+        return Plan(from, to, rest.take(n))
     }
 
-    /** Swap [from] with [to]. A [to] past the end means the last cell. Nothing else moves. */
-    fun <T> swap(grid: List<T>, from: Int, to: Int): List<T> {
+    /** Take the item at [from] out and put it back at [to]. The items between shift one place. Out of range is clamped. */
+    fun <T> insertMove(grid: List<T>, from: Int, to: Int): List<T> {
         if (from !in grid.indices) return grid
         val t = to.coerceIn(0, grid.lastIndex)
         if (t == from) return grid
-        return grid.toMutableList().also { val x = it[from]; it[from] = it[t]; it[t] = x }
+        return grid.toMutableList().also { it.add(t, it.removeAt(from)) }
     }
 
-    data class Flee<T>(val grid: List<T>, val from: Int, val to: Int)
-
-    /** [item] flees to a new cell. Null when it is not in [grid] or has nowhere to go. */
-    fun <T> flee(grid: List<T>, item: T, caps: Reorder.Caps, cols: Int, rnd: Random): Flee<T>? {
-        val from = grid.indexOf(item)
-        val to = target(grid.size, from, caps, cols, rnd) ?: return null
-        return Flee(swap(grid, from, to), from, to)
+    /** Move [item] with a fresh plan. Null when it is not in [grid] or has nowhere to go. */
+    fun <T> flee(grid: List<T>, item: T, caps: Reorder.Caps, rnd: Random): Pair<Plan, List<T>>? {
+        val p = plan(grid.size, grid.indexOf(item), caps, rnd) ?: return null
+        return p to insertMove(grid, p.from, p.to)
     }
 
-    /** Put [item] back in the cell it had before it was haunted (the app that sits there swaps with it). Null when there is no change. */
-    fun <T> restore(grid: List<T>, item: T, origin: Int): List<T>? {
-        val from = grid.indexOf(item)
-        if (from < 0 || origin < 0) return null
-        val next = swap(grid, from, origin)
-        return if (next == grid) null else next
+    /** All apps back in the stored [base] order. Apps no longer present drop out; new apps go last, in their current order. */
+    fun <T> restoreAll(grid: List<T>, base: List<T>): List<T> {
+        val present = grid.toSet()
+        val kept = base.filter { it in present }
+        val seen = kept.toSet()
+        return kept + grid.filter { it !in seen }
+    }
+
+    /**
+     * Stop haunting [item] while the apps in [stillHaunted] stay haunted. With none left this is [restoreAll], exact.
+     * Otherwise [item] goes right after the app that came before it in [base], and the others stay where they are.
+     */
+    fun <T> restoreOne(grid: List<T>, base: List<T>, item: T, stillHaunted: Set<T>): List<T> {
+        if (item !in grid) return grid
+        if (stillHaunted.none { it in grid }) return restoreAll(grid, base)
+        val rest = grid.filter { it != item }
+        val before = base.indexOf(item).let { if (it < 0) emptyList() else base.take(it) }
+        val after = before.lastOrNull { it in rest }?.let { rest.indexOf(it) + 1 } ?: 0
+        return rest.toMutableList().also { it.add(after, item) }
     }
 
     /** A roam is due: fewer than [MAX_ROAMS_PER_DAY] in the last 24 h and the last one is at least [MIN_GAP_MS] ago. */
@@ -65,4 +82,8 @@ object HauntMove {
     /** Roam times worth keeping (last 24 h) plus [now], as a stored string. */
     fun encode(roams: List<Long>, now: Long) = (roams.filter { now - it in 0 until DAY } + now).joinToString(",")
     fun decode(s: String?): List<Long> = s?.split(",")?.mapNotNull { it.trim().toLongOrNull() } ?: emptyList()
+
+    /** The stored original order: one line of names. Names never hold a tab. */
+    fun encodeBase(names: List<String>) = names.joinToString("\t")
+    fun decodeBase(s: String?): List<String>? = s?.takeIf { it.isNotEmpty() }?.split("\t")
 }
