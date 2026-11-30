@@ -23,8 +23,9 @@ object Apps {
 
     fun load(context: Context): List<AppEntry> {
         val la = context.getSystemService(LauncherApps::class.java)
-        return la.getActivityList(null, Process.myUserHandle())
-            .filter { it.componentName.packageName != context.packageName }
+        // Our own entry (the HOME + LAUNCHER activity) stays out of the list, search and Pomo's open-app tool.
+        return com.ajstudio.pomodecklauncher.domain.AppMenu
+            .withoutOwn(la.getActivityList(null, Process.myUserHandle()), context.packageName) { it.componentName.packageName }
             .map { AppEntry(it.label.toString(), it.componentName) }
             .sortedBy { it.label.lowercase() }
     }

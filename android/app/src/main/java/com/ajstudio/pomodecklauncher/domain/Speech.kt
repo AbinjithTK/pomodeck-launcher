@@ -19,6 +19,11 @@ sealed class SayAction {
     data class Unhaunt(val pkg: String) : SayAction()
     data class BringBack(val pkg: String) : SayAction()
     data class LayToRest(val pkg: String) : SayAction()
+    /** The "More" step of a long-press: shortcuts, App info, Uninstall. */
+    data class More(val pkg: String) : SayAction()
+    data class AppInfo(val pkg: String) : SayAction()
+    data class Uninstall(val pkg: String) : SayAction()
+    data class Shortcut(val pkg: String, val id: String) : SayAction()
     object TurnOnGhosts : SayAction()
     object DismissGhostOffer : SayAction()
     object ConfirmPlan : SayAction()

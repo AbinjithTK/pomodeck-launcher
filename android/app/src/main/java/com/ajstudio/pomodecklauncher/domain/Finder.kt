@@ -14,10 +14,10 @@ object Finder {
      * letters in order ("wsp" finds "WhatsApp").
      */
     fun <T> search(items: List<T>, query: String, label: (T) -> String): List<T> {
-        val q = query.trim().lowercase()
+        val q = plain(query.trim())
         if (q.isEmpty()) return items
         return items.mapNotNull { item ->
-            val l = label(item).lowercase()
+            val l = plain(label(item))
             val score = when {
                 l.startsWith(q) -> 0
                 l.split(' ', '-', '.', '_').any { it.startsWith(q) } -> 1
@@ -28,6 +28,10 @@ object Finder {
             Triple(item, score, l)
         }.sortedWith(compareBy({ it.second }, { it.third })).map { it.first }
     }
+
+    /** Lower case with accents removed, so "cafe" finds "Café". */
+    internal fun plain(s: String): String =
+        java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "").lowercase()
 
     private fun inOrder(s: String, q: String): Boolean {
         var i = 0

@@ -237,6 +237,10 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             }
             is SayAction.Unhaunt -> { dismiss(); app(a.pkg)?.let { setHaunted(it, false) } }
             is SayAction.BringBack -> { dismiss(); app(a.pkg)?.let { bringBack(it) } }
+            is SayAction.More -> app(a.pkg)?.let { showMore(it) }
+            is SayAction.AppInfo -> { dismiss(); ctx.startActivity(com.ajstudio.pomodecklauncher.data.AppShortcuts.infoIntent(a.pkg)) }
+            is SayAction.Uninstall -> { dismiss(); ctx.startActivity(Ghosts.uninstallIntent(a.pkg)) }
+            is SayAction.Shortcut -> { dismiss(); com.ajstudio.pomodecklauncher.data.AppShortcuts.start(ctx, a.pkg, a.id) }
             is SayAction.LayToRest -> { dismiss(); ctx.startActivity(Ghosts.uninstallIntent(a.pkg)) }
             SayAction.TurnOnGhosts -> { dismiss(); ctx.startActivity(Ghosts.accessIntent(ctx)) }
             SayAction.DismissGhostOffer -> { Ghosts.dismissOffer(ctx); dismiss() }
@@ -526,24 +530,45 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             else SayButton("Add to home", SayAction.AddHome(pkg))
         // Edit home is for the home screen; in search the home button replaces it.
         val edit = if (fromSearch) null else SayButton("Edit home", SayAction.EditHome)
+        val more = SayButton("More", SayAction.More(pkg))
         when {
             pkg in _state.value.ghosts -> say(
                 Ghosts.line(app.label, _state.value.ghosts[pkg] ?: 0L), Kind.PROMPT,
                 listOf(SayButton("Bring back", SayAction.BringBack(pkg), primary = true),
-                    SayButton("Lay to rest", SayAction.LayToRest(pkg)), SayButton("Leave it", SayAction.Dismiss)) + listOfNotNull(home, edit),
+                    SayButton("Lay to rest", SayAction.LayToRest(pkg)), SayButton("Leave it", SayAction.Dismiss)) + listOfNotNull(home, edit, more),
                 mood = Mood.SPOOKY,
             )
             pkg in _state.value.haunted -> say(
                 HauntLines.haunted(app.label), Kind.PROMPT,
                 listOf(SayButton("Open now", SayAction.OpenApp(pkg), primary = true),
-                    SayButton("Stop haunting", SayAction.Unhaunt(pkg)), SayButton("Cancel", SayAction.Dismiss)) + listOfNotNull(home, edit),
+                    SayButton("Stop haunting", SayAction.Unhaunt(pkg)), SayButton("Cancel", SayAction.Dismiss)) + listOfNotNull(home, edit, more),
                 mood = Mood.SPOOKY,
             )
             else -> say(
                 HauntLines.offerHaunt(app.label).also { hauntOffer = true }, Kind.PROMPT,
-                listOf(SayButton("Haunt it", SayAction.Haunt(pkg), primary = true), SayButton("Cancel", SayAction.Dismiss)) + listOfNotNull(home, edit),
+                listOf(SayButton("Haunt it", SayAction.Haunt(pkg), primary = true), SayButton("Cancel", SayAction.Dismiss)) + listOfNotNull(home, edit, more),
                 mood = Mood.SPOOKY,
             )
+        }
+    }
+
+    /** Long-press, "More": the app's own shortcuts, App info and Uninstall. Plain buttons, the person decides. */
+    private fun showMore(app: AppEntry) {
+        val pkg = app.component.packageName
+        viewModelScope.launch {
+            val items = withContext(Dispatchers.IO) {
+                com.ajstudio.pomodecklauncher.domain.AppMenu.items(
+                    com.ajstudio.pomodecklauncher.data.AppShortcuts.isSystem(ctx, pkg),
+                    com.ajstudio.pomodecklauncher.data.AppShortcuts.list(ctx, pkg))
+            }
+            val buttons = items.map {
+                when (it) {
+                    is com.ajstudio.pomodecklauncher.domain.AppMenu.Item.Shortcut -> SayButton(it.ref.label, SayAction.Shortcut(pkg, it.ref.id))
+                    com.ajstudio.pomodecklauncher.domain.AppMenu.Item.Info -> SayButton("App info", SayAction.AppInfo(pkg))
+                    com.ajstudio.pomodecklauncher.domain.AppMenu.Item.Uninstall -> SayButton("Uninstall", SayAction.Uninstall(pkg))
+                }
+            } + SayButton("Back", SayAction.Dismiss)
+            say("${app.label}: what would you like?", Kind.PROMPT, buttons, mood = Mood.CALM)
         }
     }
 

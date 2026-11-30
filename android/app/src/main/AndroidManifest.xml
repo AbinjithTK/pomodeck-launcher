@@ -62,6 +62,11 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Android Settings shows a gear next to the app that opens the Deck. -->
+            <intent-filter>
+                <action android:name="android.intent.action.APPLICATION_PREFERENCES" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
             <!-- ...and can be chosen as the home screen. -->
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

@@ -17,6 +17,11 @@ class FinderTest {
         assertEquals(listOf("WhatsApp"), Finder.search(names, "wsp") { it })
     }
 
+    @Test fun `accents are ignored both ways`() {
+        assertEquals(listOf("Café"), Finder.search(listOf("Café", "Notes"), "cafe") { it })
+        assertEquals(listOf("Cafe"), Finder.search(listOf("Cafe", "Notes"), "café") { it })
+    }
+
     @Test fun `empty query keeps everything and nonsense finds nothing`() {
         assertEquals(names, Finder.search(names, "  ") { it })
         assertEquals(emptyList<String>(), Finder.search(names, "zzz") { it })

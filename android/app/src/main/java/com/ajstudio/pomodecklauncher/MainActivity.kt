@@ -26,6 +26,9 @@ class MainActivity : ComponentActivity() {
 
     private var openChatRoute: ((com.ajstudio.pomodecklauncher.overlay.ChatRoute) -> Unit)? = null
     private var pendingRoute: com.ajstudio.pomodecklauncher.overlay.ChatRoute? = null
+    /** Android Settings opens the Deck through APPLICATION_PREFERENCES (the gear next to the app). */
+    private var openDeck: (() -> Unit)? = null
+    private var pendingDeck = false
 
     private val notifPermission = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {
         vm.notificationsAnswered(it)
@@ -58,13 +61,15 @@ class MainActivity : ComponentActivity() {
                 vm.onOpenChat = { chatOpen = true }
                 openChatRoute = { r -> chatVm.startThread = r.threadId; if (chatOpen) chatVm.open() else chatOpen = true }
                 pendingRoute?.let { pendingRoute = null; openChatRoute?.invoke(it) }
+                openDeck = { vm.refreshDeck(); deckOpen = true }
+                if (pendingDeck) { pendingDeck = false; openDeck?.invoke() }
                 vm.onPause = { app, r -> pause = app to r }
                 chatVm.onOpenInsight = { insightOpen = true }
                 vm.onOpenThread = { tid -> chatVm.startThread = tid; chatOpen = true }
                 vm.onStartWidget = { words -> widgetsVm.startAddWith(words) }
                 // The bubble's quick chat uses the chat's lanes. A web search is answered in place, never opened in a browser.
                 vm.quickAsker = { q, done -> chatVm.panelMode = true; chatVm.panelAsk(q) { tid, last -> chatVm.panelMode = false; done(tid, last) } }
-                onDispose { vm.onOpenThread = null; vm.onStartWidget = null; vm.quickAsker = null; openChatRoute = null; vm.onOpenChat = null; vm.onPause = null; chatVm.onOpenInsight = null }
+                onDispose { openDeck = null; vm.onOpenThread = null; vm.onStartWidget = null; vm.quickAsker = null; openChatRoute = null; vm.onOpenChat = null; vm.onPause = null; chatVm.onOpenInsight = null }
             }
             // A launcher has nowhere to go "back" to; Back just closes Pomo's bubble.
             BackHandler(enabled = !deckOpen && !chatOpen && !insightOpen && pause == null) {
@@ -125,6 +130,13 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         takeChatRoute(intent)
+        takeDeckRoute(intent)
+    }
+
+    private fun takeDeckRoute(intent: android.content.Intent?) {
+        if (intent?.action != android.content.Intent.ACTION_APPLICATION_PREFERENCES) return
+        intent.action = android.content.Intent.ACTION_MAIN
+        openDeck?.invoke() ?: run { pendingDeck = true }
     }
 
     /** The floating Pomo asks for the chat through extras. Unknown or missing extras do nothing. */
@@ -149,5 +161,6 @@ class MainActivity : ComponentActivity() {
         vm.refreshApps()
         com.ajstudio.pomodecklauncher.data.LimitNotifier.runAsync(this)
         takeChatRoute(intent)
+        takeDeckRoute(intent)
     }
 }
