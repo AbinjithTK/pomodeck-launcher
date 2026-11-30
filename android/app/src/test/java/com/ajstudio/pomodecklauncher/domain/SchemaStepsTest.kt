@@ -63,7 +63,8 @@ class SchemaStepsTest {
 
     @Test fun `every table the upgrades create for the person is cleared by Delete everything`() {
         val created = Schema.fresh().mapNotNull { Regex("CREATE TABLE IF NOT EXISTS (\\w+)").find(it)?.groupValues?.get(1) }
-        val kept = setOf("memories", "helpers", "tasks", "task_steps", "layout") // cleared by their own stores in DeleteAll.run
+        val kept = setOf("memories", "helpers", "tasks", "task_steps", "layout", // cleared by their own stores in DeleteAll.run
+            "notif") // cleared by name in SqliteUsageStore.deleteAll with events, dodges, haunted and insights
         for (t in created - kept) assertTrue(t, t in Schema.AGENT_TABLES || t in Schema.WIDGET_TABLES)
     }
 

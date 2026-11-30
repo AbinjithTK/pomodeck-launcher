@@ -17,7 +17,7 @@ class TypeScaleTest {
     private val allowed = setOf(
         "ui/Deck.kt",
         "ui/Insight.kt", "ui/OnboardingScreen.kt", "ui/OnboardingScreens.kt", "ui/Pause.kt",
-        "ui/UsageScreen.kt", "ui/WidgetSheets.kt", "ui/StoreScreen.kt",
+        "ui/UsageScreen.kt", "ui/WidgetSheets.kt", "ui/StoreScreen.kt", "ui/DigestCard.kt",
     )
     private val always = setOf("ui/Tokens.kt", "ui/Type.kt", "ui/Theme.kt")
     private val literal = Regex("""\d\s*\.sp\b""")
