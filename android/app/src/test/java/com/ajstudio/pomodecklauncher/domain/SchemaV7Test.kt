@@ -25,7 +25,7 @@ class SchemaV7Test {
     }
 
     @Test fun `no step drops, deletes or rewrites data`() {
-        for (old in 1..7) for (s in Schema.upgrade(old, 8)) {
+        for (old in 1..8) for (s in Schema.upgrade(old, 9)) {
             val u = s.uppercase()
             assertTrue(s, listOf("DROP ", "DELETE ", "ALTER ", "UPDATE ", "INSERT ").none { u.contains(it) })
         }
@@ -35,6 +35,6 @@ class SchemaV7Test {
         assertTrue(Schema.fresh().joinToString().contains("widget_row"))
         assertTrue(Schema.upgrade(8, 8).isEmpty())
         assertTrue(Schema.upgrade(5, 6).none { it.contains("widget") })
-        assertEquals(8, Schema.VERSION)
+        assertEquals(9, Schema.VERSION)
     }
 }

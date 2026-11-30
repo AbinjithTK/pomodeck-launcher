@@ -25,17 +25,20 @@ data class LookPrefs(
     val ghosts: GhostMode = GhostMode.FADE,
     /** Ghost apps drift and show an outline. Off keeps them plain and still. */
     val halloween: Boolean = true,
+    /** The big time and the date line on the first page. Each can be hidden; both come back from the Deck. */
+    val showClock: Boolean = true,
+    val showDate: Boolean = true,
 ) {
     fun toMap(): Map<String, String> = mapOf(
         "look.icons" to icons.name, "look.columns" to columns.toString(), "look.side" to side.name,
-        "look.ghosts" to ghosts.name, "look.halloween" to if (halloween) "1" else "0",
+        "look.ghosts" to ghosts.name, "look.halloween" to if (halloween) "1" else "0", "look.clock" to if (showClock) "1" else "0", "look.date" to if (showDate) "1" else "0",
     )
 
     /** One tap to calm everything: no ghosts, no spooky style. Haunted apps are cleared by the caller. */
     fun hauntingOff() = copy(ghosts = GhostMode.LEAVE, halloween = false)
 
     companion object {
-        val KEYS = listOf("look.icons", "look.columns", "look.side", "look.ghosts", "look.halloween")
+        val KEYS = listOf("look.icons", "look.columns", "look.side", "look.ghosts", "look.halloween", "look.clock", "look.date")
 
         fun from(get: (String) -> String?): LookPrefs {
             val d = LookPrefs()
@@ -45,7 +48,30 @@ data class LookPrefs(
                 side = runCatching { Side.valueOf(get("look.side")!!) }.getOrDefault(d.side),
                 ghosts = runCatching { GhostMode.valueOf(get("look.ghosts")!!) }.getOrDefault(d.ghosts),
                 halloween = get("look.halloween")?.let { it == "1" } ?: d.halloween,
+                showClock = get("look.clock")?.let { it != "0" } ?: d.showClock,
+                showDate = get("look.date")?.let { it != "0" } ?: d.showDate,
             )
         }
     }
+}
+
+/**
+ * How tall the clock block on the first page is. Pure, so the layout rule is tested.
+ * Both shown is the original block. With one or both hidden the apps below move up, and only the space the shown parts need stays.
+ */
+object ClockBlock {
+    const val BOTH_DP = 156
+    const val CLOCK_ONLY_DP = 132
+    const val DATE_ONLY_DP = 52
+    fun heightDp(showClock: Boolean, showDate: Boolean): Int = when {
+        showClock && showDate -> BOTH_DP
+        showClock -> CLOCK_ONLY_DP
+        showDate -> DATE_ONLY_DP
+        else -> 0
+    }
+
+    const val HIDE_LINE = "Clock hidden. You can bring it back in Deck, under Look."
+    const val HIDE_DATE_LINE = "Date hidden. You can bring it back in Deck, under Look."
+    const val HIDE_BUTTON_LABEL = "Hide clock"
+    const val UNDO = "Undo"
 }

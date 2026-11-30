@@ -17,7 +17,7 @@ class DeleteAllTest {
 
     @Test fun `every meta prefix is wiped, other keys and app order stay`() {
         val u = InMemoryStore()
-        val prefixes = listOf("launch.", "peek.", "live.", "ob.", "w.", "chat.", "tidy.", "haunt.")
+        val prefixes = listOf("launch.", "peek.", "live.", "ob.", "w.", "chat.", "tidy.", "haunt.", "notif.")
         assertEquals(prefixes, DeleteAll.META_PREFIXES)
         prefixes.forEach { u.setMeta(it + "x", "1") }
         u.setMeta("checkin.enabled", "1")

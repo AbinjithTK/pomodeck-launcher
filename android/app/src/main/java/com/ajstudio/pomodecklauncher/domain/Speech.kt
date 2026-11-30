@@ -36,6 +36,8 @@ sealed class SayAction {
     object EditHome : SayAction()
     /** Take back the last home change (the 24 hour Undo). */
     object UndoLayout : SayAction()
+    /** Bring back the clock that was just hidden with a long-press. */
+    object ShowClock : SayAction()
     data class AddHome(val pkg: String) : SayAction()
     data class RemoveHome(val pkg: String) : SayAction()
     object ApplyLayout : SayAction()

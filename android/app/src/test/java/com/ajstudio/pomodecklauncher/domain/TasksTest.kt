@@ -189,9 +189,9 @@ class SchemaTest {
     @Test fun `from version 1 every later table is added in order, and a current database changes nothing`() {
         val sql = Schema.upgrade(1, 4)
         assertTrue(sql[0].contains("memories(") && sql[1].contains("helpers(") && sql[2].contains("tasks("))
-        assertTrue(Schema.upgrade(8, 8).isEmpty())
+        assertTrue(Schema.upgrade(9, 9).isEmpty())
         assertEquals(Schema.upgrade(1), Schema.fresh())
-        assertEquals(8, Schema.VERSION)
+        assertEquals(9, Schema.VERSION)
     }
 
     @Test fun `upgrade from 4 to 5 only creates the layout table and leaves every other table alone`() {

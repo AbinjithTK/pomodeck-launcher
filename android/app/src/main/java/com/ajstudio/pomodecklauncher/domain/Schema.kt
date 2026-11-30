@@ -5,7 +5,7 @@ package com.ajstudio.pomodecklauncher.domain
  * existing is dropped or rewritten, so an upgrade keeps all data. Pure, so a test can check it.
  */
 object Schema {
-    const val VERSION = 8
+    const val VERSION = 9
 
     /** The home arrangement: a few key and text rows (see data/LayoutStore.kt). */
     private val layout = "CREATE TABLE IF NOT EXISTS layout(k TEXT PRIMARY KEY, v TEXT NOT NULL)"
@@ -62,6 +62,12 @@ object Schema {
     /** Tables that hold what the person made in v1.5. "Delete everything" clears each of them. */
     val WIDGET_TABLES = listOf("widget_run", "widget_old", "widget_row", "widget_var", "widget", "connector")
 
+    /** v1.7: the opt-in notification digest. Title, text, app and time only. Capped and expired by the store (see NotifRules). */
+    private val notifs = listOf(
+        "CREATE TABLE IF NOT EXISTS notif(id INTEGER PRIMARY KEY AUTOINCREMENT, pkg TEXT NOT NULL, title TEXT NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL)",
+        "CREATE INDEX IF NOT EXISTS notif_at ON notif(at)",
+    )
+
     /** Statements that bring a database at [old] up to [new]. Version 1 is created by onCreate itself. */
     fun upgrade(old: Int, new: Int = VERSION): List<String> = buildList {
         if (old < 2 && new >= 2) add(memories)
@@ -71,6 +77,7 @@ object Schema {
         if (old < 6 && new >= 6) addAll(agent)
         if (old < 7 && new >= 7) addAll(widgets)
         if (old < 8 && new >= 8) addAll(connectors)
+        if (old < 9 && new >= 9) addAll(notifs)
     }
 
     /** What a fresh install adds on top of the version 1 tables. */

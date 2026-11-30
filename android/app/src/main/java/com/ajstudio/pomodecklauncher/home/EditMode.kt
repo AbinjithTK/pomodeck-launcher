@@ -102,10 +102,10 @@ val DockSlotW = 64.dp
 val DockSlotH = 88.dp
 
 /** How many icons fit on the first page (with the clock) and on later pages. Same in both modes, so entering edit mode moves nothing. */
-fun homeCaps(maxHeight: Dp, cols: Int): Reorder.Caps {
+fun homeCaps(maxHeight: Dp, cols: Int, clock: Dp = ClockHeight): Reorder.Caps {
     val h = maxHeight - HomeReserve
     val rows = (h / HomeCell).toInt().coerceAtLeast(1)
-    val firstRows = ((h - ClockHeight) / HomeCell).toInt().coerceAtLeast(1)
+    val firstRows = ((h - clock) / HomeCell).toInt().coerceAtLeast(1)
     return Reorder.Caps(firstRows * cols, rows * cols)
 }
 
@@ -223,7 +223,8 @@ fun EditHome(
     val dockRects = remember { HashMap<Int, Rect>() }
     val chipRects = remember { HashMap<String, Rect>() }
     val cols = state.look.columns
-    val caps = remember(pagerRect, cols) { homeCaps(with(density) { pagerRect.height.toDp() }, cols) }
+    val clockH = com.ajstudio.pomodecklauncher.domain.ClockBlock.heightDp(state.look.showClock, state.look.showDate).dp
+    val caps = remember(pagerRect, cols, clockH) { homeCaps(with(density) { pagerRect.height.toDp() }, cols, clockH) }
     val pagesNow = Reorder.pages(grid, caps)
     val pager = rememberPagerState { pagesNow.size + extraPages }
     val appPagesNow by rememberUpdatedState(pagesNow.size)
@@ -249,7 +250,7 @@ fun EditHome(
         val r = local(pagerRect)
         val hPad = with(density) { 16.dp.toPx() }
         val cellW = (r.width - 2 * hPad) / cols
-        val top = if (page == 0) with(density) { ClockHeight.toPx() } else 0f
+        val top = if (page == 0) with(density) { clockH.toPx() } else 0f
         val rows = if (page == 0) capsNow.first / cols else capsNow.rest / cols
         val s = Reorder.slotAt(p.x - r.left - hPad, p.y - r.top, cols, cellW, with(density) { HomeCell.toPx() }, top, rows) ?: return null
         return page to s
@@ -298,7 +299,7 @@ fun EditHome(
         val r = local(pagerRect)
         val hPad = with(density) { 16.dp.toPx() }
         val cellW = (r.width - 2 * hPad) / cols
-        val top = if (pageNow == 0) with(density) { ClockHeight.toPx() } else 0f
+        val top = if (pageNow == 0) with(density) { clockH.toPx() } else 0f
         return Offset(r.left + hPad + cellW * (s % cols) + cellW / 2, r.top + top + with(density) { HomeCell.toPx() } * (s / cols) + drop)
     }
 
@@ -399,8 +400,8 @@ fun EditHome(
                   if (page >= pagesNow.size) extraPage(page - pagesNow.size) else {
                     val items = pagesNow.getOrElse(page) { emptyList() }
                     Box(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-                        if (page == 0) Clock()
-                        val top = if (page == 0) ClockHeight else 0.dp
+                        if (page == 0) Clock(state.look)
+                        val top = if (page == 0) clockH else 0.dp
                         items.forEachIndexed { i, app ->
                             androidx.compose.runtime.key(app.key) {
                                 val target = with(density) { IntOffset((cellW * (i % cols)).roundToPx(), (top + HomeCell * (i / cols)).roundToPx()) }

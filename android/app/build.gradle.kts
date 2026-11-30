@@ -100,6 +100,8 @@ dependencies {
     implementation("androidx.work:work-runtime-ktx:2.10.1")
 
     testImplementation("junit:junit:4.13.2")
+    // A real SQLite on the desktop JVM, so the notification table migration and its caps are tested on real SQL.
+    testImplementation("org.xerial:sqlite-jdbc:3.46.1.3")
     // android.jar only has stubs for org.json, so JVM tests bring the real classes.
     testImplementation("org.json:json:20180813")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
