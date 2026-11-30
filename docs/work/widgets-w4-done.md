@@ -29,3 +29,5 @@ Commit: see the last line (local main, not pushed).
 - Privacy page text and `product.md` were not changed; the consent sheet shows what is sent. Conductor may want a Privacy line.
 - Field names from an answer are sent as names; an API that uses data as keys could expose them (plain-word keys only, 30 max).
 - Release (R8) build not run. No OAuth, as cut.
+
+Commit sha: 525a442
