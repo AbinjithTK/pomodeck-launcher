@@ -82,7 +82,8 @@ fun OnboardingScreen(vm: OnboardingViewModel, home: HomeViewModel) {
     val st by home.state.collectAsStateWithLifecycle()
     if (!ui.visible) return
     val reduced = reducedMotion()
-    BackHandler(enabled = Onboarding.prev(ui.step, ui.steps) != null) { vm.back() }
+    // Back steps down. On the first screen of a replay it leaves the intro, same as Use it as it is.
+    BackHandler(enabled = Onboarding.prev(ui.step, ui.steps) != null || ui.replay) { if (!vm.back()) vm.useAsItIs() }
     androidx.compose.runtime.LaunchedEffect(st.all.size, ui.goalTaps) { vm.refreshSteps() }
     val ease = remember { CubicBezierEasing(0f, 0f, 0f, 1f) }
     val slide = with(LocalDensity.current) { 24.dp.roundToPx() }

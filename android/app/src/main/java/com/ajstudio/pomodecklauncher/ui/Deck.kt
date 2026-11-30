@@ -352,7 +352,7 @@ private fun LookPage(look: LookPrefs, hauntedCount: Int, hidden: List<AppEntry>,
         if (com.ajstudio.pomodecklauncher.domain.HomePrompt.deckRow(isHome)) {
             Card(Modifier.padding(bottom = 12.dp)) {
                 ValueRow("Home app") { PillButton("Make it home") { vm.requestHome() } }
-                Body("PomoDeck is not your home app yet. Android asks you first, and you can change it back in its settings.", TextMuted, 13)
+                Body("PomoDeck is not your home app yet. Your phone asks you first, and you can change it back in its settings.", TextMuted, 13)
             }
         }
         Card(Modifier.padding(bottom = 12.dp)) {

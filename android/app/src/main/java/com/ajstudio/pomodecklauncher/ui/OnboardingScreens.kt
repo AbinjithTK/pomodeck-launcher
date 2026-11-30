@@ -96,7 +96,9 @@ internal fun HelloScreen(ui: ObUi, st: HomeState, vm: OnboardingViewModel) {
         stage = {
             PomoStage(Mood.CALM, OnboardingCopy.HELLO_BUBBLE, null, face = 72.dp)
             Spacer(Modifier.height(Space.S4))
-            MiniHome(st.apps.ifEmpty { st.all }, st.look.columns, st.look.icons == IconStyle.ORIGINAL, st.look.side)
+            // Landscape has no room for the picture above the title, so it is left out there.
+            if (androidx.compose.ui.platform.LocalConfiguration.current.orientation != android.content.res.Configuration.ORIENTATION_LANDSCAPE)
+                MiniHome(st.apps.ifEmpty { st.all }, st.look.columns, st.look.icons == IconStyle.ORIGINAL, st.look.side)
         },
     )
 }
@@ -355,7 +357,8 @@ private fun ChaseStage(icons: List<AppEntry>, original: Boolean, reduced: Boolea
                         }
                     }
                     waitForUpOrCancellation()
-                    if (!reduced && run.value > 0f) scope.launch { run.animateTo(0f, tween(1400, easing = Decelerate)) }
+                    // A quick tap lifts before the run has moved at all, so the return is keyed on the chase, not on run.value.
+                    if (!reduced && r.isNotEmpty()) scope.launch { run.animateTo(0f, tween(1400, easing = Decelerate)) }
                 }
             },
         ) {

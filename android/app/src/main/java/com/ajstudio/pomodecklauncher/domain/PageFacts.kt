@@ -31,13 +31,16 @@ object PageFacts {
         var line = "Late nights this week: $late of ${p.nights.size}."
         val b = p.bursts.firstOrNull()
         val l = p.longSessions.firstOrNull()
-        if (b != null) { put("label", b.label); line += " ${b.label} was opened ${b.opens} times in ${b.spanMin} min." }
+        if (b != null) { put("label", b.label); line += " ${b.label} was opened ${times(b.opens)} in ${b.spanMin} min." }
         else if (l != null) { put("label", l.label); line += " Longest session: ${l.label}, ${min(l.ms)} min." }
         put("line", line)
     }
 
+    /** "1 time", "3 times". */
+    fun times(n: Int) = if (n == 1) "1 time" else "$n times"
+
     fun app(d: AppDetail): Map<String, String> = mapOf(
         "label" to d.label, "today" to min(d.todayMs).toString(), "week" to min(d.weekMs).toString(), "opens" to d.opensToday.toString(),
-        "line" to "${d.label}: ${dur(d.todayMs)} today, ${dur(d.weekMs)} this week, opened ${d.opensToday} times today.",
+        "line" to "${d.label}: ${dur(d.todayMs)} today, ${dur(d.weekMs)} this week, opened ${times(d.opensToday)} today.",
     )
 }

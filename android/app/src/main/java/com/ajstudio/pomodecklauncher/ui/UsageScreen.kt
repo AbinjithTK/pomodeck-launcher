@@ -88,7 +88,7 @@ private fun AppRow(a: AppTotal, total: Long, onClick: () -> Unit) {
         }
         Spacer(Modifier.height(6.dp))
         ShareBar(if (total > 0) a.ms.toFloat() / total else 0f)
-        Text("${a.opens} opens", fontSize = 12.sp, color = TextMuted, modifier = Modifier.padding(top = 4.dp))
+        Text(if (a.opens == 1) "1 open" else "${a.opens} opens", fontSize = 12.sp, color = TextMuted, modifier = Modifier.padding(top = 4.dp))
     }
 }
 
@@ -225,7 +225,7 @@ private fun PatternsPage(vm: UsageViewModel, p: PagesData) {
         if (p.bursts.isEmpty()) Text("No app was opened 4 times in 10 minutes this week.", fontSize = 14.sp, color = TextMuted)
         p.bursts.forEach { b ->
             val at = java.time.Instant.ofEpochMilli(b.startMs).atZone(p.zone)
-            Text("${b.label}: ${b.opens} opens in ${b.spanMin} min, ${at.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.getDefault())} %02d:%02d".format(at.hour, at.minute), fontSize = 14.sp, color = TextMain, modifier = Modifier.padding(vertical = 3.dp))
+            Text("${b.label}: ${if (b.opens == 1) "1 open" else "${b.opens} opens"} in ${b.spanMin} min, ${at.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.getDefault())} %02d:%02d".format(at.hour, at.minute), fontSize = 14.sp, color = TextMain, modifier = Modifier.padding(vertical = 3.dp))
         }
         Spacer(Modifier.height(10.dp))
         DayBars(p.days.map { it.opens.toLong() }, p.days.lastIndex, null, describe = "Opens per day, last 7 days. Today ${p.today.opens}.", height = 70.dp)

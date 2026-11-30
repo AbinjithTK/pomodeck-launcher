@@ -210,7 +210,7 @@ fun HomeScreen(
                     var pull = 0f
                     detectVerticalDragGestures(
                         onDragStart = { pull = 0f },
-                        onDragEnd = { if (kotlin.math.abs(pull) > 56.dp.toPx()) searching = true }, // about half the old 140 px, so a short flick counts
+                        onDragEnd = { if (kotlin.math.abs(pull) > 36.dp.toPx()) searching = true }, // touch slop (about 8 dp) is not counted in pull, so this is about 44 dp of finger travel
                     ) { _, d -> pull += d }
                 },
         ) {

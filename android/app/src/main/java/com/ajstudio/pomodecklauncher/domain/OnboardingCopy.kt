@@ -62,7 +62,7 @@ object OnboardingCopy {
     const val CHECK_ASK = "Ask me one thing"
     const val CHECK_HAUNT = "Haunt an app"
     const val CHECK_LIMIT = "Set a limit on one app"
-    const val CHECK_HOME = "Choose home in Android"
+    const val CHECK_HOME = "Choose home in settings"
     const val CHECK_HIDE = "Hide checklist"
 
     const val REPLAY_TITLE = "Replay intro"
@@ -73,11 +73,11 @@ object OnboardingCopy {
     class PrimerCopy(val title: String, val body: String, val button: String, val preview: String)
 
     fun primer(p: Primer): PrimerCopy = when (p) {
-        Primer.HOME -> PrimerCopy("Make this your home screen", "So the home button brings you here. You can switch back in Android settings any time.", "Choose in Android", "Home")
-        Primer.USAGE -> PrimerCopy("See your screen time", "Pomo can show what you used today. It stays on this phone.", "Open Android settings", "Example")
+        Primer.HOME -> PrimerCopy("Make this your home screen", "So the home button brings you here. You can switch back in your phone settings any time.", "Choose in settings", "Home")
+        Primer.USAGE -> PrimerCopy("See your screen time", "Pomo can show what you used today. It stays on this phone.", "Open settings", "Example")
         Primer.OVERLAY -> PrimerCopy("Keep Pomo within reach", "A small Pomo floats over other apps. Tap it to ask. Hide it any time.", "Turn on", "Pomo")
         Primer.NOTIF -> PrimerCopy("A nudge when a step is ready", "Only for tasks you start, and check-ins you turn on.", "Allow notifications", "Your first step is ready")
-        Primer.MIC -> PrimerCopy("Talk instead of typing", "Voice goes to Android only while you hold the button.", "Allow microphone", "Ask")
+        Primer.MIC -> PrimerCopy("Talk instead of typing", "Voice is only heard while you hold the button.", "Allow microphone", "Ask")
     }
 
     /** What a tapped chip on screen 6 asks. Generic text, no personal data. [local] is tried on the phone's rules first. */

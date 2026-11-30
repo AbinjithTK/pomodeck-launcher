@@ -34,7 +34,8 @@ class UsageViewModel(app: Application) : AndroidViewModel(app) {
     fun load() {
         viewModelScope.launch {
             val access = withContext(Dispatchers.IO) { Ghosts.hasAccess(ctx) }
-            val pages = if (access) runCatching { LiveAi.pages(ctx, fresh = true) }.getOrNull() else null
+            // One retry: a failed first read must not look like an empty history.
+            val pages = if (access) (runCatching { LiveAi.pages(ctx, fresh = true) }.getOrNull() ?: run { kotlinx.coroutines.delay(500); runCatching { LiveAi.pages(ctx, fresh = true) }.getOrNull() }) else null
             _ui.value = _ui.value.copy(loaded = true, hasAccess = access, pages = pages)
         }
     }

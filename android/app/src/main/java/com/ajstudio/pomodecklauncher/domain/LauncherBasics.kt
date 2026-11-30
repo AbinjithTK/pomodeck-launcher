@@ -14,7 +14,7 @@ object AppKey {
 /** When Pomo offers to become the home app. Asked once; the Deck keeps a quiet row after that. */
 object HomePrompt {
     const val ASKED_KEY = "home.asked"
-    const val LINE = "Want PomoDeck as your home screen? You can change it back any time in Android settings."
+    const val LINE = "Want PomoDeck as your home screen? You can change it back any time in your phone settings."
 
     /** Not already home, never asked before, and not on the very first visit. */
     fun shouldAsk(isHome: Boolean, asked: Boolean, visits: Int): Boolean = !isHome && !asked && visits >= 2

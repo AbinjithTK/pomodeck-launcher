@@ -502,4 +502,10 @@ class PageFactsTest {
         assertTrue(a["line"]!!.contains("Video: 1 h 20 min today"))
         assertEquals(FactLines.of(LineKind.PAGE_READING, a), a["line"])
     }
+
+    @Test fun `counts say 1 time and not 1 times`() {
+        assertEquals("1 time", PageFacts.times(1))
+        assertEquals("3 times", PageFacts.times(3))
+        assertEquals("0 times", PageFacts.times(0))
+    }
 }
