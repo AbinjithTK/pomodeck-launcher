@@ -1,4 +1,4 @@
-﻿package com.ajstudio.pomodecklauncher.ui
+package com.ajstudio.pomodecklauncher.ui
 
 import java.io.File
 import org.junit.Assert.assertEquals

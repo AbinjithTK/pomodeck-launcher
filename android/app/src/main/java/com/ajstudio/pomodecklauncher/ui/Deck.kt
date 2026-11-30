@@ -363,6 +363,21 @@ private fun LookPage(look: LookPrefs, hauntedCount: Int, hidden: List<AppEntry>,
             Body(com.ajstudio.pomodecklauncher.domain.OnboardingCopy.REPLAY_SUB, TextMuted, 13)
         }
         Card {
+            ValueRow("Home layout") {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Chip("Sections", look.layout == com.ajstudio.pomodecklauncher.domain.HomeLayout.SECTIONS) { vm.setLook(look.copy(layout = com.ajstudio.pomodecklauncher.domain.HomeLayout.SECTIONS)) }
+                    Chip("Grid", look.layout == com.ajstudio.pomodecklauncher.domain.HomeLayout.GRID) { vm.setLook(look.copy(layout = com.ajstudio.pomodecklauncher.domain.HomeLayout.GRID)) }
+                }
+            }
+            if (look.layout == com.ajstudio.pomodecklauncher.domain.HomeLayout.SECTIONS) {
+                Rule()
+                ValueRow("Apps on page one") {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(4, 6, 8, 10, 12).forEach { n -> Chip("$n", look.sectionCap == n) { vm.setLook(look.copy(sectionCap = n)) } }
+                    }
+                }
+            }
+            Rule()
             ValueRow("Icon style") {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Chip("One colour", look.icons == IconStyle.ONE_COLOUR) { vm.setLook(look.copy(icons = IconStyle.ONE_COLOUR)) }

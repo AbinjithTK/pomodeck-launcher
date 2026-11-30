@@ -25,17 +25,22 @@ data class LookPrefs(
     val ghosts: GhostMode = GhostMode.FADE,
     /** Ghost apps drift and show an outline. Off keeps them plain and still. */
     val halloween: Boolean = true,
+    /** Sections is the default for page one; Grid is the classic layout. */
+    val layout: HomeLayout = HomeLayout.SECTIONS,
+    /** How many apps page one shows in Sections (4 to 12). */
+    val sectionCap: Int = Sections.DEFAULT_CAP,
 ) {
     fun toMap(): Map<String, String> = mapOf(
         "look.icons" to icons.name, "look.columns" to columns.toString(), "look.side" to side.name,
         "look.ghosts" to ghosts.name, "look.halloween" to if (halloween) "1" else "0",
+        "look.layout" to layout.name, "look.sectionCap" to Sections.clampCap(sectionCap).toString(),
     )
 
     /** One tap to calm everything: no ghosts, no spooky style. Haunted apps are cleared by the caller. */
     fun hauntingOff() = copy(ghosts = GhostMode.LEAVE, halloween = false)
 
     companion object {
-        val KEYS = listOf("look.icons", "look.columns", "look.side", "look.ghosts", "look.halloween")
+        val KEYS = listOf("look.icons", "look.columns", "look.side", "look.ghosts", "look.halloween", "look.layout", "look.sectionCap")
 
         fun from(get: (String) -> String?): LookPrefs {
             val d = LookPrefs()
@@ -45,6 +50,8 @@ data class LookPrefs(
                 side = runCatching { Side.valueOf(get("look.side")!!) }.getOrDefault(d.side),
                 ghosts = runCatching { GhostMode.valueOf(get("look.ghosts")!!) }.getOrDefault(d.ghosts),
                 halloween = get("look.halloween")?.let { it == "1" } ?: d.halloween,
+                layout = runCatching { HomeLayout.valueOf(get("look.layout")!!) }.getOrDefault(d.layout),
+                sectionCap = Sections.clampCap(get("look.sectionCap")?.toIntOrNull() ?: d.sectionCap),
             )
         }
     }
