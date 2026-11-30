@@ -67,6 +67,8 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
         setContent {
+            // One font and one type scale for everything below: home, Deck, chat, usage, pause, onboarding, checklist.
+            com.ajstudio.pomodecklauncher.ui.PomoTheme {
             val state by vm.state.collectAsStateWithLifecycle()
             val quickState by vm.quick.collectAsStateWithLifecycle()
             val chatUi by chatVm.ui.collectAsStateWithLifecycle()
@@ -94,7 +96,6 @@ class MainActivity : ComponentActivity() {
                 // Back closes the widget sheet or the half drawn box first, then edit mode, then Pomo's bubble.
                 if (widgetsVm.mode != com.ajstudio.pomodecklauncher.ui.WMode.Idle) widgetsVm.cancel() else if (state.editing) vm.setEditing(false) else vm.dismiss()
             }
-            ProvideTextStyle(TextStyle(fontFamily = Sans)) {
             HomeScreen(
                 state = state,
                 onLaunch = vm::launch,

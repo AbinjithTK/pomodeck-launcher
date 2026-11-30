@@ -5,6 +5,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /** The rounded plate behind an app icon on home, and the type size of the name under it. */
+/** Mona Sans is the default font for every Text, and Material components read the four size scale. */
+@androidx.compose.runtime.Composable
+fun PomoTheme(content: @androidx.compose.runtime.Composable () -> Unit) =
+    androidx.compose.material3.MaterialTheme(typography = PomoTypography) {
+        androidx.compose.material3.ProvideTextStyle(androidx.compose.ui.text.TextStyle(fontFamily = Sans), content)
+    }
+
 val PlateSize = 60.dp
 val PlateRadius = 21.dp
 val TileLabelSp = 12.sp

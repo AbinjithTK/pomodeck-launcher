@@ -3,7 +3,7 @@ package com.ajstudio.pomodecklauncher.ui
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-/** v1.4 design tokens (docs/research/v14-design-refs.md, section 2). Tokens only: no screen reads them yet. */
+/** Design tokens (docs/research/v14-design-refs.md, section 2; type scale from docs/design/v16-simple-ui.md 2.2). */
 object Tokens {
     object Space {
         val S1 = 4.dp; val S2 = 8.dp; val S3 = 12.dp; val S4 = 16.dp; val S5 = 24.dp; val S6 = 32.dp
@@ -16,12 +16,18 @@ object Tokens {
         const val FULL_PERCENT = 50
     }
 
-    /** Text sizes in sp. Nothing a person must read goes under 12. */
+    /** Text sizes in sp (v1.6 scale: four sizes, two weights, nothing under 13). `medium` means SemiBold. */
     class TextSize(val sp: Int, val medium: Boolean)
     object Type {
-        val TITLE = TextSize(22, false); val CARD_TITLE = TextSize(16, true); val BODY = TextSize(14, false)
-        val LABEL = TextSize(14, true); val CAPTION = TextSize(12, false); val MICRO = TextSize(11, true)
-        val all = listOf(TITLE, CARD_TITLE, BODY, LABEL, CAPTION, MICRO)
+        val DISPLAY = TextSize(48, false)
+        val TITLE_SIZE = TextSize(24, true)
+        val BODY_SIZE = TextSize(15, false)
+        val SMALL = TextSize(13, false)
+        val all = listOf(DISPLAY, TITLE_SIZE, BODY_SIZE, SMALL)
+
+        // Old names, mapped onto the four sizes (spec 2.2). Slices S1 to S6 move screens to the new names, then these go.
+        val TITLE = TITLE_SIZE; val CARD_TITLE = TextSize(15, true); val BODY = BODY_SIZE
+        val LABEL = TextSize(15, true); val CAPTION = SMALL; val MICRO = SMALL
     }
 
     val MinTouch = 48.dp

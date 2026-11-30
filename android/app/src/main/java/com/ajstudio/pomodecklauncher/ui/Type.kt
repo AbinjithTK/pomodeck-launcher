@@ -1,5 +1,8 @@
 package com.ajstudio.pomodecklauncher.ui
 
+import androidx.compose.material3.Typography
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -43,6 +46,29 @@ val Mono = FontFamily(
     variable(R.font.jetbrains_mono, FontWeight.Normal),
     variable(R.font.jetbrains_mono, FontWeight.Medium),
     variable(R.font.jetbrains_mono, FontWeight.Bold),
+)
+
+private fun style(t: Tokens.TextSize, line: Int) = TextStyle(
+    fontFamily = Sans, fontSize = t.sp.sp, lineHeight = line.sp,
+    fontWeight = if (t.medium) FontWeight.SemiBold else FontWeight.Normal,
+)
+
+/** The four text styles of the v1.6 scale. Screens read these, never a raw sp number. */
+object PomoText {
+    val Display = style(Tokens.Type.DISPLAY, 52)
+    val Title = style(Tokens.Type.TITLE_SIZE, 30)
+    val Body = style(Tokens.Type.BODY_SIZE, 22)
+    val BodyStrong = Body.copy(fontWeight = FontWeight.SemiBold)
+    val Small = style(Tokens.Type.SMALL, 18)
+}
+
+/** Every Material text role falls onto one of the four sizes, so no component brings its own. */
+val PomoTypography = Typography(
+    displayLarge = PomoText.Display, displayMedium = PomoText.Display, displaySmall = PomoText.Display,
+    headlineLarge = PomoText.Title, headlineMedium = PomoText.Title, headlineSmall = PomoText.Title,
+    titleLarge = PomoText.Title, titleMedium = PomoText.BodyStrong, titleSmall = PomoText.BodyStrong,
+    bodyLarge = PomoText.Body, bodyMedium = PomoText.Body, bodySmall = PomoText.Small,
+    labelLarge = PomoText.BodyStrong, labelMedium = PomoText.Small, labelSmall = PomoText.Small,
 )
 
 /**

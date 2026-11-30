@@ -46,7 +46,7 @@ class V14S1aTest {
     @Test fun `tokens match the research sheet`() {
         assertEquals(listOf(4.dp, 8.dp, 12.dp, 16.dp, 24.dp, 32.dp), Tokens.Space.all)
         assertEquals(listOf(8.dp, 12.dp, 16.dp, 28.dp), listOf(Tokens.Radius.S, Tokens.Radius.M, Tokens.Radius.L, Tokens.Radius.XL))
-        assertEquals(listOf(22, 16, 14, 14, 12, 11), Tokens.Type.all.map { it.sp })
+        assertEquals(listOf(48, 24, 15, 13), Tokens.Type.all.map { it.sp })
         assertEquals(48.dp, Tokens.MinTouch); assertEquals(8.dp, Tokens.TouchGap)
         assertEquals(360.dp, Tokens.PanelMaxWidth); assertEquals(0.88f, Tokens.PanelWidthFraction); assertEquals(3, Tokens.MaxCards)
         assertEquals(listOf(300, 200, 200, 250, 150, 100, 250, 150),
