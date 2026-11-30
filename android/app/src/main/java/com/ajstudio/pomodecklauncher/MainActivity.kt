@@ -22,6 +22,7 @@ class MainActivity : ComponentActivity() {
     private val vm: HomeViewModel by viewModels()
     private val chatVm: com.ajstudio.pomodecklauncher.chat.ChatViewModel by viewModels()
     private val limitsVm: com.ajstudio.pomodecklauncher.ui.LimitsViewModel by viewModels()
+    private val widgetsVm: com.ajstudio.pomodecklauncher.ui.WidgetsViewModel by viewModels()
 
     private var openChatRoute: ((com.ajstudio.pomodecklauncher.overlay.ChatRoute) -> Unit)? = null
     private var pendingRoute: com.ajstudio.pomodecklauncher.overlay.ChatRoute? = null
@@ -36,6 +37,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        vm.onDataCleared = { widgetsVm.dataCleared() }
         vm.onRequestMic = { micPermission.launch(android.Manifest.permission.RECORD_AUDIO) }
         vm.hasMic = { checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED }
         vm.onRequestNotifications = { notifPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS) }
@@ -59,7 +61,10 @@ class MainActivity : ComponentActivity() {
                 onDispose { openChatRoute = null; vm.onOpenChat = null; vm.onPause = null; chatVm.onOpenInsight = null }
             }
             // A launcher has nowhere to go "back" to; Back just closes Pomo's bubble.
-            BackHandler(enabled = !deckOpen && !chatOpen && !insightOpen && pause == null) { if (state.editing) vm.setEditing(false) else vm.dismiss() }
+            BackHandler(enabled = !deckOpen && !chatOpen && !insightOpen && pause == null) {
+                // Back closes the widget sheet or the half drawn box first, then edit mode, then Pomo's bubble.
+                if (widgetsVm.mode != com.ajstudio.pomodecklauncher.ui.WMode.Idle) widgetsVm.cancel() else if (state.editing) vm.setEditing(false) else vm.dismiss()
+            }
             ProvideTextStyle(TextStyle(fontFamily = Sans)) {
             HomeScreen(
                 state = state,
@@ -76,6 +81,7 @@ class MainActivity : ComponentActivity() {
                 onRunPlan = vm::runPlan,
                 onOpenDeck = { vm.refreshDeck(); deckOpen = true },
                 onHopDone = vm::hopDone,
+                widgets = widgetsVm,
                 edit = remember { com.ajstudio.pomodecklauncher.home.EditActions(start = { vm.setEditing(true) }, commit = vm::commitLayout, undo = vm::undoLayout, done = { vm.setEditing(false) }, caps = vm::setCaps) },
             )
             if (deckOpen) DeckScreen(vm, limitsVm, onOpenInsight = { insightOpen = true }, onClose = { deckOpen = false })

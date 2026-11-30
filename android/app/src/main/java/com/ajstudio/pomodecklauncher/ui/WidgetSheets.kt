@@ -22,10 +22,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -91,13 +95,13 @@ fun TextAction(label: String, modifier: Modifier = Modifier, onClick: () -> Unit
 fun AskSheet(text: String, cells: Cells, onText: (String) -> Unit, onBuild: () -> Unit, onTemplate: (TemplateId) -> Unit, onUse: () -> Unit, onClose: () -> Unit) {
     val match = remember(text) { TemplateMatch.match(text) }
     WidgetSheet(onClose) {
-        SheetTitle("What should it do?")
+        SheetTitle("Pick a template")
         BasicTextField(
             value = text, onValueChange = onText, textStyle = TextStyle(color = TextMain, fontSize = Tokens.Type.BODY.sp.sp), cursorBrush = SolidColor(Green),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), maxLines = 3,
             decorationBox = { inner ->
                 Box(Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(Tokens.Radius.L)).background(Surface2).padding(Tokens.Space.S3), Alignment.CenterStart) {
-                    if (text.isEmpty()) Text("A calorie tracker, a water counter, a to do list...", color = TextMuted, fontSize = Tokens.Type.BODY.sp.sp)
+                    if (text.isEmpty()) Text("Describe it: a calorie tracker, a water counter...", color = TextMuted, fontSize = Tokens.Type.BODY.sp.sp)
                     inner()
                 }
             },
@@ -113,9 +117,10 @@ fun AskSheet(text: String, cells: Cells, onText: (String) -> Unit, onBuild: () -
                 Alignment.Center,
             ) { Text(t.title, color = TextMain, fontSize = Tokens.Type.LABEL.sp.sp, fontWeight = FontWeight.Medium) }
         }
+        if (match == null && text.isNotBlank()) Text("Building from your own words is coming soon. Pick a template for now.", color = TextMuted, fontSize = Tokens.Type.CAPTION.sp.sp)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
             Text("$cells", color = TextMuted, fontSize = Tokens.Type.CAPTION.sp.sp)
-            PrimaryButton("Build", enabled = text.trim().length >= 4, onClick = onBuild)
+            PrimaryButton("Use my words", enabled = match != null, onClick = onBuild)
         }
     }
 }
@@ -144,7 +149,7 @@ fun PreviewSheet(p: Pending, pitch: Dp, onFrame: (FrameStyle) -> Unit, onPlace: 
 }
 
 @Composable
-private fun FramePick(f: FrameStyle, selected: Boolean, onClick: () -> Unit) {
+internal fun FramePick(f: FrameStyle, selected: Boolean, onClick: () -> Unit) {
     Column(
         Modifier.clip(RoundedCornerShape(Tokens.Radius.M)).clickable(onClick = onClick).padding(Tokens.Space.S1),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Tokens.Space.S1),
@@ -156,27 +161,28 @@ private fun FramePick(f: FrameStyle, selected: Boolean, onClick: () -> Unit) {
     }
 }
 
-/** S10: pick a frame for a placed widget. */
+/** Name, frame and Remove for a placed widget. A frame change shows at once; the name is kept on Done. */
 @Composable
-fun FrameSheet(current: FrameStyle, onPick: (FrameStyle) -> Unit, onClose: () -> Unit) {
-    WidgetSheet(onClose) {
-        SheetTitle("Pick a frame")
+fun EditWidgetSheet(name: String, current: FrameStyle, onName: (String) -> Unit, onFrame: (FrameStyle) -> Unit, onRemove: () -> Unit, onClose: () -> Unit) {
+    var text by remember { mutableStateOf(name) }
+    WidgetSheet({ onName(text); onClose() }) {
+        SheetTitle("Your widget")
+        BasicTextField(
+            value = text, onValueChange = { text = it.take(30) }, singleLine = true,
+            textStyle = TextStyle(color = TextMain, fontSize = Tokens.Type.BODY.sp.sp), cursorBrush = SolidColor(Green),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { onName(text); onClose() }),
+            decorationBox = { inner ->
+                Box(Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(Tokens.Radius.L)).background(Surface2).padding(Tokens.Space.S3), Alignment.CenterStart) { inner() }
+            },
+        )
+        Text("Frame", color = TextMuted, fontSize = Tokens.Type.CAPTION.sp.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(Tokens.TouchGap), modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-            for (f in FrameStyle.entries) FramePick(f, f == current) { onPick(f) }
+            for (f in FrameStyle.entries) FramePick(f, f == current) { onFrame(f) }
         }
-        TextAction("Done", Modifier.align(Alignment.End), onClose)
-    }
-}
-
-/** A Confirm card for Remove: names the widget and says its entries go too. */
-@Composable
-fun RemoveSheet(name: String, onRemove: () -> Unit, onClose: () -> Unit) {
-    WidgetSheet(onClose) {
-        SheetTitle("Remove $name?")
-        SheetBody("Its entries go with it. You can undo for 24 hours.")
+        SheetBody("Hold the widget and drag to move it. Drag its corner to resize.")
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Tokens.TouchGap), verticalAlignment = Alignment.CenterVertically) {
-            PrimaryButton("Remove", modifier = Modifier.weight(1f), onClick = onRemove)
-            TextAction("Keep it", onClick = onClose)
+            PrimaryButton("Done", modifier = Modifier.weight(1f)) { onName(text); onClose() }
+            TextAction("Remove", onClick = onRemove)
         }
     }
 }

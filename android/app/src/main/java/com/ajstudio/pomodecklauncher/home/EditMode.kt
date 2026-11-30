@@ -187,6 +187,21 @@ fun EditHome(
     onCommit: (grid: List<AppEntry>, dock: List<AppEntry>, essentials: List<Essential>) -> Unit,
     onUndo: () -> Unit, onDone: () -> Unit,
     lift: LiftBridge? = null,
+    /** Widget pages after the app pages, drawn by [extraPage]. Icons never go to them. */
+    extraPages: Int = 0,
+    extraPage: @Composable (Int) -> Unit = {},
+    /** Pages stay put while a widget box is being drawn. */
+    lockPager: Boolean = false,
+    /** Scroll to this widget page once (an index among the widget pages), then [onWent]. */
+    goTo: Int? = null, onWent: () -> Unit = {},
+    /** Replaces the Undo and Done row (the draw bar). */
+    bar: (@Composable () -> Unit)? = null,
+    addWidget: (() -> Unit)? = null,
+    /** The newest widget change to take back, when there is one: it is what Undo does next. */
+    widgetUndo: String? = null,
+    /** The one-time line for the first edit, and what a tap on it does. */
+    coach: String? = null, onCoach: () -> Unit = {},
+    startPage: Int = 0,
 ) {
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
@@ -210,7 +225,11 @@ fun EditHome(
     val cols = state.look.columns
     val caps = remember(pagerRect, cols) { homeCaps(with(density) { pagerRect.height.toDp() }, cols) }
     val pagesNow = Reorder.pages(grid, caps)
-    val pager = rememberPagerState { pagesNow.size }
+    val pager = rememberPagerState { pagesNow.size + extraPages }
+    val appPagesNow by rememberUpdatedState(pagesNow.size)
+    LaunchedEffect(goTo) { if (goTo != null) { val to = appPagesNow + goTo; if (still) pager.scrollToPage(to) else pager.animateScrollToPage(to); onWent() } }
+    // Edit mode opens on the page the person was looking at, once the page box is measured.
+    LaunchedEffect(pagerRect != Rect.Zero) { if (pagerRect != Rect.Zero && startPage > 0) pager.scrollToPage(startPage.coerceIn(0, (pager.pageCount - 1).coerceAtLeast(0))) }
     val original = state.look.icons == IconStyle.ORIGINAL
 
     // Latest values for the gesture, which is set up once.
@@ -226,6 +245,7 @@ fun EditHome(
 
     fun gridSlot(p: Offset): Pair<Int, Int>? {
         val page = pageNow
+        if (page >= appPagesNow) return null
         val r = local(pagerRect)
         val hPad = with(density) { 16.dp.toPx() }
         val cellW = (r.width - 2 * hPad) / cols
@@ -332,7 +352,7 @@ fun EditHome(
     LaunchedEffect(held != null, edgeZone, pager.currentPage) {
         if (held is Held.Icon && edgeZone != 0) {
             kotlinx.coroutines.delay(550)
-            val to = (pager.currentPage + edgeZone).coerceIn(0, (pager.pageCount - 1).coerceAtLeast(0))
+            val to = (pager.currentPage + edgeZone).coerceIn(0, (appPagesNow - 1).coerceAtLeast(0))
             if (to != pager.currentPage) { if (still) pager.scrollToPage(to) else pager.animateScrollToPage(to) }
         }
     }
@@ -375,7 +395,8 @@ fun EditHome(
                 Modifier.weight(1f).fillMaxWidth().onGloballyPositioned { pagerRect = it.boundsInRoot() },
             ) {
                 val cellW = (maxWidth - 32.dp) / cols
-                HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
+                HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, userScrollEnabled = !lockPager) { page ->
+                  if (page >= pagesNow.size) extraPage(page - pagesNow.size) else {
                     val items = pagesNow.getOrElse(page) { emptyList() }
                     Box(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
                         if (page == 0) Clock()
@@ -399,21 +420,28 @@ fun EditHome(
                             }
                         }
                     }
+                  }
                 }
                 Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Bg.copy(alpha = 0.85f)), horizontalAlignment = Alignment.CenterHorizontally) {
-                    PageDots(pagesNow.size, pager.currentPage)
-                    Row(Modifier.height(40.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        val can = state.undoAvailable
+                    PageDots(pagesNow.size + extraPages, pager.currentPage)
+                    if (bar != null) bar() else Row(Modifier.height(40.dp).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
+                        val can = state.undoAvailable || widgetUndo != null
                         Text(
-                            if (can) state.undoLabel else com.ajstudio.pomodecklauncher.home.UndoLabel.GENERIC, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = if (can) TextMain else TextMuted,
+                            widgetUndo ?: if (can) state.undoLabel else com.ajstudio.pomodecklauncher.home.UndoLabel.GENERIC, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = if (can) TextMain else TextMuted,
+                            maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                             modifier = Modifier.graphicsLayer { alpha = if (can) 1f else 0.5f }
                                 .background(Surface2, RoundedCornerShape(99.dp)).border(1.dp, Separator, RoundedCornerShape(99.dp))
                                 .then(if (can) Modifier.clickable { onUndo() } else Modifier)
-                                .padding(horizontal = 16.dp, vertical = 9.dp),
+                                .padding(horizontal = 12.dp, vertical = 9.dp).weight(1f, fill = false),
+                        )
+                        if (addWidget != null) Text(
+                            "Add a widget", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Green, maxLines = 1,
+                            modifier = Modifier.background(Surface2, RoundedCornerShape(99.dp)).border(1.dp, Green, RoundedCornerShape(99.dp))
+                                .clickable { addWidget() }.padding(horizontal = 12.dp, vertical = 9.dp),
                         )
                         Text(
                             "Done", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Bg,
-                            modifier = Modifier.background(Green, RoundedCornerShape(99.dp)).clickable { onDone() }.padding(horizontal = 28.dp, vertical = 9.dp),
+                            modifier = Modifier.background(Green, RoundedCornerShape(99.dp)).clickable { onDone() }.padding(horizontal = 20.dp, vertical = 9.dp),
                         )
                     }
                 }
@@ -426,6 +454,12 @@ fun EditHome(
             }, rects = chipRects, dragging = (held as? Held.Chip)?.id)
             Box(Modifier.padding(horizontal = 16.dp)) { EditDock(dock, original, hoverDock, (held as? Held.Icon)?.takeIf { it.fromDock }?.app ?: landing?.app, still, dockRects) }
         }
+
+        // The first time edit mode opens: one short line, gone with a tap.
+        if (coach != null) Text(
+            coach, fontSize = 14.sp, color = TextMain, modifier = Modifier.align(Alignment.TopCenter).padding(top = 12.dp, start = 24.dp, end = 24.dp)
+                .background(Surface2, RoundedCornerShape(16.dp)).border(1.dp, Separator, RoundedCornerShape(16.dp)).clickable { onCoach() }.padding(horizontal = 16.dp, vertical = 12.dp),
+        )
 
         // The icon under the finger: lifted, a little larger, hovering. Reduced motion keeps it still.
         // Picked up it turns into a little ghost and floats above the finger; put down it glides into its place and is the icon again.

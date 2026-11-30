@@ -119,9 +119,13 @@ fun HomeScreen(
     onRunPlan: (Plan) -> Unit,
     onOpenDeck: () -> Unit,
     edit: EditActions,
+    widgets: WidgetsViewModel,
     onHopDone: (Int) -> Unit = {},
 ) {
     val still = reducedMotion()
+    androidx.compose.runtime.LaunchedEffect(Unit) { widgets.refresh() }
+    // Edit mode opened: the first time, one short line. Left: any half drawn box is dropped.
+    androidx.compose.runtime.LaunchedEffect(state.editing) { if (state.editing) widgets.editOpened() else { widgets.cancel(); widgets.coachDone() } }
     // Apps whose ghost has just been given a spot: they run there once.
     var searching by remember { mutableStateOf(false) }
     var userPage by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
@@ -182,10 +186,20 @@ fun HomeScreen(
                 }
             },
     ) {
-        if (state.editing) EditHome(
-            state, still, Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(),
-            edit.commit, edit.undo, edit.done, lift,
-        ) else Column(
+        if (state.editing) {
+            val wm = widgets.mode
+            val drawBar: (@Composable () -> Unit)? = if (wm is WMode.Draw) ({ WidgetDrawBar(widgets, wm.page) }) else null
+            EditHome(
+                state, still, Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(),
+                edit.commit, { if (widgets.undos.isNotEmpty()) widgets.undoLast() else edit.undo() }, edit.done, lift,
+                extraPages = widgets.editPages(), extraPage = { WidgetPage(widgets, it, true, still) },
+                lockPager = wm is WMode.Draw, goTo = widgets.goTo, onWent = { widgets.goTo = null },
+                bar = drawBar, addWidget = widgets::startAdd,
+                widgetUndo = widgets.undos.lastOrNull()?.let { com.ajstudio.pomodecklauncher.widget.WidgetLayout.undoLabel(it) },
+                coach = if (widgets.coach) "Hold an app to move it. Tap Add a widget to draw one." else null, onCoach = widgets::coachDone,
+                startPage = userPage,
+            )
+        } else Column(
             Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
                 // Long-press on empty space edits the home screen. App tiles take their own long-press first.
                 .pointerInput(Unit) { detectTapGestures(onLongPress = { edit.start() }) }
@@ -206,10 +220,13 @@ fun HomeScreen(
                 val caps = homeCaps(maxHeight, cols)
                 val hopCell = (maxWidth - 32.dp) / cols
                 androidx.compose.runtime.LaunchedEffect(caps) { edit.caps(caps) }
+                androidx.compose.runtime.LaunchedEffect(maxWidth, maxHeight) { widgets.rows = widgetRows(maxWidth, maxHeight) }
                 val pages = remember(state.apps, caps) { Reorder.pages(state.apps, caps) }
+                // Widget pages come after the app pages, and only once there is a widget.
+                val total = pages.size + widgets.widgetPages
                 // The page the person swiped to is kept. A change in page count (keyboard, a new app) or a rebuild of this
                 // screen never moves it on its own; the page is only clamped when it no longer exists.
-                val pager = rememberPagerState(initialPage = userPage.coerceIn(0, (pages.size - 1).coerceAtLeast(0))) { pages.size }
+                val pager = rememberPagerState(initialPage = userPage.coerceIn(0, (total - 1).coerceAtLeast(0))) { total }
                 androidx.compose.runtime.LaunchedEffect(pager) {
                     var dragged = false
                     launch { pager.interactionSource.interactions.collect { if (it is androidx.compose.foundation.interaction.DragInteraction.Start) dragged = true } }
@@ -217,12 +234,13 @@ fun HomeScreen(
                         if (!moving && dragged) { userPage = pager.currentPage; dragged = false }
                     }
                 }
-                androidx.compose.runtime.LaunchedEffect(pages.size) {
-                    val want = userPage.coerceIn(0, (pages.size - 1).coerceAtLeast(0))
+                androidx.compose.runtime.LaunchedEffect(total) {
+                    val want = userPage.coerceIn(0, (total - 1).coerceAtLeast(0))
                     if (pager.currentPage != want && !pager.isScrollInProgress) pager.scrollToPage(want)
                 }
                 Column(Modifier.fillMaxSize()) {
                     HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth(), beyondViewportPageCount = 1) { page ->
+                        if (page >= pages.size) WidgetPage(widgets, page - pages.size, false, still) else
                         Box(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
                             if (page == 0) Clock()
                             val top = if (page == 0) ClockHeight else 0.dp
@@ -260,11 +278,16 @@ fun HomeScreen(
                             }
                         }
                     }
-                    PageDots(pages.size, pager.currentPage)
+                    PageDots(total, pager.currentPage)
                 }
             }
             EssentialsBar(state.essentials, editing = false, onTap = { id -> when (id) { Essential.DECK -> onOpenDeck(); Essential.ASK -> onAsk(); else -> searching = true } })
             Box(Modifier.padding(horizontal = 16.dp)) { Dock(state.dock, state.look.icons == IconStyle.ORIGINAL, state.usage, state.heavy, onLaunch) { tileLong(it, true) } }
+        }
+
+        if (state.editing) {
+            WidgetSheets(widgets)
+            WidgetNotice(widgets, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 56.dp))
         }
 
         AllAppsSheet(

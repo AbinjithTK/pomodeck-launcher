@@ -856,9 +856,13 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** "Delete everything on this phone": memories, usage, insights, dodges, haunted apps and helpers. */
+    /** Set by the activity: widgets were wiped with everything else, so the home screen reloads them. */
+    var onDataCleared: (() -> Unit)? = null
+
     fun deleteAll() {
         viewModelScope.launch {
             withContext(Dispatchers.IO) { DeleteAll.run(store, store, store, store); Ghosts.forgetKept(ctx) }
+            onDataCleared?.invoke()
             plan = null; insight = null
             _state.value.haunted.forEach { tracker.wake(it) }
             _state.value = _state.value.copy(goal = "", haunted = emptySet(), picks = emptyList())
