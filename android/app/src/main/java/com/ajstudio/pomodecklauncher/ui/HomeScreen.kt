@@ -127,6 +127,7 @@ fun HomeScreen(
     onRenameSection: (Int, String) -> Unit = { _, _ -> },
     onHideClock: (clock: Boolean) -> Unit = {},
     digest: DigestViewModel? = null,
+    quickMenu: QuickMenuHost? = null,
 ) {
     val still = reducedMotion()
     androidx.compose.runtime.LaunchedEffect(Unit) { widgets.refresh() }
@@ -343,6 +344,7 @@ fun HomeScreen(
             onFaceLong = onOpenDeck,
             side = state.look.side,
             quick = quick,
+            menu = quickMenu,
             modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()
                 .padding(bottom = 104.dp),
         )

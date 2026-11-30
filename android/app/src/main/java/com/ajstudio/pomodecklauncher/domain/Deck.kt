@@ -99,7 +99,7 @@ object HauntStop {
 /** "Delete everything on this phone". */
 object DeleteAll {
     /** Every meta prefix wiped by Delete everything. A slice that adds a meta family adds its prefix here. */
-    val META_PREFIXES = listOf("launch.", "peek.", "live.", "ob.", "w.", "chat.", "tidy.", "haunt.", "notif.")
+    val META_PREFIXES = listOf("launch.", "peek.", "live.", "ob.", "w.", "chat.", "tidy.", "haunt.", "notif.", "pomo.")
 
     fun run(mem: MemoryStore, usage: UsageStore, helpers: HelperStore, tasks: TaskStore, layout: com.ajstudio.pomodecklauncher.data.LayoutStorage? = null) {
         mem.clearAll()

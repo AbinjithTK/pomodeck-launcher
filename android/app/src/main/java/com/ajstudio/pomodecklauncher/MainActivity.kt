@@ -122,6 +122,17 @@ class MainActivity : ComponentActivity() {
                     openFull = vm::quickOpenFull,
                     close = vm::dismiss,
                 ),
+                quickMenu = run {
+                    val menuState by vm.quickMenu.collectAsStateWithLifecycle()
+                    androidx.compose.runtime.LaunchedEffect(Unit) { vm.refreshQuickMenu() }
+                    remember(menuState) {
+                        com.ajstudio.pomodecklauncher.ui.QuickMenuHost(
+                            state = menuState,
+                            onPick = { id -> if (id == com.ajstudio.pomodecklauncher.domain.QuickId.SETTINGS) { vm.refreshDeck(); deckOpen = true } else vm.quickPick(id) },
+                            onOpen = vm::refreshQuickMenu,
+                        )
+                    }
+                },
                 widgets = widgetsVm,
                 digest = digestVm,
                 onHideClock = vm::hideClock,

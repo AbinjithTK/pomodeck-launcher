@@ -17,9 +17,11 @@ class DeleteAllTest {
 
     @Test fun `every meta prefix is wiped, other keys and app order stay`() {
         val u = InMemoryStore()
-        val prefixes = listOf("launch.", "peek.", "live.", "ob.", "w.", "chat.", "tidy.", "haunt.", "notif.")
+        val prefixes = listOf("launch.", "peek.", "live.", "ob.", "w.", "chat.", "tidy.", "haunt.", "notif.", "pomo.")
         assertEquals(prefixes, DeleteAll.META_PREFIXES)
         prefixes.forEach { u.setMeta(it + "x", "1") }
+        // Quick menu keys: Quiet and the Focus round.
+        listOf(Quiet.META_KEY, "pomo.focus_until", "pomo.focus_task").forEach { u.setMeta(it, "1") }
         u.setMeta("checkin.enabled", "1")
         val layout = MapLayout()
         layout.layoutPut(LayoutStore.CURRENT, "order")
@@ -28,6 +30,7 @@ class DeleteAllTest {
         DeleteAll.run(InMemoryMemoryStore(), u, InMemoryHelperStore(), InMemoryTaskStore(), layout)
 
         prefixes.forEach { assertNull(it, u.meta(it + "x")) }
+        listOf(Quiet.META_KEY, "pomo.focus_until", "pomo.focus_task").forEach { assertNull(it, u.meta(it)) }
         assertEquals("1", u.meta("checkin.enabled"))
         assertEquals("order", layout.layoutGet(LayoutStore.CURRENT))
         assertNull(layout.layoutGet(LayoutStore.HIDDEN))
