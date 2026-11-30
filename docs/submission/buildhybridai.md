@@ -2,7 +2,7 @@
 
 Repo: https://github.com/AbinjithTK/pomodeck-launcher
 Demo video: [VIDEO LINK HERE]
-Android APK (version 1.4): https://github.com/AbinjithTK/pomodeck-launcher/releases/latest
+Android APK (latest release): https://github.com/AbinjithTK/pomodeck-launcher/releases/latest
 Chrome demo page: web/nano in the repo
 
 ## Tagline
@@ -11,9 +11,9 @@ A calm home screen that helps you open the apps you choose less, without locking
 
 ## Short description
 
-Take someone who opens the same one or two apps far more than they mean to. They pick those apps in PomoDeck Launcher. From then on, the apps they chose open a little more slowly, with a calm pause screen and a big Open anyway button, and a seven-day usage view shows how it is going. Nothing is blocked and nothing leaves the phone.
+Take someone who opens the same one or two apps far more than they mean to. They pick those apps in PomoDeck Launcher. From then on, the apps they chose open a little more slowly, with a calm pause screen and a big Open anyway button, and a seven-day usage view shows how it is going. Nothing is blocked, and your usage stays on the phone.
 
-PomoDeck Launcher is a normal Android home screen with a small helper called Pomo. Pomo answers short asks on the phone when it can and in the cloud when it must. A chip shows which one really answered. Your usage, notes, facts, chats and limits never leave the phone. A typed ask tries the phone first, and Pomo asks "Send just this question?" before anything goes to the cloud.
+PomoDeck Launcher is a normal Android home screen with a small helper called Pomo. Pomo answers short asks on the phone when it can and in the cloud when it must. A chip shows which one really answered. Your usage, notes, facts, chats and limits stay on the phone. The one exception is a usage summary switch that is off until you turn it on and shows the exact text first. A typed ask tries the phone first, and Pomo asks "Send just this question?" before anything goes to the cloud.
 
 ## The story
 
@@ -54,7 +54,7 @@ Jobs built from usage data use ONLY_ON_DEVICE, so they cannot leave the phone. J
 
 ### The privacy split
 
-Stays on the phone:
+Stays on the phone (the usage summary switch below is the only exception):
 - App usage and the ghost app list
 - Notes and memories
 - Chats and app limits
@@ -65,7 +65,9 @@ Goes to the cloud:
 - One typed question, only when the phone has no on-device model and you tap Send on it
 - Your typed messages in a chat where you switched the cloud on. The switch is per chat and starts off. Up to two earlier typed lines go too. Nothing from usage, your app list or limits.
 - Goal and step wording for cloud steps in Working on
+- The words you type to ask for a widget, only after you tap Send on a sheet that shows the exact text
 - Your voice, only while you have turned Live voice on. Pomo is told only who it is.
+- A short usage summary (today's total, late nights, repeat opens, top three apps), only if you turn on the usage summary switch. It is off by default. "See what is sent" shows the exact text. Never raw events, notes or earlier lines.
 
 Quiet check-ins never send anything.
 
@@ -74,7 +76,7 @@ The Privacy page in the Deck shows real counts of what is stored and has one but
 ### What Pomo can do
 
 **Chat with tools and cards**
-Ask Pomo to open an app, move an app, set a limit, show your screen time, start a goal or remember something. A change shows a Confirm card first and runs only on its button. Cards use a small subset of the A2UI card format, drawn by the app. Threads stay on the phone and you can delete one or all.
+Ask Pomo to open an app, move an app, set a limit, show your screen time, start a goal or remember something. A change shows a Confirm card first and runs only on its button. Cards are drawn by the app. Threads stay on the phone and you can delete one or all.
 
 **App limits (opt-in)**
 Set a limit in chat or in the Deck. After the day's time is used, opening that app from home shows a calm pause screen with a big Open anyway. Nothing locks. Off until you set one, and it needs Usage Access. A once-a-day reminder is a notification only if you already allowed notifications. Usage insight shows today and the last 7 days.
@@ -105,6 +107,15 @@ Pick an app you want to open less. Tap it and the real icon runs past its neighb
 
 **One colour icons**
 Icons are drawn as one colour glyphs. Studies below link grayscale phones to less screen time.
+
+**First-run setup**
+Nine short screens you tap through yourself, with progress dots you can tap. Pomo reacts as you name it, pick goals and choose a look. Every permission has a Not now. Replay it any time from the Deck.
+
+**Usage pages**
+Today, the last 7 days, each app and patterns, read on the phone. Pomo's lines quote these real numbers, and the chip shows where each line came from.
+
+**Widget Studio**
+Draw a box on your home, describe the widget, and the cloud builds it once as a small checked spec. You see the exact words first and tap Send. The phone then runs it with no model. A widget can read a web service you connect (keys stay sealed on the phone) or a tool server, and every action asks you first.
 
 **Edit your home**
 Long-press empty space to drag icons, use five dock places and hide the Ask Pomo button. The Undo button names what it reverses, like "Undo hide Ask Pomo". Nothing moves unless you move it.
@@ -139,7 +150,7 @@ Plain code handles commands: the parser opens apps, sets timers and saves notes,
 
 ### Built since Nov 11 and what existed before
 
-The repository's first commit is dated 2026-11-29, so all code in it was written during the hackathon window. No earlier version of this launcher or its history is in the repo, and no other app was forked. Third-party fonts and libraries are listed in NOTICE. The Android work is the launcher, chat agent, memory, app limits, ghost and haunted apps and the Deck, plus the Chrome page in web/nano. Version 1.4 adds a small side panel that opens when Pomo is tapped over another app, plain on-device status lines (downloading, busy, not available), and cloud routing values that are fetched from Remote Config with safe defaults.
+The repository's first commit is dated 2026-11-29, so all code in it was written during the hackathon window. No earlier version of this launcher or its history is in the repo, and no other app was forked. Third-party fonts and libraries are listed in NOTICE. The Android work is the launcher, chat agent, memory, app limits, ghost and haunted apps and the Deck, plus the Chrome page in web/nano. Later versions added a small side panel that opens when Pomo is tapped over another app, plain on-device status lines (downloading, busy, not available), cloud routing values from Remote Config with safe defaults, a first-run setup, usage pages, live lines from real usage, and Widget Studio.
 
 ### Research behind the design
 
@@ -155,11 +166,10 @@ These effects are modest, so we claim calm and control, not better sleep. They a
 
 - Kotlin and Jetpack Compose for the launcher.
 - Firebase AI Logic (firebase-ai 18.2.0) with firebase-ai-ondevice 16.0.0-beta08, App Check debug provider.
-- Plain Kotlin logic for the parser, memory, helpers, tasks and ghost rules, kept pure so it can be unit tested. 245 unit tests pass.
+- Plain Kotlin logic for the parser, memory, helpers, tasks and ghost rules, kept pure so it can be unit tested. Over 600 unit tests pass, including the rules that keep usage-based prompts on the phone.
 - A local SQLite database with step by step upgrades that never drop data.
 - WorkManager wakes long tasks for the cloud and wait steps.
 - A Chrome page in web/nano uses the Firebase JS SDK with the same PREFER_ON_DEVICE setting and the same chip.
-- Built with Kiro. Steering files, a spec and hooks are in the .kiro folder.
 
 ### Honest status of on-device
 
@@ -188,12 +198,12 @@ The app uses the original Pomo face. It has no mouth, so there are no mouth shap
 - **Start date:** 2026-11-29 (first commit)
 - **New or existing:** New
 - **Platforms:** Android, and Web (Chrome)
-- **How it meets the main requirement:** Firebase AI Logic hybrid inference is called at runtime in `android/app/src/main/java/com/ajstudio/pomodecklauncher/ai/HybridAi.kt`.
-  - Lines 36-40: model with `PREFER_ON_DEVICE`.
-  - Lines 44-49: model with `ONLY_ON_DEVICE`, for typed asks and usage-derived wording.
-  - Lines 54-58 and 76-80: models with `ONLY_IN_CLOUD`, for plans and tool calls.
-  - Lines 103, 116 and 125: the chip reads the real `inferenceSource`.
-  - App Check debug provider: `PomoApp.kt` line 25.
+- **How it meets the main requirement:** Firebase AI Logic hybrid inference is called at runtime in `android/app/src/main/java/com/ajstudio/pomodecklauncher/ai/HybridAi.kt`. The full answer text is in `docs/submission/devpost-form.md`.
+  - `PREFER_ON_DEVICE` for open questions and short lines.
+  - `ONLY_ON_DEVICE` for wording built from usage.
+  - `ONLY_IN_CLOUD` for goal plans, chat tool calls and widget specs.
+  - The chip reads the real `inferenceSource`.
+  - App Check debug provider and Remote Config: `PomoApp.kt` and `AiConfig.kt`.
 - **Demo video:** [VIDEO LINK HERE]
 - **License:** Apache 2.0, `LICENSE` in the repo root.
 
