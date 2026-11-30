@@ -34,6 +34,20 @@ The page and the home button are called Settings. Code names (`Essential.DECK`, 
 - "cloud" stays on the source chip only. The chip text is "cloud" (blue) or "on phone" (green). Tidy and widget chat must not reword it.
 - "Pomo" is always the name of the helper. The red POMO label on the Pause screen stays.
 
+## Quick menu words (hold Pomo)
+
+| Word | Means | Notes |
+|---|---|---|
+| Chat | Opens the full chat | |
+| Talk | Opens the chat with the microphone ready | Hidden when voice is not set up. Say "voice in chat", not "live voice". |
+| Focus | A 25 minute round, state line "25 min" then "Ends 10:40" | Tap while it runs offers "End round". |
+| Quiet | Pomo says nothing unasked until the state line time | State lines: "Off", "Until 11:40", "Until tomorrow 07:00". |
+| On top | Pomo floats over other apps | Same switch as in Settings. State line "On" or "Off". |
+| Hide today | The floating menu's item in place of On top | Pomo comes back tomorrow. |
+| End round | Stops a running Focus round | |
+
+Quiet and check-ins: the quick menu item is "Quiet". The Settings row for check-ins is "Gentle check-ins". Do not use "Quiet check-ins" anywhere (G5 renames `VoiceCopy.CHECKINS_TITLE`).
+
 ## Avoid list for CopyLintTest
 
 Deck, haunt, haunting, haunted, dodge, insight, inference, usage events, Usage access, Look tab, Memory tab, Helpers.

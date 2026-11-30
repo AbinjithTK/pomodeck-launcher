@@ -28,6 +28,6 @@ object VoiceCopy {
     const val CHECKINS_TITLE = "Quiet check-ins"
     const val CHECKINS_LINE = "A few times a day Pomo looks at your usage on this phone and may leave one line for when you open home. Nothing is written or sent while you are away. When you open home, an AI model on this phone words the line from your real usage. A phone without one shows plain facts. No cloud, and no notification unless you turned those on."
     const val CHECKINS_OFF = "Off. Pomo will not look in on its own."
-    const val CHECKINS_NEEDS_ACCESS = "Needs Usage Access. Without it check-ins do nothing."
+    const val CHECKINS_NEEDS_ACCESS = "Needs screen time access. Without it check-ins do nothing."
     const val CHIP_LINE = "The small chip on an answer shows where it really came from: on phone or cloud."
 }
