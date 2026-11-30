@@ -97,7 +97,7 @@ fun TextAction(label: String, modifier: Modifier = Modifier, onClick: () -> Unit
 
 /** S3: what should it do. Plain words pick a template; the chips start one directly. */
 @Composable
-fun AskSheet(text: String, cells: Cells, busy: Boolean, onText: (String) -> Unit, onBuild: () -> Unit, onTemplate: (TemplateId) -> Unit, onUse: () -> Unit, onClose: () -> Unit) {
+fun AskSheet(text: String, cells: Cells, busy: Boolean, onText: (String) -> Unit, onBuild: () -> Unit, onTemplate: (TemplateId) -> Unit, onStore: () -> Unit, onUse: () -> Unit, onClose: () -> Unit) {
     val match = remember(text) { TemplateMatch.match(text) }
     WidgetSheet(onClose) {
         SheetTitle("What should it do?")
@@ -125,6 +125,7 @@ fun AskSheet(text: String, cells: Cells, busy: Boolean, onText: (String) -> Unit
                 ) { Text(t.title, color = if (fits) TextMain else TextMuted.copy(alpha = 0.5f), fontSize = Tokens.Type.LABEL.sp.sp, fontWeight = FontWeight.Medium) }
             }
         }
+        TextAction("Store of ready-made connections", onClick = onStore)
         if (TemplateId.entries.any { cells.w < it.w || cells.h < it.h }) Text(
             "Greyed ones need a bigger box. Go back and draw a larger one.", color = TextMuted, fontSize = Tokens.Type.CAPTION.sp.sp,
         )
