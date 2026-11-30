@@ -83,7 +83,9 @@ fun HauntedTile(
             flip.join()
             started = false
         } else {
-            // Animations off: no drift. The order changes and the app fades in at its new spot.
+            // Animations off: no drift. The old order stays for a moment so quick taps still land on this app,
+            // then the order changes and the app fades in at its new spot.
+            kotlinx.coroutines.delay(GhostTravel.flipDelayMs(trip.peeks, true).toLong())
             onFlip()
             dim.snapTo(0f)
             dim.animateTo(1f, tween(200))

@@ -71,6 +71,13 @@ object PrivacyCopy {
     const val CLOUD = "Your goal text, when Pomo writes a line for the home screen. A typed question only when you tap Send on that one question. " +
         "In a chat with the cloud switch on, each message you type and up to two of your earlier typed lines go too. That switch is per chat and starts off. " +
         "Working on steps send your goal and the step wording. Check-ins never send anything. Never your notes, your apps or your usage."
+    /** Widgets, connections, keys and tool servers. Plain, and true to what the code does. */
+    val widgetLines = listOf(
+        "A widget idea goes to the cloud only after you tap Send on the sheet that shows the exact words. Your entries, keys and usage are not in it.",
+        "A connection sends requests only to the one web address you gave it. What it returns is used on this phone.",
+        "Keys you paste are kept on this phone and are never put in a backup file or sent to the cloud.",
+        "A tool server you connect can see what a widget asks it for. A tool that might change things asks you first.",
+    )
     const val DELETE_WARNING = "This removes memories, usage history, insights, dodges, haunted apps, helpers, tasks, chats, app limits, hidden apps, launch counts and side panel settings from this phone. It cannot be undone."
 
     fun countLines(c: DataCounts): List<Pair<String, Int>> = listOf(

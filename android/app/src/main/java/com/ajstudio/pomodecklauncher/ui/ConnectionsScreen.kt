@@ -198,6 +198,7 @@ private fun probe(c: Connection, secret: String?, path: String): Pair<ConnFail?,
 }
 
 @Composable
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 private fun ColumnScope.ConnectionForm(existing: Connection?, store: SqliteUsageStore, onDone: () -> Unit) {
     val scope = rememberCoroutineScope()
     var name by remember { mutableStateOf(existing?.label.orEmpty()) }
@@ -228,7 +229,7 @@ private fun ColumnScope.ConnectionForm(existing: Connection?, store: SqliteUsage
         Field("Web address", address, { address = it.take(200) }, "https://...", keyboard = KeyboardType.Uri)
         SheetBody("Pomo will only talk to this one address.")
         Text("Where the key goes", color = TextMuted, fontSize = Tokens.Type.CAPTION.sp.sp)
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Tokens.TouchGap)) {
+        androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Tokens.TouchGap), verticalArrangement = Arrangement.spacedBy(Tokens.TouchGap)) {
             for ((id, label) in KEY_PLACES) Chip(label, auth == id) { auth = id }
         }
         if (auth == "header" || auth == "query") Field(if (auth == "header") "Name of the header" else "Name of the parameter", authName, { authName = it.take(40) }, if (auth == "header") "X-Api-Key" else "api_key")

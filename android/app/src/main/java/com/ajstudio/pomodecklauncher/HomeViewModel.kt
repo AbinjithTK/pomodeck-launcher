@@ -623,6 +623,8 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     fun requestHome() { onRequestHome?.invoke() }
 
     /** Set by the activity: the system file picker for saving or restoring a layout file. */
+    /** The last Save or Restore result, shown under the backup buttons in the Deck and cleared there after a while. */
+    val backupNote = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
     var onPickExport: (() -> Unit)? = null
     var onPickImport: (() -> Unit)? = null
 
@@ -666,7 +668,9 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                     ctx.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(text.toByteArray(Charsets.UTF_8)) }
                 }.isSuccess
             }
-            say(if (ok) "Saved. The file holds your layout and look, no usage, chats or keys." else "I could not save that file.", Kind.REACTION, mood = Mood.CALM, ttlMs = 6_000)
+            val line = if (ok) "Saved. The file holds your layout and look, no usage, chats or keys." else "I could not save that file."
+            backupNote.value = line
+            say(line, Kind.REACTION, mood = Mood.CALM, ttlMs = 6_000)
         }
     }
 
@@ -687,6 +691,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             }
             onDataCleared?.invoke() // the widget pages reload
             refreshApps()
+            backupNote.value = line
             say(line, Kind.REACTION, mood = Mood.CALM, ttlMs = 7_000)
         }
     }

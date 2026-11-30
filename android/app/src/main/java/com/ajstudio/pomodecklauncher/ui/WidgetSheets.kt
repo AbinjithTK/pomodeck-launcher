@@ -113,15 +113,21 @@ fun AskSheet(text: String, cells: Cells, busy: Boolean, onText: (String) -> Unit
         )
         if (match != null) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
             Text("Looks like a ${match.id.title}. Start from it?", color = TextMain, fontSize = Tokens.Type.BODY.sp.sp, modifier = Modifier.weight(1f))
-            PrimaryButton("Use it", onClick = onUse)
+            PrimaryButton("Use it", enabled = cells.w >= match.id.w && cells.h >= match.id.h, onClick = onUse)
         }
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Tokens.TouchGap)) {
-            for (t in TemplateId.entries) Box(
-                Modifier.heightIn(min = Tokens.MinTouch).clip(PillShape).background(Surface2).border(1.dp, Separator, PillShape)
-                    .clickable { onTemplate(t) }.padding(horizontal = Tokens.Space.S4),
-                Alignment.Center,
-            ) { Text(t.title, color = TextMain, fontSize = Tokens.Type.LABEL.sp.sp, fontWeight = FontWeight.Medium) }
+            for (t in TemplateId.entries) {
+                val fits = cells.w >= t.w && cells.h >= t.h
+                Box(
+                    Modifier.heightIn(min = Tokens.MinTouch).clip(PillShape).background(Surface2).border(1.dp, Separator, PillShape)
+                        .clickable(enabled = fits) { onTemplate(t) }.padding(horizontal = Tokens.Space.S4),
+                    Alignment.Center,
+                ) { Text(t.title, color = if (fits) TextMain else TextMuted.copy(alpha = 0.5f), fontSize = Tokens.Type.LABEL.sp.sp, fontWeight = FontWeight.Medium) }
+            }
         }
+        if (TemplateId.entries.any { cells.w < it.w || cells.h < it.h }) Text(
+            "Greyed ones need a bigger box. Go back and draw a larger one.", color = TextMuted, fontSize = Tokens.Type.CAPTION.sp.sp,
+        )
         if (match == null && text.isNotBlank()) Text(
             if (busy) "Checking on your phone first." else "No template fits that. I can build it from your words. I will ask before anything is sent.",
             color = TextMuted, fontSize = Tokens.Type.CAPTION.sp.sp,

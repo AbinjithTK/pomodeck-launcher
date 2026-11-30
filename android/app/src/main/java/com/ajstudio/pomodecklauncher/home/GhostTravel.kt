@@ -43,5 +43,11 @@ object GhostTravel {
         return end.first.toFloat() to end.second.toFloat()
     }
 
+    /** With animations off the old order is kept this long, so three quick taps on the old cell still reach the haunted app. */
+    const val STILL_HOLD_MS = 1500
+
+    /** When the others shift after a flee starts. */
+    fun flipDelayMs(peeks: Int, still: Boolean) = if (still) STILL_HOLD_MS else flipAt(peeks)
+
     fun enabled(animatorScale: Float) = animatorScale != 0f
 }

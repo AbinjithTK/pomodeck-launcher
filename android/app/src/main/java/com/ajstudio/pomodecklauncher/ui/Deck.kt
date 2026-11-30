@@ -392,6 +392,9 @@ private fun LookPage(look: LookPrefs, hauntedCount: Int, hidden: List<AppEntry>,
             PillButton("Save to a file", primary = false) { vm.onPickExport?.invoke() }
             PillButton("Restore from a file", primary = false) { vm.onPickImport?.invoke() }
         }
+        val note by vm.backupNote.collectAsStateWithLifecycle()
+        androidx.compose.runtime.LaunchedEffect(note) { if (note != null) { kotlinx.coroutines.delay(15_000); vm.backupNote.value = null } }
+        note?.let { Spacer(Modifier.height(10.dp)); Body(it, Green, 14) }
     }
 }
 
@@ -505,6 +508,14 @@ private fun PrivacyPage(deck: DeckState, vm: HomeViewModel) {
             Box(Modifier.padding(top = 7.dp).size(7.dp).background(CloudBlue, CircleShape))
             Spacer(Modifier.width(12.dp))
             Body(PrivacyCopy.CLOUD)
+        }
+        Label("Widgets and connections")
+        PrivacyCopy.widgetLines.forEach { line ->
+            Row(Modifier.padding(vertical = 5.dp), verticalAlignment = Alignment.Top) {
+                Box(Modifier.padding(top = 7.dp).size(7.dp).background(CloudBlue, CircleShape))
+                Spacer(Modifier.width(12.dp))
+                Body(line)
+            }
         }
         Label("What is stored now")
         Card {

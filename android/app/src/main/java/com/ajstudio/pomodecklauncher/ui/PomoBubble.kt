@@ -176,7 +176,9 @@ fun PomoLayer(
         LaunchedEffect(say?.at) { if (say != null) { noticing = true; delay(PomoPoseRules.NOTICE_MS); noticing = false } }
 
         var clock by remember { mutableFloatStateOf(0f) }
+        var clockOn by remember { mutableStateOf(true) }
         LaunchedEffect(resumed, cause, still) {
+            clockOn = !still && resumed
             if (still || !resumed) return@LaunchedEffect
             var last = 0L; var idleMs = 0L
             while (true) {
@@ -187,7 +189,7 @@ fun PomoLayer(
                     idleMs = if (cause != PomoCause.IDLE) 0L else idleMs + dt
                     PomoPoseRules.clockShouldRun(true, true, cause, idleMs)
                 }
-                if (!go) break
+                if (!go) { clockOn = false; break }
             }
         }
 
@@ -266,7 +268,7 @@ fun PomoLayer(
         val shownQuick = if (showing) quickOpen else lastQuick
 
         if (open > 0.01f && (shownSay != null || shownAsk || shownQuick)) {
-            val listMax = maxHeight * 0.4f
+            val listMax = (maxHeight * 0.5f).coerceAtLeast(240.dp) // tall enough for a confirm card with the keyboard open
             val maxBubble = with(density) { (maxWidth - face - 28.dp).toPx() }
             val bubbleW = minOf(maxBubble, with(density) { 290.dp.toPx() })
             var bubbleH by remember { mutableIntStateOf(0) }
@@ -333,7 +335,7 @@ fun PomoLayer(
                 .shadow(10.dp, CircleShape)
                 .border(2.dp, if (showing) Green.copy(alpha = 0.7f) else Separator, CircleShape),
         ) {
-            PomoFace(mood = say?.mood, size = face, asking = asking)
+            PomoFace(mood = say?.mood, size = face, asking = asking, live = (clockOn || showing) && !still && resumed)
             Box(Modifier.size(face)
                 .semantics {
                     contentDescription = "Pomo. Tap to ask, drag to move."

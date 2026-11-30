@@ -47,7 +47,7 @@ object FaceBackend {
  * If Rive cannot load, a plain red circle stands in.
  */
 @Composable
-fun PomoFace(mood: Mood?, size: Dp, modifier: Modifier = Modifier, asking: Boolean = false) {
+fun PomoFace(mood: Mood?, size: Dp, modifier: Modifier = Modifier, asking: Boolean = false, live: Boolean = true) {
     val context = LocalContext.current
     val newRes = remember { FaceBackend.newFaceRes(context) }
     val view = remember {
@@ -64,6 +64,7 @@ fun PomoFace(mood: Mood?, size: Dp, modifier: Modifier = Modifier, asking: Boole
     // Listening look only while Pomo is not the one moving its mouth.
     val look = FaceMoods.pick(mood, asking, listening = liveOn && mouth == Visemes.REST && !talking)
 
+    val liveNow = androidx.compose.runtime.rememberUpdatedState(live)
     val shape = if (newRes != 0) Modifier else Modifier.clip(CircleShape).background(PomoBack)
     Box(modifier.requiredSize(size).then(shape), contentAlignment = Alignment.Center) {
         if (view == null) {
@@ -81,20 +82,21 @@ fun PomoFace(mood: Mood?, size: Dp, modifier: Modifier = Modifier, asking: Boole
             if (newRes != 0) return@LifecycleEventObserver
             when (e) {
                 androidx.lifecycle.Lifecycle.Event.ON_PAUSE -> runCatching { v.pause() }
-                androidx.lifecycle.Lifecycle.Event.ON_RESUME -> runCatching { v.stop(); v.play(FaceMoods.oldClip(look), Loop.LOOP) }
+                androidx.lifecycle.Lifecycle.Event.ON_RESUME -> if (liveNow.value) runCatching { v.stop(); v.play(FaceMoods.oldClip(look), Loop.LOOP) }
                 else -> {}
             }
         }
         life.addObserver(obs)
         onDispose { life.removeObserver(obs) }
     }
-    LaunchedEffect(view, look, newRes) {
+    LaunchedEffect(view, look, newRes, live) {
         val v = view ?: return@LaunchedEffect
         if (newRes != 0) {
             // The contract: set values after the first frame, or the defaults overwrite them.
             delay(60)
             applyNew(v, look, mouth, talking)
-        } else runCatching { v.stop(); v.play(FaceMoods.oldClip(look), Loop.LOOP) }
+        } else if (live) runCatching { v.stop(); v.play(FaceMoods.oldClip(look), Loop.LOOP) }
+        else runCatching { v.pause() } // idle or animations off: the clip holds its frame and the draw loop stops
     }
     LaunchedEffect(view, mouth, talking, newRes) {
         val v = view ?: return@LaunchedEffect
