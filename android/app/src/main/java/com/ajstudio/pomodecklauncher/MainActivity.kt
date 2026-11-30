@@ -204,6 +204,7 @@ class MainActivity : ComponentActivity() {
         vm.onHomeShown()
         obVm.onResumed()
         vm.refreshApps()
+        widgetsVm.takeHandoff()
         com.ajstudio.pomodecklauncher.data.LimitNotifier.runAsync(this)
         takeChatRoute(intent)
         takeDeckRoute(intent)

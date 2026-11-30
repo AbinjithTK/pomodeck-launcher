@@ -60,6 +60,8 @@ object PomoText {
     val Body = style(Tokens.Type.BODY_SIZE, 22)
     val BodyStrong = Body.copy(fontWeight = FontWeight.SemiBold)
     val Small = style(Tokens.Type.SMALL, 18)
+    val GlassBody = style(Tokens.Type.GLASS_BODY, 24)
+    val GlassStrong = GlassBody.copy(fontWeight = FontWeight.SemiBold)
 }
 
 /** Every Material text role falls onto one of the four sizes, so no component brings its own. */

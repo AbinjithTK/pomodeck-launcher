@@ -56,7 +56,7 @@ object WidgetRefresh {
      */
     fun run(ctx: Context, widgetId: String, action: String, inputs: Map<String, String> = emptyMap(), rowId: Long? = null, now: Long = System.currentTimeMillis(), confirmed: Boolean = false): RunResult? {
         val store = SqliteUsageStore.get(ctx)
-        val rec = store.widgets().firstOrNull { it.id == widgetId && it.state == WidgetRec.PLACED } ?: return null
+        val rec = store.widgets().firstOrNull { it.id == widgetId && (it.state == WidgetRec.PLACED || it.state == WidgetRec.CHAT) } ?: return null
         val spec = WidgetValidator.validate(rec.spec).spec ?: return null
         val zone = ZoneId.systemDefault()
         val m = meta(store)

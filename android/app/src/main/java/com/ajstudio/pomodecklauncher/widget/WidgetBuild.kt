@@ -100,8 +100,10 @@ object RepairLoop {
         model: suspend (String) -> ModelReply,
         step: (String) -> Unit = {},
         conns: List<com.ajstudio.pomodecklauncher.widget.connector.ConnShape> = emptyList(),
+        /** A different first request (a change to an existing widget). Repairs after it still hold only [ask] and the failed spec. */
+        first: String? = null,
     ): Outcome {
-        var prompt = WidgetPrompts.build(ask, w, h, conns)
+        var prompt = first ?: WidgetPrompts.build(ask, w, h, conns)
         var best: String? = null
         var bestErrors: List<SpecError> = emptyList()
         var lastSig: Set<String>? = null

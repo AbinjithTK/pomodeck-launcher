@@ -8,6 +8,8 @@ data class WidgetRec(
     companion object {
         const val PLACED = "placed"
         const val READY = "ready"
+        /** A widget made in Pomo's chat that is not on a page yet. It runs there, and Add to home turns it into [PLACED]. */
+        const val CHAT = "chat"
     }
 }
 

@@ -26,6 +26,8 @@ object Tokens {
         val all = listOf(DISPLAY, TITLE_SIZE, BODY_SIZE, SMALL)
 
         // Old names, mapped onto the four sizes (spec 2.2). Slices S1 to S6 move screens to the new names, then these go.
+        /** The glass chat reads at 16 sp: bigger than the 15 sp body on purpose, and not part of [all]. */
+        val GLASS_BODY = TextSize(16, false)
         val TITLE = TITLE_SIZE; val CARD_TITLE = TextSize(15, true); val BODY = BODY_SIZE
         val LABEL = TextSize(15, true); val CAPTION = SMALL; val MICRO = SMALL
     }

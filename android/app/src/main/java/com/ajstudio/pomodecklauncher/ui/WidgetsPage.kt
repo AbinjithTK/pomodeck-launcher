@@ -89,10 +89,31 @@ fun WidgetPage(vm: WidgetsViewModel, page: Int, editing: Boolean, still: Boolean
         var end by remember { mutableStateOf<Pair<Int, Int>?>(null) }
         var drag by remember { mutableStateOf<Ghost?>(null) }
         val live = start?.let { s -> end?.let { e -> WidgetGrid.rectFromCells(s.first, s.second, e.first, e.second, rows) } }
-        val shown: Ghost? = drag ?: live?.let { Ghost(it, !WidgetGrid.overlapsAny(it, taken), WidgetLayout.nearestFit(it, taken, rows)) }
+        val dropping = mode is WMode.Drop && mode.page == page
+        var dropT by remember { mutableStateOf<com.ajstudio.pomodecklauncher.overlay.DropTarget?>(null) }
+        val dropShown = if (dropping) (dropT ?: vm.dropAt?.let { com.ajstudio.pomodecklauncher.overlay.DropTarget(it, true, null) }) else null
+        val shown: Ghost? = dropShown?.let { Ghost(it.cells, it.fits, it.hint) } ?: drag ?: live?.let { Ghost(it, !WidgetGrid.overlapsAny(it, taken), WidgetLayout.nearestFit(it, taken, rows)) }
 
         Box(
-            Modifier.fillMaxSize().pointerInput(drawing, rows, taken) {
+            Modifier.fillMaxSize()
+            .pointerInput(dropping, rows, taken) {
+                // Drop: touch or drag anywhere on the page. The card is held by its middle; letting go on a free spot places it.
+                val card = (vm.mode as? WMode.Drop)?.card
+                if (dropping && card != null) detectTapGestures(onTap = { o ->
+                    val t = com.ajstudio.pomodecklauncher.overlay.DropPlan.target(o.x, o.y, pitchPx, sidePx, card.w, card.h, taken, rows)
+                    if (t.fits) vm.dropPlace(t.cells) else { dropT = t; vm.say(if (t.hint != null) "That spot is taken. It fits at the green outline." else "That spot is taken.") }
+                })
+            }
+            .pointerInput(dropping, rows, taken) {
+                val card = (vm.mode as? WMode.Drop)?.card
+                if (dropping && card != null) detectDragGestures(
+                    onDragStart = { o -> dropT = com.ajstudio.pomodecklauncher.overlay.DropPlan.target(o.x, o.y, pitchPx, sidePx, card.w, card.h, taken, rows) },
+                    onDrag = { change, _ -> change.consume(); dropT = com.ajstudio.pomodecklauncher.overlay.DropPlan.target(change.position.x, change.position.y, pitchPx, sidePx, card.w, card.h, taken, rows) },
+                    onDragEnd = { val t = dropT; if (t != null && t.fits) vm.dropPlace(t.cells) else if (t != null) vm.say(if (t.hint != null) "That spot is taken. It fits at the green outline." else "That spot is taken.") },
+                    onDragCancel = { dropT = null },
+                )
+            }
+            .pointerInput(drawing, rows, taken) {
                 if (drawing) detectDragGestures(
                     onDragStart = { o -> val c = WidgetGrid.cellAt(o.x - sidePx, o.y, pitchPx, rows); start = c; end = c },
                     onDrag = { change, _ -> change.consume(); end = WidgetGrid.cellAt(change.position.x - sidePx, change.position.y, pitchPx, rows) },
@@ -199,7 +220,7 @@ fun WidgetPage(vm: WidgetsViewModel, page: Int, editing: Boolean, still: Boolean
             }
 
             // Guides, the live box with its size, and where it fits when it does not.
-            if (drawing || drag != null) Canvas(Modifier.fillMaxSize()) {
+            if (drawing || drag != null || dropShown != null) Canvas(Modifier.fillMaxSize()) {
                 val guide = androidx.compose.ui.graphics.Color(0xFF1C212A)
                 for (cc in 0..WidgetGrid.COLS) drawLine(guide, Offset(sidePx + cc * pitchPx, 0f), Offset(sidePx + cc * pitchPx, rows * pitchPx), 1.dp.toPx())
                 for (r in 0..rows) drawLine(guide, Offset(sidePx, r * pitchPx), Offset(sidePx + WidgetGrid.COLS * pitchPx, r * pitchPx), 1.dp.toPx())
@@ -293,6 +314,7 @@ fun WidgetSheets(vm: WidgetsViewModel) {
                 mode.text, mode.cells, mode.busy, vm::askText, vm::build, { vm.chooseTemplate(it) },
                 { TemplateMatch.match(mode.text)?.let { m -> vm.chooseTemplate(m.id, m.params) } }, vm::cancel,
             )
+            is WMode.Drop -> DropBar(mode.card.name, vm::cancel, Modifier.align(Alignment.BottomCenter).padding(bottom = 176.dp))
             is WMode.Api -> ApiCardSheet(vm::apiPreview, vm::cancel)
             is WMode.Preview -> PreviewSheet(mode.pending, pitch, vm::setPendingFrame, vm::place, vm::cancel)
             is WMode.Edit -> vm.items.firstOrNull { it.rec.id == mode.id }?.let { item ->
@@ -308,6 +330,24 @@ fun WidgetSheets(vm: WidgetsViewModel) {
 /** One quiet line at the top of the home screen: a notice with an optional button. */
 @Composable
 fun WidgetNotice(vm: WidgetsViewModel, modifier: Modifier = Modifier) {
-    LaunchedEffect(vm.notice) { if (vm.notice != null) { delay(3600); vm.say(null) } }
+    LaunchedEffect(vm.notice) { if (vm.notice != null) { delay(if (vm.noticeAction != null) 7000 else 3600); vm.say(null) } }
     vm.notice?.let { WidgetToast(it, vm.noticeAction?.first, { vm.noticeAction?.second?.invoke(); vm.say(null) }, modifier) }
+}
+
+
+/** While a card from the chat is being dropped: one line that says what to do, and a way out. */
+@Composable
+fun DropBar(name: String, onCancel: () -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier.padding(horizontal = Tokens.Space.S4).clip(RoundedCornerShape(50)).background(Surface1)
+            .border(1.dp, Green.copy(alpha = 0.6f), RoundedCornerShape(50)).padding(start = Tokens.Space.S4),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("Touch where ${name.take(20)} goes", color = TextMain, style = PomoText.Body)
+        Box(
+            Modifier.heightIn(min = Tokens.MinTouch).clickable(onClick = onCancel).padding(horizontal = Tokens.Space.S4)
+                .semantics { contentDescription = "Cancel" },
+            Alignment.Center,
+        ) { Text("Cancel", color = Green, style = PomoText.BodyStrong) }
+    }
 }

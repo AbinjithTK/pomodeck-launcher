@@ -79,6 +79,8 @@ sealed class WMode {
     data class Preview(val pending: Pending) : WMode()
     /** The API card: pick a connection and say where the number sits. Nothing is sent to the cloud. */
     data class Api(val page: Int, val cells: Cells, val text: String) : WMode()
+    /** A card handed over from Pomo's chat is being dropped on [page]: the finger picks the spot, a green outline shows where it lands. */
+    data class Drop(val card: com.ajstudio.pomodecklauncher.overlay.DropCard, val page: Int) : WMode()
     /** Name, frame and Remove for a placed widget. */
     data class Edit(val id: String) : WMode()
 }
@@ -122,7 +124,49 @@ class WidgetsViewModel(app: Application) : AndroidViewModel(app) {
     private val hints = app.getSharedPreferences("widget_hints", android.content.Context.MODE_PRIVATE)
 
     /** Widget pages that exist: none until the first widget is placed. */
-    val widgetPages get() = if (items.isEmpty() && builds.isEmpty()) 0 else pages
+    val widgetPages get() = if (items.isEmpty() && builds.isEmpty()) (if (mode is WMode.Drop) 1 else 0) else maxOf(pages, ((mode as? WMode.Drop)?.page ?: -1) + 1)
+
+    /**
+     * Home came to the front after "Add to home" (or a drag to the edge) in Pomo's chat. Takes the card once and starts the drop:
+     * the first widget page with a free spot for its size. No room anywhere: say so, keep the card in the chat's list, and point to the Widgets page.
+     */
+    fun takeHandoff() {
+        val card = com.ajstudio.pomodecklauncher.overlay.GlassHandoff.take() ?: return
+        viewModelScope.launch {
+            if (!loaded) { reload() }
+            val spot = com.ajstudio.pomodecklauncher.overlay.DropPlan.freeSpot((0 until MAX_PAGES).map { cellsOn(it) }, card.w, card.h, rows, MAX_PAGES)
+            if (items.size + builds.size >= MAX_WIDGETS || spot == null) {
+                say("There is no free spot for this widget. Make room on your Widgets page, then add it again.", if (widgetPages > 0) "Open widgets" to { goTo = 0 } else null)
+                return@launch
+            }
+            goTo = spot.first
+            mode = WMode.Drop(card, spot.first)
+            dropAt = spot.second
+        }
+    }
+
+    /** The spot the outline shows right now. Starts at the first free one; the finger moves it. */
+    var dropAt by mutableStateOf<Cells?>(null)
+
+    /** Drop the card at [cells] on its page. A taken or off-page spot is refused and the drop goes on. */
+    fun dropPlace(cells: Cells) {
+        val m = mode as? WMode.Drop ?: return
+        if (!WidgetGrid.fits(cells, cellsOn(m.page), rows)) { say("That spot is taken."); return }
+        mode = WMode.Idle; dropAt = null
+        val c = m.card
+        io {
+            val now = System.currentTimeMillis()
+            withContext(Dispatchers.IO) {
+                val spec = WidgetValidator.validate(c.json).spec
+                store.saveWidget(WidgetRec(c.id, c.name, c.json, 1, WidgetRec.PLACED, c.source, m.page, cells, c.frame, c.ask, created = now, updated = now))
+                if (spec != null && store.loadState(spec, c.id) == WState()) store.saveState(c.id, WidgetEngine.initial(spec))
+            }
+            undos = WidgetLayout.push(undos, WidgetMove(c.id, c.name, m.page, cells, "add"))
+            settle = c.id
+            reload()
+            say("Added ${c.name.take(24)} to your home screen.", "Undo" to { undoLast() })
+        }
+    }
 
     /** Edit mode opened: show the one short line, the first time only. */
     fun editOpened() {
@@ -519,6 +563,13 @@ class WidgetsViewModel(app: Application) : AndroidViewModel(app) {
     /** Takes back the newest change: a removal, a move or a resize. */
     fun undoLast() {
         val m = undos.lastOrNull() ?: return
+        if (m.verb == "add") {
+            // Taking back a placement removes the widget again; nothing else on the page moves.
+            undos = undos.dropLast(1)
+            WidgetRefresh.cancel(getApplication(), m.id); scheduled.remove(m.id)
+            io { withContext(Dispatchers.IO) { store.softDelete(m.id, System.currentTimeMillis()) }; reload() }
+            return
+        }
         // Something else may sit in the old place by now: use the nearest free spot of the same size, or keep the Undo and say so.
         val spot = WidgetLayout.nearestFit(m.cells, othersOn(m.page, m.id), rows)
         if (spot == null) { say("There is no room to put it back. Make room and try Undo again."); return }

@@ -70,7 +70,7 @@ object WidgetBuilds {
     fun capReached(store: SqliteUsageStore, now: Long = System.currentTimeMillis()) = !DailyCap.allowed(usedToday(store, now), AiConfig.build.dailyCap)
 
     /** Counts one new build for today. A repair is part of its build, and a retry after a failure is not counted again. */
-    private fun count(store: SqliteUsageStore, now: Long) {
+    fun count(store: SqliteUsageStore, now: Long) {
         store.setMeta(DailyCap.key(now), (usedToday(store, now) + 1).toString())
     }
 

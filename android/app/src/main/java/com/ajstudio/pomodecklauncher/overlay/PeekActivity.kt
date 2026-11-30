@@ -44,6 +44,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.ZoneId
+import android.os.Build
 
 /**
  * The floating Pomo's side panel over another app. A translucent activity in its own task. It closes as soon as the
@@ -51,7 +52,10 @@ import java.time.ZoneId
  */
 class PeekActivity : ComponentActivity() {
     private val chat: ChatViewModel by viewModels()
+    private val glass: GlassViewModel by viewModels()
     private val store by lazy { SqliteUsageStore.get(this) }
+    private var blurLive by mutableStateOf(false)
+    private var blurListener: java.util.function.Consumer<Boolean>? = null
 
     private var ui by mutableStateOf(PeekUi())
     private var line by mutableStateOf("")
@@ -66,6 +70,7 @@ class PeekActivity : ComponentActivity() {
         opened = SystemClock.elapsedRealtime()
         readIntent(intent)
         chat.panelMode = true
+        setupBlur()
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
@@ -81,7 +86,7 @@ class PeekActivity : ComponentActivity() {
             }
             ProvideTextStyle(TextStyle(fontFamily = Sans)) {
                 PeekPanel(
-                    ui = ui, line = line, rightSide = rightSide, animations = !reducedMotion(), focusAsk = focusAsk,
+                    ui = ui, line = line, glass = glass, blurLive = blurLive, animations = !reducedMotion(), focusAsk = focusAsk, onAddHome = ::addToHome,
                     onCard = ::onCard, onAsk = ::ask, onAnswerAction = ::onAnswerAction,
                     onOpenChat = { openFullChat() }, onClose = { finishAndRemoveTask(); overridePendingTransition(0, 0) },
                 )
@@ -95,6 +100,7 @@ class PeekActivity : ComponentActivity() {
         setIntent(intent)
         opened = SystemClock.elapsedRealtime()
         readIntent(intent)
+        glass.reset()
         ui = PeekUi(); epoch++   // a second tap while open: start from fresh data, never show an old panel
         load()
     }
@@ -159,7 +165,46 @@ class PeekActivity : ComponentActivity() {
         }
     }
 
-    private fun ask(text: String) {
+    /**
+     * Window blur behind the glass, on Android 12 and up while the system allows it (some phones and battery saver turn it off,
+     * and it can change while the panel is open, so this listens). The panel reads [blurLive] to pick a tint that always reads.
+     */
+    private fun setupBlur() {
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+        if (Build.VERSION.SDK_INT < 31) return
+        val wm = windowManager
+        fun apply(enabled: Boolean) {
+            val live = GlassBlur.live(Build.VERSION.SDK_INT, enabled)
+            blurLive = live
+            window.setBackgroundBlurRadius(if (live) (GlassBlur.BLUR_DP * resources.displayMetrics.density).toInt() else 0)
+        }
+        val l = java.util.function.Consumer<Boolean> { apply(it) }
+        blurListener = l
+        wm.addCrossWindowBlurEnabledListener(mainExecutor, l)
+        apply(wm.isCrossWindowBlurEnabled)
+    }
+
+    override fun onDestroy() {
+        if (Build.VERSION.SDK_INT >= 31) blurListener?.let { windowManager.removeCrossWindowBlurEnabledListener(it) }
+        super.onDestroy()
+    }
+
+    /** Add to home, or a card dragged to the edge: home comes to the front and the person drops the card on a free spot. */
+    private fun addToHome() {
+        val c = glass.dropCard() ?: return
+        GlassHandoff.give(c)
+        val i = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        runCatching { startActivity(i) }
+        finishAndRemoveTask(); overridePendingTransition(0, 0)
+    }
+
+    private fun ask(raw: String) {
+        // A widget ask or a change is the glass chat's own; anything else is a question for Pomo.
+        val text = glass.route(raw) ?: run { ui = ui.copy(answer = null); return }
+        askPomo(text)
+    }
+
+    private fun askPomo(text: String) {
         ui = ui.copy(asking = true, answer = null)
         chat.panelAsk(text) { _, last ->
             ui = ui.copy(asking = false, answer = last?.let { PeekAnswer(it.text, it.surface, it.id) } ?: PeekAnswer(ChatViewModel.HINT, null, null))

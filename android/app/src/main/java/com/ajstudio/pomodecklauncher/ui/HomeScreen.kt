@@ -242,7 +242,12 @@ fun HomeScreen(
                     if (pager.currentPage != want && !pager.isScrollInProgress) pager.scrollToPage(want)
                 }
                 Column(Modifier.fillMaxSize()) {
-                    HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth(), beyondViewportPageCount = 1) { page ->
+                    // A card handed over from the chat: go to the widget page it will land on, and keep the pager still while it is dropped.
+                    androidx.compose.runtime.LaunchedEffect(widgets.goTo, pages.size, total) {
+                        val g = widgets.goTo
+                        if (g != null && widgets.mode is WMode.Drop && pages.size + g < total) { pager.scrollToPage(pages.size + g); userPage = pages.size + g; widgets.goTo = null }
+                    }
+                    HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth(), userScrollEnabled = widgets.mode !is WMode.Drop, beyondViewportPageCount = 1) { page ->
                         if (page >= pages.size) WidgetPage(widgets, page - pages.size, false, still) else
                         Box(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
                             if (page == 0) Clock()
