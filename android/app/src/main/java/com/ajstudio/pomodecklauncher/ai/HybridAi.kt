@@ -74,9 +74,13 @@ object HybridAi {
     suspend fun askCloud(prompt: String, job: Job = Job.TASK): AiReply {
         if (!configured) return AiReply("", Source.NONE, Warm.NOT_SET_UP)
         if (!AiConfig.routing.allows(job)) return AiReply("", Source.NONE, Warm.CLOUD_PAUSED)
-        return try { AiReply(cloudOnly.generateContent(prompt).text?.trim().orEmpty(), Source.CLOUD) }
-        catch (e: Exception) { AiReply("", Source.NONE, Warm.CANT_REACH) }
+        return CloudGuard.run(ASK_CALL_MS, { AiReply("", Source.NONE, Warm.CANT_REACH) }) {
+            AiReply(cloudOnly.generateContent(prompt).text?.trim().orEmpty(), Source.CLOUD)
+        }
     }
+
+    /** Longest a typed ask waits for the cloud. shortcut: a constant, not Remote Config; add a key if it needs tuning in the field. */
+    const val ASK_CALL_MS = 25_000L
 
     /** One cloud call that may name a tool. [call] is set when the model asked for one; [text] otherwise. */
     class ToolReply(val call: ToolCall?, val text: String, val source: Source, val error: String? = null)
@@ -101,12 +105,12 @@ object HybridAi {
     suspend fun askCloudTool(prompt: String): ToolReply {
         if (!configured) return ToolReply(null, "", Source.NONE, Warm.NOT_SET_UP)
         if (!AiConfig.routing.allows(Job.CHAT)) return ToolReply(null, "", Source.NONE, Warm.CLOUD_PAUSED)
-        return try {
+        return CloudGuard.run(ASK_CALL_MS, { ToolReply(null, "", Source.NONE, Warm.CANT_REACH) }) {
             val r = cloudWithTools.generateContent(prompt)
             val fc = r.functionCalls.firstOrNull()
             if (fc != null) ToolReply(ToolCall(fc.name, fc.args.mapValues { it.value.toString().trim('"') }), "", Source.CLOUD)
             else ToolReply(null, r.text?.trim().orEmpty(), Source.CLOUD)
-        } catch (e: Exception) { ToolReply(null, "", Source.NONE, Warm.CANT_REACH) }
+        }
     }
 
     /**
@@ -174,11 +178,9 @@ object HybridAi {
         if (!configured) return AiReply("", Source.NONE, Warm.NOT_SET_UP)
         // This job may not use the cloud (Remote Config): answer on the phone only.
         if (!AiConfig.routing.allows(job)) return askOnDevice(prompt)
-        return try {
+        return CloudGuard.run(ASK_CALL_MS, { AiReply("", Source.NONE, Warm.CANT_REACH) }) {
             val response = model.generateContent(prompt)
             AiReply(response.text?.trim().orEmpty(), sourceOf(response.inferenceSource))
-        } catch (e: Exception) {
-            AiReply("", Source.NONE, Warm.CANT_REACH)
         }
     }
 
