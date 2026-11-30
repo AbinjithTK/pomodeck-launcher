@@ -5,7 +5,7 @@ package com.ajstudio.pomodecklauncher.domain
  * existing is dropped or rewritten, so an upgrade keeps all data. Pure, so a test can check it.
  */
 object Schema {
-    const val VERSION = 6
+    const val VERSION = 7
 
     /** The home arrangement: a few key and text rows (see data/LayoutStore.kt). */
     private val layout = "CREATE TABLE IF NOT EXISTS layout(k TEXT PRIMARY KEY, v TEXT NOT NULL)"
@@ -36,6 +36,23 @@ object Schema {
     /** Tables that hold what the person said or set in v1.3. "Delete everything" clears each of them. */
     val AGENT_TABLES = listOf("messages", "threads", "limits", "haunt_spot")
 
+    /** v1.5: Widget Studio. Widgets, their values, entries, older specs for Undo and a short run log. No connector table yet. */
+    private val widgets = listOf(
+        "CREATE TABLE IF NOT EXISTS widget(id TEXT PRIMARY KEY, name TEXT NOT NULL, spec TEXT NOT NULL, rev INTEGER NOT NULL, state TEXT NOT NULL, " +
+            "step TEXT NOT NULL DEFAULT '', ask TEXT NOT NULL DEFAULT '', err TEXT NOT NULL DEFAULT '', source TEXT NOT NULL, " +
+            "page INTEGER NOT NULL, gx INTEGER NOT NULL, gy INTEGER NOT NULL, gw INTEGER NOT NULL, gh INTEGER NOT NULL, " +
+            "frame TEXT NOT NULL DEFAULT 'card', cloud_edits INTEGER NOT NULL DEFAULT 0, deleted_at INTEGER NOT NULL DEFAULT 0, " +
+            "created INTEGER NOT NULL, updated INTEGER NOT NULL)",
+        "CREATE TABLE IF NOT EXISTS widget_var(widget_id TEXT NOT NULL, k TEXT NOT NULL, v TEXT NOT NULL, PRIMARY KEY(widget_id, k))",
+        "CREATE TABLE IF NOT EXISTS widget_row(id INTEGER PRIMARY KEY AUTOINCREMENT, widget_id TEXT NOT NULL, tbl TEXT NOT NULL, data TEXT NOT NULL, at INTEGER NOT NULL)",
+        "CREATE INDEX IF NOT EXISTS widget_row_t ON widget_row(widget_id, tbl, at)",
+        "CREATE TABLE IF NOT EXISTS widget_old(widget_id TEXT NOT NULL, rev INTEGER NOT NULL, spec TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(widget_id, rev))",
+        "CREATE TABLE IF NOT EXISTS widget_run(widget_id TEXT NOT NULL, at INTEGER NOT NULL, action TEXT NOT NULL, ok INTEGER NOT NULL, code TEXT NOT NULL DEFAULT '')",
+    )
+
+    /** Tables that hold what the person made in v1.5. "Delete everything" clears each of them. */
+    val WIDGET_TABLES = listOf("widget_run", "widget_old", "widget_row", "widget_var", "widget")
+
     /** Statements that bring a database at [old] up to [new]. Version 1 is created by onCreate itself. */
     fun upgrade(old: Int, new: Int = VERSION): List<String> = buildList {
         if (old < 2 && new >= 2) add(memories)
@@ -43,6 +60,7 @@ object Schema {
         if (old < 4 && new >= 4) addAll(tasks)
         if (old < 5 && new >= 5) add(layout)
         if (old < 6 && new >= 6) addAll(agent)
+        if (old < 7 && new >= 7) addAll(widgets)
     }
 
     /** What a fresh install adds on top of the version 1 tables. */

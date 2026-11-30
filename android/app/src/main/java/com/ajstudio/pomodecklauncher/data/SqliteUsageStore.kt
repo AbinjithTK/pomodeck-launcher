@@ -35,6 +35,13 @@ import com.ajstudio.pomodecklauncher.domain.sensitivityOf
 import com.ajstudio.pomodecklauncher.domain.SuggestedAction
 import com.ajstudio.pomodecklauncher.domain.UsageEvent
 import com.ajstudio.pomodecklauncher.domain.UsageStore
+import com.ajstudio.pomodecklauncher.widget.Cells
+import com.ajstudio.pomodecklauncher.widget.WRow
+import com.ajstudio.pomodecklauncher.widget.WState
+import com.ajstudio.pomodecklauncher.widget.WidgetRec
+import com.ajstudio.pomodecklauncher.widget.WidgetSpec
+import com.ajstudio.pomodecklauncher.widget.WidgetStore
+import org.json.JSONObject
 
 /**
  * The on-phone database. Android only keeps detailed usage events for about a week, so we
@@ -42,7 +49,7 @@ import com.ajstudio.pomodecklauncher.domain.UsageStore
  * and is excluded from cloud backup.
  */
 class SqliteUsageStore private constructor(context: Context) :
-    SQLiteOpenHelper(context, "usage.db", null, Schema.VERSION), UsageStore, MemoryStore, HelperStore, TaskStore, LayoutStorage, ChatStore, LimitStore {
+    SQLiteOpenHelper(context, "usage.db", null, Schema.VERSION), UsageStore, MemoryStore, HelperStore, TaskStore, LayoutStorage, ChatStore, LimitStore, WidgetStore {
 
     companion object {
         @Volatile private var instance: SqliteUsageStore? = null
@@ -68,6 +75,9 @@ class SqliteUsageStore private constructor(context: Context) :
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         Schema.upgrade(oldVersion, newVersion).forEach { db.execSQL(it) }
     }
+    /** A person who goes back to an older build keeps the file as it is; the newer tables simply stay unused. */
+    override fun onDowngrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+
     // --- ChatStore ---
     override fun threads(): List<ChatThread> =
         readableDatabase.rawQuery("SELECT id, title, updated_at FROM threads ORDER BY updated_at DESC, id DESC", null).use { c ->
@@ -315,11 +325,95 @@ class SqliteUsageStore private constructor(context: Context) :
         db.delete("task_steps", null, null); db.delete("tasks", null, null)
     }
 
+    // --- WidgetStore ---
+    override fun widgets(includeDeleted: Boolean): List<WidgetRec> =
+        readableDatabase.rawQuery("SELECT id, name, spec, rev, state, step, ask, err, source, page, gx, gy, gw, gh, frame, deleted_at, created, updated FROM widget" +
+            (if (includeDeleted) "" else " WHERE deleted_at = 0") + " ORDER BY page, gy, gx, created", null).use { c ->
+            buildList {
+                while (c.moveToNext()) add(WidgetRec(c.getString(0), c.getString(1), c.getString(2), c.getInt(3), c.getString(4), c.getString(8), c.getInt(9),
+                    Cells(c.getInt(10), c.getInt(11), c.getInt(12), c.getInt(13)), c.getString(14), c.getString(6), c.getString(5), c.getString(7), c.getLong(15), c.getLong(16), c.getLong(17)))
+            }
+        }
+
+    override fun saveWidget(w: WidgetRec) {
+        writableDatabase.insertWithOnConflict("widget", null, ContentValues().apply {
+            put("id", w.id); put("name", w.name); put("spec", w.spec); put("rev", w.rev); put("state", w.state); put("step", w.step); put("ask", w.ask)
+            put("err", w.err); put("source", w.source); put("page", w.page); put("gx", w.cells.x); put("gy", w.cells.y); put("gw", w.cells.w); put("gh", w.cells.h)
+            put("frame", w.frame); put("deleted_at", w.deletedAt); put("created", w.created); put("updated", w.updated)
+        }, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    override fun placeWidget(id: String, page: Int, cells: Cells, now: Long) {
+        writableDatabase.update("widget", ContentValues().apply {
+            put("state", WidgetRec.PLACED); put("page", page); put("gx", cells.x); put("gy", cells.y); put("gw", cells.w); put("gh", cells.h); put("updated", now)
+        }, "id = ?", arrayOf(id))
+    }
+
+    override fun setFrame(id: String, frame: String, now: Long) {
+        writableDatabase.update("widget", ContentValues().apply { put("frame", frame); put("updated", now) }, "id = ?", arrayOf(id))
+    }
+
+    override fun softDelete(id: String, at: Long) {
+        writableDatabase.update("widget", ContentValues().apply { put("deleted_at", at) }, "id = ?", arrayOf(id))
+    }
+
+    override fun restore(id: String) {
+        writableDatabase.update("widget", ContentValues().apply { put("deleted_at", 0) }, "id = ?", arrayOf(id))
+    }
+
+    override fun purgeDeleted(before: Long) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val ids = db.rawQuery("SELECT id FROM widget WHERE deleted_at > 0 AND deleted_at < ?", arrayOf(before.toString())).use { c ->
+                buildList { while (c.moveToNext()) add(c.getString(0)) }
+            }
+            for (id in ids) {
+                for (t in listOf("widget_run", "widget_old", "widget_row", "widget_var")) db.delete(t, "widget_id = ?", arrayOf(id))
+                db.delete("widget", "id = ?", arrayOf(id))
+            }
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+    }
+
+    override fun loadState(spec: WidgetSpec, id: String): WState {
+        val vars = HashMap<String, String>()
+        readableDatabase.rawQuery("SELECT k, v FROM widget_var WHERE widget_id = ?", arrayOf(id)).use { c -> while (c.moveToNext()) vars[c.getString(0)] = c.getString(1) }
+        val tables = HashMap<String, MutableList<WRow>>()
+        readableDatabase.rawQuery("SELECT id, tbl, data, at FROM widget_row WHERE widget_id = ? ORDER BY at, id", arrayOf(id)).use { c ->
+            while (c.moveToNext()) {
+                val o = runCatching { JSONObject(c.getString(2)) }.getOrNull() ?: continue // a damaged row is skipped, never crashes the page
+                val data = o.keys().asSequence().associateWith { o.optString(it) }
+                tables.getOrPut(c.getString(1)) { ArrayList() } += WRow(c.getLong(0), data, c.getLong(3))
+            }
+        }
+        return WState(spec.vars.associate { it.id to (vars[it.id] ?: it.init) }, spec.tables.associate { it.id to (tables[it.id] ?: emptyList()) })
+    }
+
+    override fun saveState(id: String, state: WState) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.delete("widget_var", "widget_id = ?", arrayOf(id)); db.delete("widget_row", "widget_id = ?", arrayOf(id))
+            for ((k, v) in state.vars) db.insert("widget_var", null, ContentValues().apply { put("widget_id", id); put("k", k); put("v", v) })
+            for ((t, rows) in state.tables) for (r in rows.sortedBy { it.id }) db.insert("widget_row", null, ContentValues().apply {
+                put("widget_id", id); put("tbl", t); put("data", JSONObject(r.data as Map<*, *>).toString()); put("at", r.at)
+            })
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+    }
+
+    override fun logRun(id: String, at: Long, action: String, ok: Boolean, code: String) {
+        val db = writableDatabase
+        db.insert("widget_run", null, ContentValues().apply { put("widget_id", id); put("at", at); put("action", action); put("ok", if (ok) 1 else 0); put("code", code) })
+        db.execSQL("DELETE FROM widget_run WHERE widget_id = ? AND rowid NOT IN (SELECT rowid FROM widget_run WHERE widget_id = ? ORDER BY at DESC LIMIT 20)", arrayOf<Any>(id, id))
+    }
+
     override fun wipe() {
         val db = writableDatabase
         db.beginTransaction()
         try {
-            for (t in listOf("events", "dodges", "haunted", "insights") + Schema.AGENT_TABLES) db.delete(t, null, null)
+            for (t in listOf("events", "dodges", "haunted", "insights") + Schema.AGENT_TABLES + Schema.WIDGET_TABLES) db.delete(t, null, null)
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
     }
