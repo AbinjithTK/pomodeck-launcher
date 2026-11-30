@@ -42,6 +42,7 @@ import com.ajstudio.pomodecklauncher.widget.WidgetSchedule
 import com.ajstudio.pomodecklauncher.widget.connector.ConnCopy
 import com.ajstudio.pomodecklauncher.widget.connector.ConnFail
 import com.ajstudio.pomodecklauncher.widget.connector.ConnShapes
+import com.ajstudio.pomodecklauncher.widget.store.StoreCatalogue
 import com.ajstudio.pomodecklauncher.widget.Env
 import com.ajstudio.pomodecklauncher.widget.mcp.ConfirmAsk
 import com.ajstudio.pomodecklauncher.widget.mcp.McpConfirm
@@ -113,6 +114,8 @@ class WidgetsViewModel(app: Application) : AndroidViewModel(app) {
     val strips = mutableStateMapOf<String, Strip>()
     /** The connections screen (S12) is open. */
     var connectionsOpen by mutableStateOf(false)
+    /** The store of ready-made connections is open. */
+    var storeOpen by mutableStateOf(false)
     /** A card asking for a yes before a server tool that might change something runs. Nothing runs until Run it. */
     class ConfirmCard(val w: String, val action: String, val rowId: Long?, val asks: List<ConfirmAsk>)
     var confirm by mutableStateOf<ConfirmCard?>(null)
@@ -135,7 +138,7 @@ class WidgetsViewModel(app: Application) : AndroidViewModel(app) {
     fun editPages(): Int = maxOf(widgetPages, 1, ((mode as? WMode.Draw)?.page ?: -1) + 1)
 
     /** Delete everything ran: the database is already empty, so show that and drop anything that could be undone. */
-    fun dataCleared() { undos = emptyList(); strips.clear(); scheduled.clear(); connectionsOpen = false; confirm = null; refresh() }
+    fun dataCleared() { undos = emptyList(); strips.clear(); scheduled.clear(); connectionsOpen = false; storeOpen = false; confirm = null; refresh() }
 
     private fun io(block: suspend () -> Unit) = viewModelScope.launch { lock.withLock { block() } }
 
@@ -243,7 +246,7 @@ class WidgetsViewModel(app: Application) : AndroidViewModel(app) {
     fun confirmCancel() { confirm = null }
 
     /** What a cloud build may be told about the saved connections: refs, hosts, tested paths, field names and types, ticked tools. No keys, no values. */
-    fun connShapes() = ConnShapes.forPrompt(sql.connections(), WidgetRefresh.meta(sql))
+    fun connShapes() = ConnShapes.forPrompt(sql.connections(), WidgetRefresh.meta(sql), StoreCatalogue.bundled { getApplication<Application>().assets.open(StoreCatalogue.ASSET) }.entries)
 
     /** A widget with a schedule that is due is refreshed once when its page is on screen. This is the path that works where background work is stopped. */
     fun lazyRefresh(page: Int) {

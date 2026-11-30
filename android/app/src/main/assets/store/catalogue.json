@@ -1,0 +1,231 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "id": "weather",
+      "name": "Weather",
+      "glyph": "🌤️",
+      "summary": "Temperature, wind and sky right now for any place.",
+      "returns": "The current temperature in degrees C, wind speed in km/h and a sky code, for the latitude and longitude you give.",
+      "suits": "API card for one number, or a built widget that shows the day.",
+      "host": "api.open-meteo.com",
+      "baseUrl": "https://api.open-meteo.com",
+      "auth": "none",
+      "authName": "",
+      "keyNeeded": false,
+      "keyWhere": "",
+      "limits": "Free for personal, non-commercial use: 600 calls a minute, 5,000 an hour, 10,000 a day. No uptime promise.",
+      "terms": "Data is shared under CC BY 4.0, so the source should be credited. Business use needs a paid plan from the provider.",
+      "paths": [
+        { "path": "/v1/forecast", "query": ["latitude=9.93", "longitude=76.26", "current=temperature_2m,weather_code,wind_speed_10m"], "note": "Change latitude and longitude to your place." }
+      ],
+      "example": {
+        "request": "/v1/forecast?latitude=9.93&longitude=76.26&current=temperature_2m,weather_code,wind_speed_10m",
+        "response": "{\"current\":{\"time\":\"2026-11-30T15:00\",\"temperature_2m\":27.7,\"weather_code\":0,\"wind_speed_10m\":3.7}}"
+      },
+      "fields": [
+        { "ptr": "/current/temperature_2m", "type": "num" },
+        { "ptr": "/current/weather_code", "type": "num" },
+        { "ptr": "/current/wind_speed_10m", "type": "num" },
+        { "ptr": "/current/time", "type": "text" }
+      ],
+      "hint": "Query is literals only: latitude, longitude and current (comma list of variables).",
+      "tryMap": [
+        { "label": "Temperature (C)", "ptr": "/current/temperature_2m" },
+        { "label": "Wind (km/h)", "ptr": "/current/wind_speed_10m" },
+        { "label": "Sky code", "ptr": "/current/weather_code" }
+      ],
+      "docsUrl": "https://open-meteo.com/en/docs",
+      "termsUrl": "https://open-meteo.com/en/pricing",
+      "checked": "2026-11-30"
+    },
+    {
+      "id": "air_quality",
+      "name": "Air quality",
+      "glyph": "🍃",
+      "summary": "How clean the air is outside, as one score.",
+      "returns": "The current US air quality index and fine dust (PM2.5) in micrograms per cubic metre, for the latitude and longitude you give.",
+      "suits": "API card showing the score, or a built widget that adds a plain word like Good or Poor.",
+      "host": "air-quality-api.open-meteo.com",
+      "baseUrl": "https://air-quality-api.open-meteo.com",
+      "auth": "none",
+      "authName": "",
+      "keyNeeded": false,
+      "keyWhere": "",
+      "limits": "Free for personal, non-commercial use: 600 calls a minute, 5,000 an hour, 10,000 a day. No uptime promise.",
+      "terms": "Data is shared under CC BY 4.0, so the source should be credited. Business use needs a paid plan from the provider.",
+      "paths": [
+        { "path": "/v1/air-quality", "query": ["latitude=9.93", "longitude=76.26", "current=us_aqi,pm2_5"], "note": "Change latitude and longitude to your place." }
+      ],
+      "example": {
+        "request": "/v1/air-quality?latitude=9.93&longitude=76.26&current=us_aqi,pm2_5",
+        "response": "{\"current\":{\"time\":\"2026-11-30T15:00\",\"us_aqi\":142,\"pm2_5\":50.3}}"
+      },
+      "fields": [
+        { "ptr": "/current/us_aqi", "type": "num" },
+        { "ptr": "/current/pm2_5", "type": "num" },
+        { "ptr": "/current/time", "type": "text" }
+      ],
+      "hint": "Query is literals only: latitude, longitude and current (comma list of variables).",
+      "tryMap": [
+        { "label": "Air quality score", "ptr": "/current/us_aqi" },
+        { "label": "Fine dust", "ptr": "/current/pm2_5" }
+      ],
+      "docsUrl": "https://open-meteo.com/en/docs/air-quality-api",
+      "termsUrl": "https://open-meteo.com/en/pricing",
+      "checked": "2026-11-30"
+    },
+    {
+      "id": "exchange_rates",
+      "name": "Exchange rates",
+      "glyph": "💱",
+      "summary": "What one currency is worth in another today.",
+      "returns": "The latest reference rate from one base currency to the currencies you list. Rates change about once a day.",
+      "suits": "API card for one rate, such as USD to INR.",
+      "host": "api.frankfurter.dev",
+      "baseUrl": "https://api.frankfurter.dev",
+      "auth": "none",
+      "authName": "",
+      "keyNeeded": false,
+      "keyWhere": "",
+      "limits": "No key. The provider publishes no limit, so keep refreshes to a few a day.",
+      "terms": "Reference rates only, not a trading price. The provider is open source and says no key is needed.",
+      "paths": [
+        { "path": "/v2/rates", "query": ["base=usd", "quotes=inr"], "note": "Use one currency in quotes to read it as the first item." }
+      ],
+      "example": {
+        "request": "/v2/rates?base=usd&quotes=inr",
+        "response": "[{\"date\":\"2026-11-30\",\"base\":\"USD\",\"quote\":\"INR\",\"rate\":92.73}]"
+      },
+      "fields": [
+        { "ptr": "/0/rate", "type": "num" },
+        { "ptr": "/0/quote", "type": "text" },
+        { "ptr": "/0/date", "type": "text" }
+      ],
+      "hint": "The answer is a list. With one currency in quotes, read /0/rate. Query is literals only: base and quotes.",
+      "tryMap": [
+        { "label": "Rate", "ptr": "/0/rate" },
+        { "label": "Currency", "ptr": "/0/quote" },
+        { "label": "Date", "ptr": "/0/date" }
+      ],
+      "docsUrl": "https://frankfurter.dev/",
+      "termsUrl": "https://frankfurter.dev/methodology",
+      "checked": "2026-11-30"
+    },
+    {
+      "id": "public_holidays",
+      "name": "Public holidays",
+      "glyph": "📅",
+      "summary": "The next public holiday in a country.",
+      "returns": "The upcoming public holidays for one country, soonest first, each with a date, a name and the country code.",
+      "suits": "API card for the next holiday name, or a built widget that counts the days to it.",
+      "host": "date.nager.at",
+      "baseUrl": "https://date.nager.at",
+      "auth": "none",
+      "authName": "",
+      "keyNeeded": false,
+      "keyWhere": "",
+      "limits": "No key. The provider says there are no rate limits.",
+      "terms": "Free public service. Dates for some places are shared by region, so check local rules.",
+      "paths": [
+        { "path": "/api/v3/NextPublicHolidays/US", "query": [], "note": "Replace US with your two letter country code." },
+        { "path": "/api/v3/NextPublicHolidaysWorldwide", "query": [], "note": "Holidays in the next week, all countries." }
+      ],
+      "example": {
+        "request": "/api/v3/NextPublicHolidays/US",
+        "response": "[{\"date\":\"2026-12-25\",\"name\":\"Christmas Day\",\"countryCode\":\"US\"}]"
+      },
+      "fields": [
+        { "ptr": "/0/name", "type": "text" },
+        { "ptr": "/0/date", "type": "text" },
+        { "ptr": "/0/countryCode", "type": "text" }
+      ],
+      "hint": "The answer is a list, soonest first. Read /0/name for the next holiday. The country code is the last part of the path.",
+      "tryMap": [
+        { "label": "Next holiday", "ptr": "/0/name" },
+        { "label": "Date", "ptr": "/0/date" }
+      ],
+      "docsUrl": "https://date.nager.at/Api",
+      "termsUrl": "https://date.nager.at/Api",
+      "checked": "2026-11-30"
+    },
+    {
+      "id": "earthquakes",
+      "name": "Earthquakes",
+      "glyph": "🌍",
+      "summary": "Recent strong earthquakes around the world.",
+      "returns": "A list of recent earthquakes with size, place and time. Pick the feed by size and by how far back it looks.",
+      "suits": "API card for the count, or a built widget that lists the latest ones.",
+      "host": "earthquake.usgs.gov",
+      "baseUrl": "https://earthquake.usgs.gov",
+      "auth": "none",
+      "authName": "",
+      "keyNeeded": false,
+      "keyWhere": "",
+      "limits": "No key. Feeds refresh every minute, so asking more than once a minute gives nothing new.",
+      "terms": "Public data from a government agency. Credit the agency when you share it.",
+      "paths": [
+        { "path": "/earthquakes/feed/v1.0/summary/significant_week.geojson", "query": [], "note": "Strongest events this week." },
+        { "path": "/earthquakes/feed/v1.0/summary/4.5_day.geojson", "query": [], "note": "Magnitude 4.5 and up, past day." }
+      ],
+      "example": {
+        "request": "/earthquakes/feed/v1.0/summary/significant_week.geojson",
+        "response": "{\"metadata\":{\"count\":9},\"features\":[{\"properties\":{\"mag\":6.8,\"place\":\"8 km WNW of Nuevo Mexico, Mexico\"}}]}"
+      },
+      "fields": [
+        { "ptr": "/metadata/count", "type": "num" },
+        { "ptr": "/features", "type": "list" },
+        { "ptr": "/features[]/properties/mag", "type": "num" },
+        { "ptr": "/features[]/properties/place", "type": "text" },
+        { "ptr": "/features[]/properties/time", "type": "num" }
+      ],
+      "hint": "Count is /metadata/count. For a table use list /features and entries like /properties/mag.",
+      "tryMap": [
+        { "label": "Events in this feed", "ptr": "/metadata/count" },
+        { "label": "Strongest first listed", "ptr": "/features/0/properties/mag" },
+        { "label": "Where", "ptr": "/features/0/properties/place" }
+      ],
+      "docsUrl": "https://earthquake.usgs.gov/earthquakes/feed/v1.0/geojson.php",
+      "termsUrl": "https://earthquake.usgs.gov/earthquakes/feed/v1.0/geojson.php",
+      "checked": "2026-11-30"
+    },
+    {
+      "id": "sun_times",
+      "name": "Sunrise and sunset",
+      "glyph": "🌅",
+      "summary": "When the sun comes up and goes down at your place.",
+      "returns": "Sunrise, sunset, day length and moon phase for today, in the local time of the place you give.",
+      "suits": "API card for sunset time, or a built widget that shows the whole day.",
+      "host": "api.sunrise-sunset.org",
+      "baseUrl": "https://api.sunrise-sunset.org",
+      "auth": "none",
+      "authName": "",
+      "keyNeeded": false,
+      "keyWhere": "",
+      "limits": "No key. The provider publishes no limit on the page, so refresh a few times a day at most.",
+      "terms": "The provider asks for a visible link back to its site wherever the data is shown.",
+      "paths": [
+        { "path": "/v2", "query": ["lat=9.93", "lng=76.26"], "note": "Change lat and lng to your place." }
+      ],
+      "example": {
+        "request": "/v2?lat=9.93&lng=76.26",
+        "response": "{\"date\":\"2026-11-30\",\"sunrise\":\"2026-11-30T06:25:43+05:30\",\"sunset\":\"2026-11-30T18:01:18+05:30\",\"day_length\":41735,\"moon_phase\":\"Last Quarter\"}"
+      },
+      "fields": [
+        { "ptr": "/sunrise", "type": "text" },
+        { "ptr": "/sunset", "type": "text" },
+        { "ptr": "/day_length", "type": "num" },
+        { "ptr": "/moon_phase", "type": "text" }
+      ],
+      "hint": "Query is literals only: lat and lng. Times are text in the place's own timezone.",
+      "tryMap": [
+        { "label": "Sunrise", "ptr": "/sunrise" },
+        { "label": "Sunset", "ptr": "/sunset" },
+        { "label": "Moon", "ptr": "/moon_phase" }
+      ],
+      "docsUrl": "https://sunrise-sunset.org/api",
+      "termsUrl": "https://sunrise-sunset.org/api",
+      "checked": "2026-11-30"
+    }
+  ]
+}

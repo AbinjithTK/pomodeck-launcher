@@ -62,6 +62,8 @@ import com.ajstudio.pomodecklauncher.widget.connector.HttpUrlTransport
 import com.ajstudio.pomodecklauncher.widget.connector.JsonMap
 import com.ajstudio.pomodecklauncher.widget.connector.SystemResolver
 import com.ajstudio.pomodecklauncher.widget.connector.WidgetRefresh
+import com.ajstudio.pomodecklauncher.widget.store.StoreCatalogue
+import com.ajstudio.pomodecklauncher.widget.store.StorePrefill
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -105,13 +107,14 @@ private fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
  * if the service needs one, a key that is kept in this phone's secure store and never shown again.
  */
 @Composable
-fun ConnectionsDialog(onClose: () -> Unit) {
+fun ConnectionsDialog(prefill: StorePrefill? = null, onClose: () -> Unit) {
     val ctx = LocalContext.current.applicationContext
     val store = remember { SqliteUsageStore.get(ctx) }
     val scope = rememberCoroutineScope()
     val list = remember { mutableStateListOf<Connection>() }
     var editing by remember { mutableStateOf<Connection?>(null) }
-    var adding by remember { mutableStateOf(false) }
+    var adding by remember { mutableStateOf(prefill != null) }
+    var showStore by remember { mutableStateOf(false) }
     // A server (MCP) connection being added or changed, and whether to open straight on its tool list.
     var server by remember { mutableStateOf<Pair<Connection?, Boolean>?>(null) }
     var sure by remember { mutableStateOf<String?>(null) }
@@ -119,13 +122,14 @@ fun ConnectionsDialog(onClose: () -> Unit) {
     fun reload() { scope.launch { val l = withContext(Dispatchers.IO) { store.connections() }; list.clear(); list.addAll(l) } }
     remember { reload(); 0 }
 
+    if (showStore) StoreDialog { showStore = false; reload() }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Column(Modifier.fillMaxSize().background(Bg).statusBarsPadding().padding(Tokens.Space.S4), verticalArrangement = Arrangement.spacedBy(Tokens.Space.S3)) {
             val srv = server
             if (srv != null) {
                 McpSetup(srv.first, store, srv.second, onDone = { server = null; reload() })
             } else if (adding || editing != null) {
-                ConnectionForm(editing, store, onDone = { adding = false; editing = null; reload() })
+                ConnectionForm(editing, store, prefill, onDone = { adding = false; editing = null; if (prefill != null) onClose() else reload() })
             } else {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                     SheetTitle("Connections"); TextAction("Done", onClick = onClose)
@@ -160,7 +164,7 @@ fun ConnectionsDialog(onClose: () -> Unit) {
                                 TextAction("Test") {
                                     line = "Checking ${c.label}..."
                                     scope.launch {
-                                        val f = withContext(Dispatchers.IO) { testSaved(c, store) }
+                                        val f = withContext(Dispatchers.IO) { testSaved(c, store, ctx) }
                                         line = if (f == null) "${c.label}: Worked" else "${c.label}: ${setupLine(f)}"
                                     }
                                 }
@@ -174,23 +178,26 @@ fun ConnectionsDialog(onClose: () -> Unit) {
                 line?.let { SheetBody(it) }
                 PrimaryButton("Add connection", modifier = Modifier.fillMaxWidth()) { line = null; adding = true }
                 TextAction("Add a server") { line = null; server = null to false }
+                TextAction("Store of ready-made connections") { showStore = true }
                 SheetBody("Your key stays on this phone.")
             }
         }
     }
 }
 
-private fun testSaved(c: Connection, store: SqliteUsageStore): ConnFail? {
+private fun testSaved(c: Connection, store: SqliteUsageStore, appCtx: android.content.Context): ConnFail? {
     val secret = if (c.auth != "none" && c.hasKey) try { WidgetRefresh.vault().read(c.id, c.secretEnc) } catch (_: KeyVaultException) { return ConnFail.KEY } else null
     if (c.kind == Connection.MCP) return (McpClient(c, secret, SystemResolver, HttpUrlMcpTransport()).listTools() as? McpResult.Fail)?.why
-    val (f, root) = probe(c, secret, "/")
-    if (f == null && root != null) ConnShapes.record(WidgetRefresh.meta(store), c.id, "/", root)
+    val e = StoreCatalogue.bundled { appCtx.assets.open(StoreCatalogue.ASSET) }.entries.firstOrNull { it.host == c.host }?.paths?.firstOrNull()
+    val path = e?.path ?: "/"
+    val (f, root) = probe(c, secret, path, e?.query.orEmpty())
+    if (f == null && root != null) ConnShapes.record(WidgetRefresh.meta(store), c.id, path, root)
     return f
 }
 
 /** One GET like the Test button. Gives the failure, or the parsed answer so its field names and types can be remembered. The answer is never shown or stored. */
-private fun probe(c: Connection, secret: String?, path: String): Pair<ConnFail?, Any?> {
-    val req = CallRequest.build(c, CallDef("test", "x", "http", "GET", path), null, secret) ?: return ConnFail.ADDRESS to null
+internal fun probe(c: Connection, secret: String?, path: String, query: List<String> = emptyList()): Pair<ConnFail?, Any?> {
+    val req = CallRequest.build(c, CallDef("test", "x", "http", "GET", path, query = literalQuery(query)), if (query.isEmpty()) null else emptyEnv(), secret) ?: return ConnFail.ADDRESS to null
     return when (val f = ConnectorHttp.fetch(req, c.host, SystemResolver, HttpUrlTransport())) {
         is Fetch.Fail -> f.why to null
         is Fetch.Json -> null to f.root
@@ -199,14 +206,14 @@ private fun probe(c: Connection, secret: String?, path: String): Pair<ConnFail?,
 
 @Composable
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-private fun ColumnScope.ConnectionForm(existing: Connection?, store: SqliteUsageStore, onDone: () -> Unit) {
+private fun ColumnScope.ConnectionForm(existing: Connection?, store: SqliteUsageStore, prefill: StorePrefill?, onDone: () -> Unit) {
     val scope = rememberCoroutineScope()
-    var name by remember { mutableStateOf(existing?.label.orEmpty()) }
-    var address by remember { mutableStateOf(existing?.baseUrl.orEmpty()) }
-    var auth by remember { mutableStateOf(existing?.auth ?: "header") }
-    var authName by remember { mutableStateOf(existing?.authName.orEmpty()) }
+    var name by remember { mutableStateOf(existing?.label ?: prefill?.name.orEmpty()) }
+    var address by remember { mutableStateOf(existing?.baseUrl ?: prefill?.address.orEmpty()) }
+    var auth by remember { mutableStateOf(existing?.auth ?: prefill?.auth ?: "header") }
+    var authName by remember { mutableStateOf(existing?.authName ?: prefill?.authName.orEmpty()) }
     var key by remember { mutableStateOf("") }
-    var testPath by remember { mutableStateOf("/") }
+    var testPath by remember { mutableStateOf(prefill?.testPath ?: "/") }
     var result by remember { mutableStateOf<String?>(null) }
     var noStore by remember { mutableStateOf(false) }
     var explain by remember { mutableStateOf(false) }
@@ -263,7 +270,7 @@ private fun ColumnScope.ConnectionForm(existing: Connection?, store: SqliteUsage
                         else -> return@withContext ConnFail.KEY
                     }
                     val p = testPath.trim().ifEmpty { "/" }
-                    val (fail, root) = probe(c, secret, p)
+                    val (fail, root) = probe(c, secret, p, if (prefill != null && p == prefill.testPath) prefill.testQuery else emptyList())
                     probed = if (fail == null && root != null) p to root else null
                     fail
                 }
@@ -303,6 +310,11 @@ private fun tryApiCard(c: Connection, p: ApiCardParams, store: SqliteUsageStore)
             ?.takeIf { it !is org.json.JSONObject && it !is org.json.JSONArray }?.toString()?.take(40)?.let { "Found: $it" } ?: "I got an answer, but not a single value at that spot." }
     }
 }
+
+/** `name=value` settings as call literals (`name='value`), the only thing a call may send besides vars. */
+internal fun literalQuery(q: List<String>) = StoreCatalogue.literals(q)
+
+internal fun emptyEnv() = com.ajstudio.pomodecklauncher.widget.Env(emptySpec, com.ajstudio.pomodecklauncher.widget.WState(), emptyMap(), System.currentTimeMillis(), java.time.ZoneId.systemDefault())
 
 private val emptySpec by lazy {
     com.ajstudio.pomodecklauncher.widget.WidgetValidator.validate(com.ajstudio.pomodecklauncher.widget.Templates.build(com.ajstudio.pomodecklauncher.widget.TemplateId.COUNTER)).spec!!

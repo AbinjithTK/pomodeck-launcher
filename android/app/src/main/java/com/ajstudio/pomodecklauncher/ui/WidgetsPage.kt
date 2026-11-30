@@ -290,7 +290,7 @@ fun WidgetSheets(vm: WidgetsViewModel) {
                 BuildSheet(b, { vm.showReady(b.id) }, { vm.cancelBuild(b.id) }, { vm.retryBuild(b.id) }, { vm.editBuild(b.id) }, vm::cancel)
             }
             is WMode.Ask -> AskSheet(
-                mode.text, mode.cells, mode.busy, vm::askText, vm::build, { vm.chooseTemplate(it) },
+                mode.text, mode.cells, mode.busy, vm::askText, vm::build, { vm.chooseTemplate(it) }, { vm.storeOpen = true },
                 { TemplateMatch.match(mode.text)?.let { m -> vm.chooseTemplate(m.id, m.params) } }, vm::cancel,
             )
             is WMode.Api -> ApiCardSheet(vm::apiPreview, vm::cancel)
@@ -302,6 +302,7 @@ fun WidgetSheets(vm: WidgetsViewModel) {
         }
         vm.confirm?.let { McpConfirmSheet(it.asks, vm::confirmRun, vm::confirmCancel) }
         if (vm.connectionsOpen) ConnectionsDialog { vm.connectionsOpen = false; vm.refresh() }
+        if (vm.storeOpen) StoreDialog { vm.storeOpen = false; vm.refresh() }
     }
 }
 
