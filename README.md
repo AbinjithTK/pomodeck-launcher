@@ -7,7 +7,7 @@ An Android home screen that looks and works like a normal one, with a small side
 Your apps stay where you put them. Nothing is blocked and nothing is hidden without a way back.
 
 Repo: https://github.com/AbinjithTK/pomodeck-launcher
-Demo video: [VIDEO LINK HERE]
+Demo video: [Watch on YouTube](https://youtu.be/Ho_5x2bSmHI)
 
 ## Screenshots
 
