@@ -179,7 +179,7 @@ class HttpUrlTransport : HttpTransport {
 }
 
 /** Wraps the system TLS factory and refuses a socket whose peer address is not public. */
-private class PublicOnlyFactory(private val d: SSLSocketFactory) : SSLSocketFactory() {
+internal class PublicOnlyFactory(private val d: SSLSocketFactory) : SSLSocketFactory() {
     private fun <T : Socket> checked(s: T): T {
         val a = s.inetAddress
         if (a == null || !ConnectorGuard.isPublicAddress(a.address)) { runCatching { s.close() }; throw PrivateAddressException() }

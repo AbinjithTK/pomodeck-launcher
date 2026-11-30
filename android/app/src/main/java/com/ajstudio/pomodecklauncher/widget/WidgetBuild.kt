@@ -99,8 +99,9 @@ object RepairLoop {
         ask: String, w: Int, h: Int, cfg: BuildCfg,
         model: suspend (String) -> ModelReply,
         step: (String) -> Unit = {},
+        conns: List<com.ajstudio.pomodecklauncher.widget.connector.ConnShape> = emptyList(),
     ): Outcome {
-        var prompt = WidgetPrompts.build(ask, w, h)
+        var prompt = WidgetPrompts.build(ask, w, h, conns)
         var best: String? = null
         var bestErrors: List<SpecError> = emptyList()
         var lastSig: Set<String>? = null
@@ -124,7 +125,7 @@ object RepairLoop {
             val sig = errors.map { it.code + " " + it.path }.toSet()
             if (n == total || sig == lastSig) return Outcome.Invalid(best, bestErrors, n)
             lastSig = sig
-            prompt = WidgetPrompts.repair(ask, w, h, text, errors)
+            prompt = WidgetPrompts.repair(ask, w, h, text, errors, conns)
         }
         return Outcome.Invalid(best, bestErrors, total)
     }

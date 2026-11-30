@@ -138,7 +138,9 @@ class BuildWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
         fun current() = store.widgets().firstOrNull { it.id == id }?.takeIf { it.state == BuildState.BUILDING }
         val rec = current() ?: return Result.success() // cancelled or already finished
         val step = { s: String -> current()?.let { store.saveWidget(it.copy(step = s, updated = System.currentTimeMillis())) }; Unit }
-        val outcome = RepairLoop.run(rec.ask, rec.cells.w, rec.cells.h, AiConfig.build, { HybridAi.buildWidget(it) }, step)
+        // Read only now, after Send: the shapes of saved connections (no keys, no values), exactly what the consent sheet showed.
+        val shapes = com.ajstudio.pomodecklauncher.widget.connector.ConnShapes.forPrompt(store.connections(), com.ajstudio.pomodecklauncher.widget.connector.WidgetRefresh.meta(store))
+        val outcome = RepairLoop.run(rec.ask, rec.cells.w, rec.cells.h, AiConfig.build, { HybridAi.buildWidget(it) }, step, shapes)
         val now = System.currentTimeMillis()
         val live = current() ?: return Result.success() // cancelled while the model was answering: drop the result
         return when (outcome) {

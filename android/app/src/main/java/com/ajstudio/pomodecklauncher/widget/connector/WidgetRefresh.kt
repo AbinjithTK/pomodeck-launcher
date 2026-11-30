@@ -19,6 +19,9 @@ import com.ajstudio.pomodecklauncher.widget.WidgetRec
 import com.ajstudio.pomodecklauncher.widget.WidgetSchedule
 import com.ajstudio.pomodecklauncher.widget.WidgetSpec
 import com.ajstudio.pomodecklauncher.widget.WidgetValidator
+import com.ajstudio.pomodecklauncher.widget.mcp.CallRouter
+import com.ajstudio.pomodecklauncher.widget.mcp.HttpUrlMcpTransport
+import com.ajstudio.pomodecklauncher.widget.mcp.McpRunner
 import java.time.ZoneId
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.ReentrantLock
@@ -51,14 +54,15 @@ object WidgetRefresh {
      * Runs [action] for a placed widget. Returns null when the widget is gone or the spec cannot be read.
      * shortcut: a call's query reads the state as it was when the run started, so a step before the call cannot feed it.
      */
-    fun run(ctx: Context, widgetId: String, action: String, inputs: Map<String, String> = emptyMap(), rowId: Long? = null, now: Long = System.currentTimeMillis()): RunResult? {
+    fun run(ctx: Context, widgetId: String, action: String, inputs: Map<String, String> = emptyMap(), rowId: Long? = null, now: Long = System.currentTimeMillis(), confirmed: Boolean = false): RunResult? {
         val store = SqliteUsageStore.get(ctx)
         val rec = store.widgets().firstOrNull { it.id == widgetId && it.state == WidgetRec.PLACED } ?: return null
         val spec = WidgetValidator.validate(rec.spec).spec ?: return null
         val zone = ZoneId.systemDefault()
         val m = meta(store)
         m.put(tryKey(widgetId), now.toString())
-        val runner = CallRunner(widgetId, spec, store, vault(), m, zone = zone)
+        val v = vault()
+        val runner = CallRouter(CallRunner(widgetId, spec, store, v, m, zone = zone), McpRunner(widgetId, spec, store, v, m, SystemResolver, HttpUrlMcpTransport(), zone, confirmed))
         // 1. The network, with no lock held. Each call is asked for once, in order; the first failure stops the run.
         val snapshot = store.loadState(spec, widgetId)
         val got = LinkedHashMap<String, CallOutcome>()

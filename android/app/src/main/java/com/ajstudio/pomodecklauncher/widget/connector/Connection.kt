@@ -15,6 +15,7 @@ data class Connection(
 
     companion object {
         const val HTTP = "http"
+        const val MCP = "mcp"
         val AUTHS = listOf("header", "query", "bearer", "none")
         fun newId() = "conn_" + java.util.UUID.randomUUID().toString().replace("-", "").take(6)
         val REF_RE = Regex("^conn_[a-f0-9]{6}$")
@@ -31,7 +32,7 @@ interface ConnectorStore {
 
 /** The ways a call can fail. Each has a fixed [code] (never a body, address or key) and a plain line in [ConnCopy]. */
 enum class ConnFail {
-    NO_NET, SLOW, SERVER, AUTH, RATE, UNEXPECTED, ADDRESS, PRIVATE, NEEDS_CONN, KEY, KEY_STORE, CAP_DAY, CAP_MIN;
+    NO_NET, SLOW, SERVER, AUTH, RATE, UNEXPECTED, ADDRESS, PRIVATE, NEEDS_CONN, KEY, KEY_STORE, CAP_DAY, CAP_MIN, NEEDS_OK, TOOL_ERR, SIGN_IN;
     val code get() = "C_$name"
 
     companion object { fun of(code: String) = entries.firstOrNull { it.code == code } }
@@ -55,12 +56,16 @@ object ConnCopy {
             ConnFail.KEY_STORE -> "This phone's secure store is not available, so I cannot keep a key. A connection without a key still works."
             ConnFail.CAP_DAY -> "This widget used all its refreshes for today. It will pick up again tomorrow."
             ConnFail.CAP_MIN -> "That was too soon after the last refresh. Try again in a minute."
+            ConnFail.NEEDS_OK -> "This widget needs your OK before it asks the server. Tap it and confirm."
+            ConnFail.TOOL_ERR -> "The server could not do that. Your numbers stay as they were."
+            ConnFail.SIGN_IN -> "This server asks you to sign in a way I cannot do yet. If it gives out an access token, add that instead."
         }
     }
 
     /** The one button that fits the failure, or null when waiting is the answer. */
     fun button(f: ConnFail): String? = when (f) {
-        ConnFail.AUTH, ConnFail.KEY -> "Fix key"
+        ConnFail.AUTH, ConnFail.KEY, ConnFail.SIGN_IN -> "Fix key"
+        ConnFail.NEEDS_OK -> "Review"
         ConnFail.NEEDS_CONN -> "Add connection"
         ConnFail.NO_NET, ConnFail.SERVER, ConnFail.SLOW, ConnFail.CAP_MIN -> "Try again"
         ConnFail.ADDRESS, ConnFail.PRIVATE -> "Edit address"

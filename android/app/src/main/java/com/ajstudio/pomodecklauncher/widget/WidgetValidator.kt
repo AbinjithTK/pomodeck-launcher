@@ -4,6 +4,9 @@ import com.ajstudio.pomodecklauncher.widget.connector.Connection
 import com.ajstudio.pomodecklauncher.widget.connector.ConnectorGuard
 import com.ajstudio.pomodecklauncher.widget.connector.DryFetcher
 import com.ajstudio.pomodecklauncher.widget.connector.JsonMap
+import com.ajstudio.pomodecklauncher.widget.mcp.McpArgs
+import com.ajstudio.pomodecklauncher.widget.mcp.McpPolicy
+import com.ajstudio.pomodecklauncher.widget.mcp.McpTools
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.ZoneOffset
@@ -16,7 +19,7 @@ class ValidationResult(val errors: List<SpecError>, val spec: WidgetSpec?) {
 /**
  * Checks a spec before anything runs it. Pure, no Android types. Returns up to 5 errors, each a code,
  * a path and one plain line. It never repairs by guessing: a spec with any error is not run.
- * HTTP calls are checked here (W3). MCP calls are parsed but refused for now (E_CONN, "not available yet").
+ * HTTP and server (MCP) calls are checked here (W3, W4).
  */
 object WidgetValidator {
     const val MAX_BYTES = 12 * 1024
@@ -127,7 +130,8 @@ object WidgetValidator {
                 val p = "calls[$i]"
                 if (!isId(c.id)) e("E_ID", p, "bad id '${c.id}'") else if (callIds.indexOf(c.id) != i) e("E_ID", p, "id '${c.id}' repeats")
                 if (c.conn !in connIds) e("E_CONN", p, "unknown connector '${c.conn}'")
-                if (c.kind != "http") return@forEachIndexed e("E_CONN", p, "servers are not available yet")
+                if (c.kind != "http" && c.kind != "mcp") return@forEachIndexed e("E_CONN", p, "unknown kind '${c.kind}'")
+                if (c.kind == "mcp") mcpCall(c, p) else {
                 if (c.method != null && c.method != "GET") e("E_CONN", p, "only GET")
                 if (c.path == null || !ConnectorGuard.pathOk(c.path)) e("E_CONN", "$p.path", "a path starts with / and stays on the host")
                 if (c.tool != null || c.args.isNotEmpty()) e("E_CONN", p, "an http call takes a path and query only")
@@ -140,6 +144,7 @@ object WidgetValidator {
                         is Ref.Lit, Ref.Now, Ref.Today -> {}
                         else -> e("E_CONN", "$p.query", "a call may only send vars and literals")
                     }
+                }
                 }
                 val entries = c.map.map { JsonMap.parseEntry(it) ?: run { e("E_REF", "$p.map", "'$it' is not /pointer>target:type"); null } }.filterNotNull()
                 if (c.list == null) {
@@ -165,6 +170,15 @@ object WidgetValidator {
                     }
                 }
             }
+        }
+
+        /** A server tool call: a plain tool name, and arguments that are only vars and literals. Whether the tool is read only is decided on the phone when it runs. */
+        fun mcpCall(c: CallDef, p: String) {
+            if (c.tool == null || !McpTools.NAME_RE.matches(c.tool)) e("E_CONN", "$p.tool", "a tool name is plain letters, digits, _ . -")
+            if (c.path != null || c.method != null || c.query.isNotEmpty()) e("E_CONN", p, "a server call takes a tool and args only")
+            val args = McpArgs.parse(c.args)
+            if (args == null) e("E_CONN", "$p.args", "args are name=value with a var or a literal, at most ${McpArgs.MAX}")
+            else for ((_, r) in args) if (r is Ref.Var && r.id !in varIds) e("E_REF", "$p.args", "unknown var '${r.id}'")
         }
 
         fun caps() {
@@ -346,6 +360,8 @@ object WidgetValidator {
                 if (steps.isEmpty()) e("E_ACTION", p, "no steps for '${sc.action}'")
                 if (steps.any { it.op == "update_row" || it.op == "delete_row" }) e("E_SCHEDULE", p, "a schedule cannot change a row")
                 if (steps.any { it.op == "open_app" }) e("E_SCHEDULE", p, "a schedule cannot open an app")
+                // A tool that might change something needs a yes each time, so it cannot run by itself. The phone checks the server's own hint again when it runs.
+                if (steps.any { st -> s.calls.firstOrNull { it.id == st.call }?.let { c -> c.kind == "mcp" && !McpPolicy.nameLooksRead(c.tool.orEmpty()) } == true }) e("E_SCHEDULE", p, "a tool that might change things cannot run on a schedule")
             }
         }
 

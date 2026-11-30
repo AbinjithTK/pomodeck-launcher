@@ -11,7 +11,7 @@ import com.google.firebase.ai.type.Schema
  */
 @OptIn(PublicPreviewAPI::class)
 object WidgetSchema {
-    private val STEP_OPS = listOf("insert", "update_row", "delete_row", "set_var", "add_var", "clear_input", "open_app")
+    private val STEP_OPS = listOf("insert", "update_row", "delete_row", "set_var", "add_var", "clear_input", "open_app", "call")
 
     private fun obj(props: Map<String, Schema>, optional: List<String>) = Schema.obj(props, optional)
     private val str get() = Schema.string()
@@ -37,17 +37,26 @@ object WidgetSchema {
             listOf("table", "col", "where", "a", "b", "tpl", "then", "else"),
         )
         val s = obj(
-            mapOf("action" to str, "op" to Schema.enumeration(STEP_OPS), "table" to str, "set" to strs, "target" to str, "n" to str, "app" to str),
-            listOf("table", "set", "target", "n", "app"),
+            mapOf("action" to str, "op" to Schema.enumeration(STEP_OPS), "table" to str, "set" to strs, "target" to str, "n" to str, "app" to str, "call" to str),
+            listOf("table", "set", "target", "n", "app", "call"),
+        )
+        val cn = obj(mapOf("id" to str, "ref" to str), emptyList())
+        val cl = obj(
+            mapOf(
+                "id" to str, "conn" to str, "kind" to Schema.enumeration(listOf("http", "mcp")), "path" to str, "tool" to str,
+                "query" to strs, "args" to strs, "list" to str, "map" to strs,
+            ),
+            listOf("path", "tool", "query", "args", "list"),
         )
         val sc = obj(mapOf("every_min" to Schema.integer(), "daily_at" to str, "action" to str), listOf("every_min", "daily_at"))
         obj(
             mapOf(
                 "v" to Schema.integer(), "name" to str, "w" to Schema.integer(), "h" to Schema.integer(), "notes" to str,
                 "vars" to Schema.array(v), "tables" to Schema.array(t), "inputs" to Schema.array(i), "calc" to Schema.array(c),
-                "steps" to Schema.array(s), "schedules" to Schema.array(sc), "ui_root" to str, "components" to Schema.array(comp),
+                "steps" to Schema.array(s), "schedules" to Schema.array(sc), "connectors" to Schema.array(cn), "calls" to Schema.array(cl),
+                "ui_root" to str, "components" to Schema.array(comp),
             ),
-            listOf("notes", "vars", "tables", "inputs", "calc", "steps", "schedules"),
+            listOf("notes", "vars", "tables", "inputs", "calc", "steps", "schedules", "connectors", "calls"),
         )
     }
 }

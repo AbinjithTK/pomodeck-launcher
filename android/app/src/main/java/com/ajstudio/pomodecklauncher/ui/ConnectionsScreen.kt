@@ -50,7 +50,11 @@ import com.ajstudio.pomodecklauncher.widget.connector.CallRequest
 import com.ajstudio.pomodecklauncher.widget.connector.ConnCopy
 import com.ajstudio.pomodecklauncher.widget.connector.ConnFail
 import com.ajstudio.pomodecklauncher.widget.connector.Connection
-import com.ajstudio.pomodecklauncher.widget.connector.ConnectionTester
+import com.ajstudio.pomodecklauncher.widget.connector.ConnShapes
+import com.ajstudio.pomodecklauncher.widget.mcp.HttpUrlMcpTransport
+import com.ajstudio.pomodecklauncher.widget.mcp.McpClient
+import com.ajstudio.pomodecklauncher.widget.mcp.McpResult
+import com.ajstudio.pomodecklauncher.widget.mcp.McpTools
 import com.ajstudio.pomodecklauncher.widget.connector.ConnectorGuard
 import com.ajstudio.pomodecklauncher.widget.connector.ConnectorHttp
 import com.ajstudio.pomodecklauncher.widget.connector.Fetch
@@ -71,7 +75,7 @@ private val KEY_PLACES = listOf("header" to "As a header", "query" to "In the ad
 
 /** A text field in the sheet style. [secret] hides what is typed. */
 @Composable
-private fun Field(label: String, value: String, onChange: (String) -> Unit, hint: String = "", secret: Boolean = false, lines: Int = 1, keyboard: KeyboardType = KeyboardType.Text) {
+internal fun Field(label: String, value: String, onChange: (String) -> Unit, hint: String = "", secret: Boolean = false, lines: Int = 1, keyboard: KeyboardType = KeyboardType.Text) {
     Text(label, color = TextMuted, fontSize = Tokens.Type.CAPTION.sp.sp)
     BasicTextField(
         value = value, onValueChange = onChange, maxLines = lines, singleLine = lines == 1,
@@ -108,6 +112,8 @@ fun ConnectionsDialog(onClose: () -> Unit) {
     val list = remember { mutableStateListOf<Connection>() }
     var editing by remember { mutableStateOf<Connection?>(null) }
     var adding by remember { mutableStateOf(false) }
+    // A server (MCP) connection being added or changed, and whether to open straight on its tool list.
+    var server by remember { mutableStateOf<Pair<Connection?, Boolean>?>(null) }
     var sure by remember { mutableStateOf<String?>(null) }
     var line by remember { mutableStateOf<String?>(null) }
     fun reload() { scope.launch { val l = withContext(Dispatchers.IO) { store.connections() }; list.clear(); list.addAll(l) } }
@@ -115,7 +121,10 @@ fun ConnectionsDialog(onClose: () -> Unit) {
 
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Column(Modifier.fillMaxSize().background(Bg).statusBarsPadding().padding(Tokens.Space.S4), verticalArrangement = Arrangement.spacedBy(Tokens.Space.S3)) {
-            if (adding || editing != null) {
+            val srv = server
+            if (srv != null) {
+                McpSetup(srv.first, store, srv.second, onDone = { server = null; reload() })
+            } else if (adding || editing != null) {
                 ConnectionForm(editing, store, onDone = { adding = false; editing = null; reload() })
             } else {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
@@ -131,22 +140,32 @@ fun ConnectionsDialog(onClose: () -> Unit) {
                             }
                             Text(if (c.hasKey) "key saved" else "no key", color = TextMuted, fontSize = Tokens.Type.CAPTION.sp.sp,
                                 modifier = Modifier.clip(Pill).background(Surface1).padding(horizontal = 10.dp, vertical = 3.dp))
-                            Text("API", color = TextMuted, fontSize = Tokens.Type.CAPTION.sp.sp)
+                            Text(if (c.kind == Connection.MCP) "Server" else "API", color = TextMuted, fontSize = Tokens.Type.CAPTION.sp.sp)
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(Tokens.TouchGap), verticalAlignment = Alignment.CenterVertically) {
                             if (sure == c.id) {
                                 Text("Delete it and its key?", color = TextMain, fontSize = Tokens.Type.BODY.sp.sp, modifier = Modifier.weight(1f))
-                                TextAction("Delete") { sure = null; scope.launch { withContext(Dispatchers.IO) { WidgetRefresh.vault().forget(c.id); store.deleteConnection(c.id) }; reload() } }
+                                TextAction("Delete") {
+                                    sure = null
+                                    scope.launch {
+                                        withContext(Dispatchers.IO) {
+                                            WidgetRefresh.vault().forget(c.id); store.deleteConnection(c.id)
+                                            store.clearMeta(ConnShapes.key(c.id)); store.clearMeta(McpTools.toolsKey(c.id))
+                                        }
+                                        reload()
+                                    }
+                                }
                                 TextAction("Keep it") { sure = null }
                             } else {
                                 TextAction("Test") {
                                     line = "Checking ${c.label}..."
                                     scope.launch {
-                                        val f = withContext(Dispatchers.IO) { testSaved(c) }
+                                        val f = withContext(Dispatchers.IO) { testSaved(c, store) }
                                         line = if (f == null) "${c.label}: Worked" else "${c.label}: ${setupLine(f)}"
                                     }
                                 }
-                                TextAction("Edit") { editing = c }
+                                if (c.kind == Connection.MCP) TextAction("Tools") { server = c to true }
+                                TextAction("Edit") { if (c.kind == Connection.MCP) server = c to false else editing = c }
                                 TextAction("Delete") { sure = c.id }
                             }
                         }
@@ -154,15 +173,28 @@ fun ConnectionsDialog(onClose: () -> Unit) {
                 }
                 line?.let { SheetBody(it) }
                 PrimaryButton("Add connection", modifier = Modifier.fillMaxWidth()) { line = null; adding = true }
+                TextAction("Add a server") { line = null; server = null to false }
                 SheetBody("Your key stays on this phone.")
             }
         }
     }
 }
 
-private fun testSaved(c: Connection): ConnFail? {
+private fun testSaved(c: Connection, store: SqliteUsageStore): ConnFail? {
     val secret = if (c.auth != "none" && c.hasKey) try { WidgetRefresh.vault().read(c.id, c.secretEnc) } catch (_: KeyVaultException) { return ConnFail.KEY } else null
-    return ConnectionTester.test(c, secret, "/")
+    if (c.kind == Connection.MCP) return (McpClient(c, secret, SystemResolver, HttpUrlMcpTransport()).listTools() as? McpResult.Fail)?.why
+    val (f, root) = probe(c, secret, "/")
+    if (f == null && root != null) ConnShapes.record(WidgetRefresh.meta(store), c.id, "/", root)
+    return f
+}
+
+/** One GET like the Test button. Gives the failure, or the parsed answer so its field names and types can be remembered. The answer is never shown or stored. */
+private fun probe(c: Connection, secret: String?, path: String): Pair<ConnFail?, Any?> {
+    val req = CallRequest.build(c, CallDef("test", "x", "http", "GET", path), null, secret) ?: return ConnFail.ADDRESS to null
+    return when (val f = ConnectorHttp.fetch(req, c.host, SystemResolver, HttpUrlTransport())) {
+        is Fetch.Fail -> f.why to null
+        is Fetch.Json -> null to f.root
+    }
 }
 
 @Composable
@@ -178,6 +210,8 @@ private fun ColumnScope.ConnectionForm(existing: Connection?, store: SqliteUsage
     var noStore by remember { mutableStateOf(false) }
     var explain by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
+    // The path and the parsed answer of the last Test that worked: only its field names and types are kept, and only when the connection is saved.
+    var probed by remember { mutableStateOf<Pair<String, Any>?>(null) }
 
     fun draft(secretEnc: String): Pair<Connection?, String?> {
         val base = ConnectorGuard.parseBase(address) ?: return null to ConnCopy.line(ConnFail.ADDRESS)
@@ -227,7 +261,10 @@ private fun ColumnScope.ConnectionForm(existing: Connection?, store: SqliteUsage
                         existing?.hasKey == true -> try { WidgetRefresh.vault().read(existing.id, existing.secretEnc) } catch (_: KeyVaultException) { return@withContext ConnFail.KEY }
                         else -> return@withContext ConnFail.KEY
                     }
-                    ConnectionTester.test(c, secret, testPath.trim().ifEmpty { "/" })
+                    val p = testPath.trim().ifEmpty { "/" }
+                    val (fail, root) = probe(c, secret, p)
+                    probed = if (fail == null && root != null) p to root else null
+                    fail
                 }
                 result = if (f == null) "Worked" else setupLine(f)
                 busy = false
@@ -244,6 +281,7 @@ private fun ColumnScope.ConnectionForm(existing: Connection?, store: SqliteUsage
                     if (auth == "none") { vault.forget(c0.id); enc = "" }
                     else if (key.isNotBlank()) try { enc = vault.save(c0.id, key.trim()) } catch (_: KeyVaultException) { return@withContext ConnFail.KEY_STORE }
                     store.saveConnection(c0.copy(secretEnc = enc))
+                    probed?.let { ConnShapes.record(WidgetRefresh.meta(store), c0.id, it.first, it.second) }
                     null
                 }
                 if (out != null) { noStore = true; result = ConnCopy.line(out) } else { key = ""; onDone() }
@@ -253,15 +291,15 @@ private fun ColumnScope.ConnectionForm(existing: Connection?, store: SqliteUsage
 }
 
 /** What the API card sheet's Test shows: the one value that was found, or the plain line for why not. The value stays on the screen. */
-private fun tryApiCard(c: Connection, p: ApiCardParams): String {
+private fun tryApiCard(c: Connection, p: ApiCardParams, store: SqliteUsageStore): String {
     val secret = if (c.auth != "none") (if (c.hasKey) try { WidgetRefresh.vault().read(c.id, c.secretEnc) } catch (_: KeyVaultException) { return setupLine(ConnFail.KEY) } else return setupLine(ConnFail.KEY)) else null
     val query = p.query.mapNotNull { l -> val i = l.indexOf('='); if (i > 0) l.substring(0, i).trim() + "='" + l.substring(i + 1).trim() else null }
     val env = com.ajstudio.pomodecklauncher.widget.Env(emptySpec, com.ajstudio.pomodecklauncher.widget.WState(), emptyMap(), System.currentTimeMillis(), java.time.ZoneId.systemDefault())
     val req = CallRequest.build(c, CallDef("t", "x", "http", "GET", p.path.trim(), query = query), env, secret) ?: return setupLine(ConnFail.ADDRESS)
     return when (val f = ConnectorHttp.fetch(req, c.host, SystemResolver, HttpUrlTransport())) {
         is Fetch.Fail -> setupLine(f.why)
-        is Fetch.Json -> JsonMap.pointer(f.root, p.pointer.trim().let { if (it.isEmpty() || it.startsWith("/")) it else "/$it" })
-            ?.takeIf { it !is org.json.JSONObject && it !is org.json.JSONArray }?.toString()?.take(40)?.let { "Found: $it" } ?: "I got an answer, but not a single value at that spot."
+        is Fetch.Json -> { ConnShapes.record(WidgetRefresh.meta(store), c.id, p.path.trim().ifEmpty { "/" }, f.root); JsonMap.pointer(f.root, p.pointer.trim().let { if (it.isEmpty() || it.startsWith("/")) it else "/$it" })
+            ?.takeIf { it !is org.json.JSONObject && it !is org.json.JSONArray }?.toString()?.take(40)?.let { "Found: $it" } ?: "I got an answer, but not a single value at that spot." }
     }
 }
 
@@ -311,7 +349,7 @@ fun ApiCardSheet(onPreview: (ApiCardParams) -> Unit, onClose: () -> Unit) {
                 val c = chosen ?: run { result = ConnCopy.line(ConnFail.NEEDS_CONN); return@TextAction }
                 result = "Checking..."
                 val p = params()
-                scope.launch { result = withContext(Dispatchers.IO) { tryApiCard(c, p) } }
+                scope.launch { result = withContext(Dispatchers.IO) { tryApiCard(c, p, store) } }
             }
             PrimaryButton("Preview", enabled = chosen != null && pointer.isNotBlank(), modifier = Modifier.weight(1f)) { onPreview(params()) }
         }

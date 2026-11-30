@@ -285,7 +285,7 @@ fun WidgetSheets(vm: WidgetsViewModel) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val pitch = WidgetGrid.pitchDp(maxWidth.value).dp
         when (val mode = vm.mode) {
-            is WMode.Consent -> ConsentSheet(WidgetPrompts.build(mode.text, mode.cells.w, mode.cells.h), vm::sendBuild, vm::keepIt, vm::keepIt)
+            is WMode.Consent -> ConsentSheet(remember(mode) { WidgetPrompts.build(mode.text, mode.cells.w, mode.cells.h, vm.connShapes()) }, vm::sendBuild, vm::keepIt, vm::keepIt)
             is WMode.Build -> vm.builds.firstOrNull { it.id == mode.id }?.let { b ->
                 BuildSheet(b, { vm.showReady(b.id) }, { vm.cancelBuild(b.id) }, { vm.retryBuild(b.id) }, { vm.editBuild(b.id) }, vm::cancel)
             }
@@ -300,6 +300,7 @@ fun WidgetSheets(vm: WidgetsViewModel) {
             }
             else -> {}
         }
+        vm.confirm?.let { McpConfirmSheet(it.asks, vm::confirmRun, vm::confirmCancel) }
         if (vm.connectionsOpen) ConnectionsDialog { vm.connectionsOpen = false; vm.refresh() }
     }
 }

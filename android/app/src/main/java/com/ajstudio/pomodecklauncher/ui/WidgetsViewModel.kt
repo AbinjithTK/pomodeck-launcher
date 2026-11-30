@@ -41,6 +41,10 @@ import com.ajstudio.pomodecklauncher.widget.ApiCardParams
 import com.ajstudio.pomodecklauncher.widget.WidgetSchedule
 import com.ajstudio.pomodecklauncher.widget.connector.ConnCopy
 import com.ajstudio.pomodecklauncher.widget.connector.ConnFail
+import com.ajstudio.pomodecklauncher.widget.connector.ConnShapes
+import com.ajstudio.pomodecklauncher.widget.Env
+import com.ajstudio.pomodecklauncher.widget.mcp.ConfirmAsk
+import com.ajstudio.pomodecklauncher.widget.mcp.McpConfirm
 import com.ajstudio.pomodecklauncher.widget.connector.WidgetRefresh
 import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
@@ -109,6 +113,9 @@ class WidgetsViewModel(app: Application) : AndroidViewModel(app) {
     val strips = mutableStateMapOf<String, Strip>()
     /** The connections screen (S12) is open. */
     var connectionsOpen by mutableStateOf(false)
+    /** A card asking for a yes before a server tool that might change something runs. Nothing runs until Run it. */
+    class ConfirmCard(val w: String, val action: String, val rowId: Long?, val asks: List<ConfirmAsk>)
+    var confirm by mutableStateOf<ConfirmCard?>(null)
     private val refreshing = HashSet<String>()
     private val scheduled = HashMap<String, Int?>()
 
@@ -128,7 +135,7 @@ class WidgetsViewModel(app: Application) : AndroidViewModel(app) {
     fun editPages(): Int = maxOf(widgetPages, 1, ((mode as? WMode.Draw)?.page ?: -1) + 1)
 
     /** Delete everything ran: the database is already empty, so show that and drop anything that could be undone. */
-    fun dataCleared() { undos = emptyList(); strips.clear(); scheduled.clear(); connectionsOpen = false; refresh() }
+    fun dataCleared() { undos = emptyList(); strips.clear(); scheduled.clear(); connectionsOpen = false; confirm = null; refresh() }
 
     private fun io(block: suspend () -> Unit) = viewModelScope.launch { lock.withLock { block() } }
 
@@ -207,16 +214,36 @@ class WidgetsViewModel(app: Application) : AndroidViewModel(app) {
         strips.putAll(next)
     }
 
-    /** Runs an action that holds a call, off the main thread and without holding the page queue while the network works. */
-    private fun refreshCall(w: String, action: String, rowId: Long?) {
+    /**
+     * Runs an action that holds a call, off the main thread and without holding the page queue while the network works.
+     * A server tool that might change something does not run until the person pressed Run it on its card ([confirmed]). With [ask] false
+     * (a refresh nobody tapped) such an action simply does not run.
+     */
+    private fun refreshCall(w: String, action: String, rowId: Long?, confirmed: Boolean = false, ask: Boolean = true) {
         if (!refreshing.add(w)) return
+        val spec = items.firstOrNull { it.rec.id == w }?.spec
         viewModelScope.launch {
-            val r = withContext(Dispatchers.IO) { WidgetRefresh.run(getApplication(), w, action, inputs[w].orEmpty(), rowId) }
+            if (!confirmed && spec != null && spec.calls.any { it.kind == "mcp" }) {
+                val asks = withContext(Dispatchers.IO) {
+                    val env = Env(spec, sql.loadState(spec, w), inputs[w].orEmpty(), System.currentTimeMillis(), ZoneId.systemDefault())
+                    McpConfirm.pending(spec, action, env, sql, WidgetRefresh.meta(sql))
+                }
+                if (asks.isNotEmpty()) { refreshing.remove(w); if (ask) confirm = ConfirmCard(w, action, rowId, asks); return@launch }
+            }
+            val r = withContext(Dispatchers.IO) { WidgetRefresh.run(getApplication(), w, action, inputs[w].orEmpty(), rowId, confirmed = confirmed) }
             refreshing.remove(w)
             if (r is RunResult.Ok) { r.clearInputs.takeIf { it.isNotEmpty() }?.let { c -> inputs[w] = inputs[w].orEmpty() - c.toSet() } }
             refresh()
         }
     }
+
+    /** Run it was pressed on the confirm card. */
+    fun confirmRun() { val c = confirm ?: return; confirm = null; refreshCall(c.w, c.action, c.rowId, confirmed = true) }
+
+    fun confirmCancel() { confirm = null }
+
+    /** What a cloud build may be told about the saved connections: refs, hosts, tested paths, field names and types, ticked tools. No keys, no values. */
+    fun connShapes() = ConnShapes.forPrompt(sql.connections(), WidgetRefresh.meta(sql))
 
     /** A widget with a schedule that is due is refreshed once when its page is on screen. This is the path that works where background work is stopped. */
     fun lazyRefresh(page: Int) {
@@ -225,7 +252,7 @@ class WidgetsViewModel(app: Application) : AndroidViewModel(app) {
             val spec = item.spec ?: continue
             if (spec.calls.isEmpty() || item.rec.id in refreshing) continue
             val last = sql.meta(WidgetRefresh.tryKey(item.rec.id))?.toLongOrNull()
-            WidgetSchedule.dueAction(spec, last, now, ZoneId.systemDefault())?.let { a -> refreshCall(item.rec.id, a, null) }
+            WidgetSchedule.dueAction(spec, last, now, ZoneId.systemDefault())?.let { a -> refreshCall(item.rec.id, a, null, ask = false) }
         }
     }
 
@@ -233,7 +260,7 @@ class WidgetsViewModel(app: Application) : AndroidViewModel(app) {
     fun stripTap(w: String) {
         val s = strips[w] ?: return
         when (s.fail) {
-            ConnFail.AUTH, ConnFail.KEY, ConnFail.NEEDS_CONN, ConnFail.ADDRESS, ConnFail.PRIVATE, ConnFail.KEY_STORE -> connectionsOpen = true
+            ConnFail.AUTH, ConnFail.KEY, ConnFail.NEEDS_CONN, ConnFail.ADDRESS, ConnFail.PRIVATE, ConnFail.KEY_STORE, ConnFail.SIGN_IN -> connectionsOpen = true
             else -> items.firstOrNull { it.rec.id == w }?.spec?.let { spec ->
                 (spec.schedules.map { x -> x.action } + spec.actions).firstOrNull { a -> WidgetSchedule.hasCall(spec, a) }?.let { a -> refreshCall(w, a, null) }
             }
