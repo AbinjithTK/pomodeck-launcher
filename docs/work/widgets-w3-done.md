@@ -37,3 +37,5 @@ Emulator `qa_pomo` on port 5600, `-gpu host`, real network, debug build:
 - Release (R8) build was not run. No screenshots were saved to the repo (the screenshot folder did not exist).
 - `shortcut:` a call's query reads state as it was when the run started, so a step before a call cannot feed it. Lazy refresh loops each minute while a page is shown.
 - Concurrency: a local action reads the cached state, so a refresh that lands between two taps can show old feed values until the next refresh. Entries are never lost.
+
+Commit sha: 544bb7d
