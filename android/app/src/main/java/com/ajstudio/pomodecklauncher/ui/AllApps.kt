@@ -95,9 +95,9 @@ fun AllAppsSheet(
         val keyboard = LocalSoftwareKeyboardController.current
         LaunchedEffect(Unit) { delay(120); runCatching { focus.requestFocus(); keyboard?.show() } }
 
-        val all = remember(state.all) { state.all.sortedBy { it.label.lowercase() } }
+        val all = remember(state.all, state.hidden) { state.all.filter { it.key !in state.hidden }.sortedBy { it.label.lowercase() } }
         val onHome = remember(state.apps, state.dock, state.favMode) { if (state.favMode) (state.apps + state.dock).toSet() else all.toSet() }
-        val results = remember(all, q) { Finder.search(all, q) { it.label } }
+        val results = remember(all, q, state.launches) { Finder.search(all, q, { state.launches[it.key] ?: 0 }) { it.label } }
         val plan = remember(q) { preview(q) }
         val picks = remember(all, state.picks) { state.picks.mapNotNull { p -> all.firstOrNull { it.component.packageName == p } } }
 
@@ -152,12 +152,12 @@ fun AllAppsSheet(
                     }
                 } else if (picks.isNotEmpty()) {
                     item(span = { GridItemSpan(state.look.columns) }) { Label("Pomo picks for now", "From what you open around this time, on this phone") }
-                    items(picks, key = { "pick" + it.component.flattenToString() }) { Tile(it, state, still, it in onHome, ::open, longPress, onAddHome, onTapHaunted) }
+                    items(picks, key = { "pick" + it.key }) { Tile(it, state, still, it in onHome, ::open, longPress, onAddHome, onTapHaunted) }
                 }
                 item(span = { GridItemSpan(state.look.columns) }) {
                     Label(if (q.isBlank()) "All apps" else if (results.isEmpty()) "No apps match" else "Apps", null)
                 }
-                items(results, key = { it.component.flattenToString() }) { Tile(it, state, still, it in onHome, ::open, longPress, onAddHome, onTapHaunted) }
+                items(results, key = { it.key }) { Tile(it, state, still, it in onHome, ::open, longPress, onAddHome, onTapHaunted) }
                 item(span = { GridItemSpan(state.look.columns) }) { Spacer(Modifier.height(24.dp)) }
             }
         }

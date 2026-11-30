@@ -38,8 +38,18 @@ class MainActivity : ComponentActivity() {
         vm.micAnswered(it)
     }
 
+    private val homeResult = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { vm.refreshDeck() }
+    private val exportFile = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json")) { it?.let(vm::exportTo) }
+    private val importFile = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { it?.let(vm::importFrom) }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        vm.onRequestHome = {
+            runCatching { homeResult.launch(com.ajstudio.pomodecklauncher.data.HomeRole.requestIntent(this)) }
+                .onFailure { runCatching { startActivity(com.ajstudio.pomodecklauncher.data.HomeRole.settingsIntent()) } }
+        }
+        vm.onPickExport = { exportFile.launch("pomodeck-layout.json") }
+        vm.onPickImport = { importFile.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }
         vm.onDataCleared = { widgetsVm.dataCleared() }
         vm.onRequestMic = { micPermission.launch(android.Manifest.permission.RECORD_AUDIO) }
         vm.hasMic = { checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED }

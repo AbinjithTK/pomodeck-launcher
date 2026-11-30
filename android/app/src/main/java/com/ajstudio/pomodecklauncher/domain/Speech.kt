@@ -24,6 +24,10 @@ sealed class SayAction {
     data class AppInfo(val pkg: String) : SayAction()
     data class Uninstall(val pkg: String) : SayAction()
     data class Shortcut(val pkg: String, val id: String) : SayAction()
+    /** Ask Android to make PomoDeck the home app. */
+    object AskHome : SayAction()
+    data class Hide(val key: String) : SayAction()
+    data class Unhide(val key: String) : SayAction()
     object TurnOnGhosts : SayAction()
     object DismissGhostOffer : SayAction()
     object ConfirmPlan : SayAction()

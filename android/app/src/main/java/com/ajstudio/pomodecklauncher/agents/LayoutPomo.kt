@@ -29,7 +29,7 @@ object LayoutPomo {
         val pkgs = grid.map { it.component.packageName }.toSet()
         val roles = RoleModel(AgentRunner.categories(c, pkgs), essentials = dock.map { it.component.packageName }.toSet())
         return LayoutSuggest.propose(
-            grid, caps, key = { it.component.flattenToString() }, pkg = { it.component.packageName }, label = { it.label },
+            grid, caps, key = { it.key }, pkg = { it.component.packageName }, label = { it.label },
             usageMs = usage, role = roles::role,
         )
     }

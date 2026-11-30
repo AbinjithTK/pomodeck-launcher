@@ -61,7 +61,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private val ctx get() = getApplication<Application>()
     private val store = SqliteUsageStore.get(app)
     private val registry = ToolRegistry()
-    private val layouts = LayoutStore<AppEntry>(store, key = { it.component.flattenToString() })
+    private val layouts = LayoutStore<AppEntry>(store, key = { it.key })
     @Volatile private var entries: List<AppEntry> = emptyList()
     private val core = ChatCore(registry, AndroidEnv())
     private val _ui = MutableStateFlow(ChatUi())

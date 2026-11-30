@@ -115,6 +115,10 @@ data class HomeState(
     val usage: Map<String, Float> = emptyMap(),
     /** Packages used a lot today: outlined in red on home. */
     val heavy: Set<String> = emptySet(),
+    /** Apps the person hid (saved names). Out of home and search; the Deck always lists them with Unhide. */
+    val hidden: Set<String> = emptySet(),
+    /** How often each app was opened from here (saved name to count). Local only. */
+    val launches: Map<String, Int> = emptyMap(),
 )
 
 /** One "Working on" card in the Deck. */
@@ -147,6 +151,8 @@ data class DeckState(
     val live: Boolean = false,
     /** A short warm line under the Live voice switch, when it could not start. */
     val liveNote: String? = null,
+    /** PomoDeck is the phone's home app. */
+    val isHome: Boolean = true,
 )
 
 /** A line with an Undo button stays this long unless a touch elsewhere closes it first. */
@@ -154,6 +160,7 @@ internal const val UNDO_LINE_MS = 10_000L
 private const val UNDO_LABEL_KEY = "layout.undo_label"
 private const val FAV_SEEDED_KEY = "layout.fav_seeded"
         private const val BASE_KEY = "haunt.base"
+private const val APPS_CACHE_KEY = "apps.cache"
 
 class HomeViewModel(app: Application) : AndroidViewModel(app) {
     private val ctx get() = getApplication<Application>()
@@ -164,13 +171,13 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         // so old rows mean something else: clear them once.
         if (store.meta("haunt.v15") != "1") { sp.spots().keys.forEach(sp::clearSpot); store.setMeta("haunt.v15", "1") }
     }
-    private val layouts = com.ajstudio.pomodecklauncher.data.LayoutStore<AppEntry>(store, key = { it.component.flattenToString() })
+    private val layouts = com.ajstudio.pomodecklauncher.data.LayoutStore<AppEntry>(store, key = { it.key })
     private val speech = SpeechQueue()
     private var plan: Plan? = null
     private var insight: Insight? = null
     /** Set while the "haunt it?" offer from a long-press is showing, so accept and dismiss can be learned. */
     private var hauntOffer = false
-    private val _state = MutableStateFlow(HomeState(goal = store.goal(), haunted = store.haunted(), look = LookPrefs.from(store::meta)))
+    private val _state = MutableStateFlow(HomeState(goal = store.goal(), haunted = store.haunted(), look = LookPrefs.from(store::meta), hidden = layouts.hidden(), launches = com.ajstudio.pomodecklauncher.domain.LaunchCounts.decode(store.meta(com.ajstudio.pomodecklauncher.domain.LaunchCounts.KEY))))
 
     /** What Pomo remembers that may go in a prompt which can reach the cloud: goal text only. */
     private suspend fun cloudMemory(prompt: String) =
@@ -247,6 +254,9 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             SayAction.ConfirmPlan -> confirmPlan()
             SayAction.ApplyInsight -> applyInsight()
             SayAction.Dismiss -> dismiss()
+            SayAction.AskHome -> { dismiss(); requestHome() }
+            is SayAction.Hide -> { dismiss(); setHidden(a.key, true) }
+            is SayAction.Unhide -> { dismiss(); setHidden(a.key, false) }
             SayAction.EditHome -> { dismiss(); setEditing(true) }
             SayAction.UndoLayout -> { dismiss(); undoLayout() }
             is SayAction.AddHome -> { dismiss(); app(a.pkg)?.let { addToHome(it) } }
@@ -270,10 +280,30 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         if (loadingApps) return
         loadingApps = true
         viewModelScope.launch {
+            // Cold start: the saved names and arrangement draw the grid before the phone's own app list returns.
+            if (_state.value.all.isEmpty()) {
+                val early = withContext(Dispatchers.Default) {
+                    val saved = layouts.load()
+                    val cached = com.ajstudio.pomodecklauncher.domain.StartupOrder.decodeCache(store.meta(APPS_CACHE_KEY)).mapNotNull { (label, key) ->
+                        android.content.ComponentName.unflattenFromString(com.ajstudio.pomodecklauncher.domain.AppKey.flat(key))
+                            ?.let { AppEntry(label, it, com.ajstudio.pomodecklauncher.domain.AppKey.work(key)) }
+                    }
+                    if (saved?.dock == null || cached.isEmpty()) null
+                    else { val hide = layouts.hidden(); layouts.resolve(cached.filter { it.key !in hide }, emptyList()) to cached }
+                }
+                if (early != null && _state.value.all.isEmpty()) {
+                    val (res, cached) = early
+                    _state.value = _state.value.copy(apps = res.grid, all = cached, favMode = res.favs, dock = res.dock, essentials = res.essentials)
+                    com.ajstudio.pomodecklauncher.data.Startup.grid(res.grid.size)
+                    warmIcons(res.dock, res.grid)
+                }
+            }
             val every = withContext(Dispatchers.Default) { Apps.load(ctx) }
             var seeded = false
             val (r, ghosts, undo) = withContext(Dispatchers.Default) {
-                var res = layouts.resolve(every, Apps.dock(ctx, every))
+                val hide = layouts.hidden()
+                val shown = every.filter { it.key !in hide }
+                var res = layouts.resolve(shown, Apps.dock(ctx, shown))
                 // First run after the update: favourites are page 1 and the dock exactly as they are. Once, never again.
                 // shortcut: needs the page size, which the screen reports after it is laid out; until then the old pages show.
                 val c = caps
@@ -287,13 +317,24 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 Triple(res, Ghosts.find(ctx, every), layouts.undoAvailable())
             }
             rawGhosts = ghosts
-            _state.value = _state.value.copy(apps = r.grid, all = every, favMode = r.favs, dock = r.dock, essentials = r.essentials, undoAvailable = undo, undoLabel = if (undo) (store.meta(UNDO_LABEL_KEY) ?: com.ajstudio.pomodecklauncher.home.UndoLabel.GENERIC) else com.ajstudio.pomodecklauncher.home.UndoLabel.GENERIC, ghosts = ghostsShown())
+            val hiddenNow = layouts.hidden()
+            warmIcons(r.dock, r.grid)
+            viewModelScope.launch(Dispatchers.IO) { store.setMeta(APPS_CACHE_KEY, com.ajstudio.pomodecklauncher.domain.StartupOrder.encodeCache(every.map { it.label to it.key })) }
+            _state.value = _state.value.copy(hidden = hiddenNow, apps = r.grid, all = every, favMode = r.favs, dock = r.dock, essentials = r.essentials, undoAvailable = undo, undoLabel = if (undo) (store.meta(UNDO_LABEL_KEY) ?: com.ajstudio.pomodecklauncher.home.UndoLabel.GENERIC) else com.ajstudio.pomodecklauncher.home.UndoLabel.GENERIC, ghosts = ghostsShown())
             loadingApps = false
+            com.ajstudio.pomodecklauncher.data.Startup.grid(r.grid.size)
             if (rebaseAfterRefresh) { rebaseAfterRefresh = false; if (_state.value.haunted.isNotEmpty()) saveBase(_state.value.apps) }
             maybeRoam()
             refreshPicks()
             // Not over the grid on the very first visit: the offer waits for the second time home is shown.
-            if (homeVisits >= 2 && !Ghosts.hasAccess(ctx) && !Ghosts.offerDismissed(ctx) && _state.value.look.ghosts == GhostMode.FADE) {
+            if (!seeded && com.ajstudio.pomodecklauncher.domain.HomePrompt.shouldAsk(com.ajstudio.pomodecklauncher.data.HomeRole.isHome(ctx), store.meta(com.ajstudio.pomodecklauncher.domain.HomePrompt.ASKED_KEY) == "1", homeVisits)) {
+                store.setMeta(com.ajstudio.pomodecklauncher.domain.HomePrompt.ASKED_KEY, "1")
+                say(
+                    com.ajstudio.pomodecklauncher.domain.HomePrompt.LINE, Kind.NOTICE,
+                    listOf(SayButton("Make it home", SayAction.AskHome, primary = true), SayButton("Not now", SayAction.Dismiss)),
+                    mood = Mood.CALM,
+                )
+            } else if (homeVisits >= 2 && !Ghosts.hasAccess(ctx) && !Ghosts.offerDismissed(ctx) && _state.value.look.ghosts == GhostMode.FADE) {
                 say(
                     "Want apps you stopped using to fade into ghosts? I'd need Usage access. It stays on this phone.",
                     Kind.NOTICE,
@@ -314,6 +355,10 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun launch(app: AppEntry) {
+        // Local counts for search ranking. No Usage access, nothing leaves the phone.
+        val counts = com.ajstudio.pomodecklauncher.domain.LaunchCounts.bump(_state.value.launches, app.key)
+        _state.value = _state.value.copy(launches = counts)
+        viewModelScope.launch(Dispatchers.IO) { store.setMeta(com.ajstudio.pomodecklauncher.domain.LaunchCounts.KEY, com.ajstudio.pomodecklauncher.domain.LaunchCounts.encode(counts)) }
         when (val r = com.ajstudio.pomodecklauncher.data.LimitCheck.check(ctx, app.component.packageName)) {
             is com.ajstudio.pomodecklauncher.domain.LimitGate.Result.Pause -> onPause?.invoke(app, r) ?: Apps.launch(ctx, app)
             com.ajstudio.pomodecklauncher.domain.LimitGate.Result.Allow -> Apps.launch(ctx, app)
@@ -567,11 +612,112 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                     com.ajstudio.pomodecklauncher.domain.AppMenu.Item.Info -> SayButton("App info", SayAction.AppInfo(pkg))
                     com.ajstudio.pomodecklauncher.domain.AppMenu.Item.Uninstall -> SayButton("Uninstall", SayAction.Uninstall(pkg))
                 }
-            } + SayButton("Back", SayAction.Dismiss)
+            } + SayButton("Hide", SayAction.Hide(app.key)) + SayButton("Back", SayAction.Dismiss)
             say("${app.label}: what would you like?", Kind.PROMPT, buttons, mood = Mood.CALM)
         }
     }
 
+    // --- Home app, hide, icons, backup (L2) ---
+    /** Set by the activity: shows Android's own "make this your home app" screen. */
+    var onRequestHome: (() -> Unit)? = null
+    fun requestHome() { onRequestHome?.invoke() }
+
+    /** Set by the activity: the system file picker for saving or restoring a layout file. */
+    var onPickExport: (() -> Unit)? = null
+    var onPickImport: (() -> Unit)? = null
+
+    /** Dock first, then page one, so the icons that show first are ready first. */
+    private fun warmIcons(dock: List<AppEntry>, grid: List<AppEntry>) {
+        val order = com.ajstudio.pomodecklauncher.domain.StartupOrder.order(dock, grid, caps?.first ?: 16)
+        val original = _state.value.look.icons == com.ajstudio.pomodecklauncher.domain.IconStyle.ORIGINAL
+        viewModelScope.launch(Dispatchers.IO) { Apps.warm(ctx, order, 0xFFE8EAED.toInt(), original) }
+    }
+
+    /** Hide or show one app. It never leaves the Deck list, so there is always a way back. */
+    private fun setHidden(key: String, on: Boolean) {
+        val next = if (on) _state.value.hidden + key else _state.value.hidden - key
+        val label = _state.value.all.firstOrNull { it.key == key }?.label ?: "The app"
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { layouts.setHidden(next) }
+            _state.value = _state.value.copy(hidden = next)
+            if (loadingApps) refreshAgain = true else refreshApps()
+            say(
+                if (on) "$label is hidden. It is listed in Deck, under Look, with Unhide." else "$label is back.",
+                Kind.REACTION, if (on) listOf(SayButton("Undo", SayAction.Unhide(key), primary = true), SayButton("OK", SayAction.Dismiss)) else emptyList(),
+                mood = Mood.CALM, ttlMs = if (on) UNDO_LINE_MS else 4_000,
+            )
+        }
+    }
+
+    fun unhide(key: String) = setHidden(key, false)
+
+    /** Save the layout to the file the person picked. Layout names, look and drawn widgets only. */
+    fun exportTo(uri: android.net.Uri) {
+        viewModelScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    val s = _state.value
+                    val widgets = (store as com.ajstudio.pomodecklauncher.widget.WidgetStore).widgets()
+                        .filter { it.state == com.ajstudio.pomodecklauncher.widget.WidgetRec.PLACED && com.ajstudio.pomodecklauncher.domain.LayoutBackup.widgetSafe(it.spec) }
+                        .map { com.ajstudio.pomodecklauncher.domain.BackupWidget(it.id, it.name, it.spec, it.page, it.cells.x, it.cells.y, it.cells.w, it.cells.h, it.frame) }
+                    val text = com.ajstudio.pomodecklauncher.domain.LayoutBackup(
+                        s.favMode, s.apps.map { it.key }, s.dock.map { it.key }, s.essentials, s.hidden.sorted(), s.look.toMap(), widgets,
+                    ).toJson()
+                    ctx.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(text.toByteArray(Charsets.UTF_8)) }
+                }.isSuccess
+            }
+            say(if (ok) "Saved. The file holds your layout and look, no usage, chats or keys." else "I could not save that file.", Kind.REACTION, mood = Mood.CALM, ttlMs = 6_000)
+        }
+    }
+
+    /** Restore from a file. The file is read and checked whole first; if anything is wrong nothing changes. Undo takes back the arrangement. */
+    fun importFrom(uri: android.net.Uri) {
+        viewModelScope.launch {
+            val line = withContext(Dispatchers.IO) {
+                runCatching {
+                    val text = ctx.contentResolver.openInputStream(uri)!!.bufferedReader(Charsets.UTF_8).use { r ->
+                        val buf = CharArray(com.ajstudio.pomodecklauncher.domain.LayoutBackup.MAX_BYTES + 1)
+                        val n = r.read(buf); if (n <= 0) "" else String(buf, 0, n)
+                    }
+                    when (val p = com.ajstudio.pomodecklauncher.domain.LayoutBackup.parse(text)) {
+                        is com.ajstudio.pomodecklauncher.domain.LayoutBackup.Parsed.Bad -> p.why + " Nothing was changed."
+                        is com.ajstudio.pomodecklauncher.domain.LayoutBackup.Parsed.Ok -> { applyBackup(p.backup); "Restored. Undo is in edit home for 24 hours." }
+                    }
+                }.getOrElse { "I could not read that file. Nothing was changed." }
+            }
+            onDataCleared?.invoke() // the widget pages reload
+            refreshApps()
+            say(line, Kind.REACTION, mood = Mood.CALM, ttlMs = 7_000)
+        }
+    }
+
+    /** Everything is worked out first, then written. Apps that are not installed here are skipped. */
+    private fun applyBackup(b: com.ajstudio.pomodecklauncher.domain.LayoutBackup) {
+        val s = _state.value
+        val byKey = s.all.associateBy { it.key }
+        val hide = b.hidden.toSet()
+        val dock = b.dock.mapNotNull { byKey[it] }.filter { it.key !in hide }.distinct().take(com.ajstudio.pomodecklauncher.data.Layout.MAX_DOCK)
+        val placed = dock.toMutableSet()
+        val grid = ArrayList<AppEntry>()
+        b.grid.mapNotNull { byKey[it] }.filter { it.key !in hide }.forEach { if (placed.add(it)) grid.add(it) }
+        if (!b.favs) s.all.filter { it.key !in hide && it !in placed }.forEach { grid.add(it) }
+        val before = com.ajstudio.pomodecklauncher.data.Resolved(s.apps, s.dock, s.essentials, s.favMode)
+        val next = com.ajstudio.pomodecklauncher.data.Resolved(grid, dock, b.essentials, b.favs)
+        val existing = (store as com.ajstudio.pomodecklauncher.widget.WidgetStore).widgets(includeDeleted = true)
+        val now = System.currentTimeMillis()
+        val newWidgets = b.widgets.filter { w -> existing.none { it.id == w.id } && com.ajstudio.pomodecklauncher.widget.WidgetValidator.validate(w.spec).ok }.mapNotNull { w ->
+            val c = com.ajstudio.pomodecklauncher.widget.WidgetGrid.clamp(com.ajstudio.pomodecklauncher.widget.Cells(w.x, w.y, w.w, w.h), 5)
+            // Never on top of a widget that is already there.
+            if (existing.any { it.state == com.ajstudio.pomodecklauncher.widget.WidgetRec.PLACED && it.deletedAt == 0L && it.page == w.page && com.ajstudio.pomodecklauncher.widget.WidgetGrid.overlaps(it.cells, c) }) null
+            else com.ajstudio.pomodecklauncher.widget.WidgetRec(w.id, w.name, w.spec, 1, com.ajstudio.pomodecklauncher.widget.WidgetRec.PLACED, "backup", w.page, c, w.frame, created = now, updated = now)
+        }
+        layouts.commit(before, next)
+        store.setMeta(UNDO_LABEL_KEY, "Undo restore")
+        layouts.setHidden(hide)
+        b.look.forEach { (k, v) -> store.setMeta(k, v) }
+        newWidgets.forEach { (store as com.ajstudio.pomodecklauncher.widget.WidgetStore).saveWidget(it) }
+        _state.value = _state.value.copy(hidden = hide, look = LookPrefs.from(store::meta))
+    }
     // --- Edit home (see home/EditMode.kt) ---
     fun setEditing(on: Boolean) {
         if (on) pendingHop = null
@@ -785,7 +931,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     private var hopId = 0
 
     /** Show the new order and save it as the current layout. The person's own Undo is not touched. */
-    private fun nameOf(a: AppEntry) = a.component.flattenToString()
+    private fun nameOf(a: AppEntry) = a.key
 
     /** The order before any haunt move, kept once. The person's own edits replace it (their edit wins). */
     private fun saveBase(grid: List<AppEntry>) {
@@ -918,6 +1064,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                     overlay = OverlayState.isOn(store::meta),
                     checkins = com.ajstudio.pomodecklauncher.domain.CheckIn.isOn(store::meta),
                     speak = VoiceSwitch.speakOn(store::meta), live = voice?.active == true, liveNote = liveNote,
+                    isHome = com.ajstudio.pomodecklauncher.data.HomeRole.isHome(ctx),
                 )
             }
         }
@@ -1012,7 +1159,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
 
     fun deleteAll() {
         viewModelScope.launch {
-            withContext(Dispatchers.IO) { DeleteAll.run(store, store, store, store); Ghosts.forgetKept(ctx)
+            withContext(Dispatchers.IO) { DeleteAll.run(store, store, store, store, store); _state.value = _state.value.copy(hidden = emptySet(), launches = emptyMap()); Ghosts.forgetKept(ctx)
             // Widget builds: stop the jobs and clear the day's build count (the widget tables are wiped with the rest).
             com.ajstudio.pomodecklauncher.data.WidgetBuilds.cancelAll(ctx); store.clearMeta("w.")
             // Connections: stop the refresh jobs and forget every saved key (the connector rows went with the widget tables).

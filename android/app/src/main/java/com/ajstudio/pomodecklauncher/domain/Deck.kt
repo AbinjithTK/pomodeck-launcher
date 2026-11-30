@@ -71,7 +71,7 @@ object PrivacyCopy {
     const val CLOUD = "Your goal text, when Pomo writes a line for the home screen. A typed question only when you tap Send on that one question. " +
         "In a chat with the cloud switch on, each message you type and up to two of your earlier typed lines go too. That switch is per chat and starts off. " +
         "Working on steps send your goal and the step wording. Check-ins never send anything. Never your notes, your apps or your usage."
-    const val DELETE_WARNING = "This removes memories, usage history, insights, dodges, haunted apps, helpers, tasks, chats, app limits and side panel settings from this phone. It cannot be undone."
+    const val DELETE_WARNING = "This removes memories, usage history, insights, dodges, haunted apps, helpers, tasks, chats, app limits, hidden apps, launch counts and side panel settings from this phone. It cannot be undone."
 
     fun countLines(c: DataCounts): List<Pair<String, Int>> = listOf(
         "Memories" to c.memories, "Usage events" to c.events, "Insights" to c.insights,
@@ -86,8 +86,10 @@ object HauntStop {
 
 /** "Delete everything on this phone". */
 object DeleteAll {
-    fun run(mem: MemoryStore, usage: UsageStore, helpers: HelperStore, tasks: TaskStore) {
+    fun run(mem: MemoryStore, usage: UsageStore, helpers: HelperStore, tasks: TaskStore, layout: com.ajstudio.pomodecklauncher.data.LayoutStorage? = null) {
         mem.clearAll()
+        usage.clearMeta("launch.")
+        layout?.layoutRemove(com.ajstudio.pomodecklauncher.data.LayoutStore.HIDDEN)
         usage.wipe()
         usage.clearMeta("peek.")
         helpers.clearHelpers()

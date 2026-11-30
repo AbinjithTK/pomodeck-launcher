@@ -91,7 +91,7 @@ fun DeckScreen(vm: HomeViewModel, limits: LimitsViewModel, onOpenInsight: () -> 
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when (tab) {
                     DeckTab.HELPERS -> HelpersPage(deck, state.all, vm, limits, onOpenInsight)
-                    DeckTab.LOOK -> LookPage(state.look, state.haunted.size, vm)
+                    DeckTab.LOOK -> LookPage(state.look, state.haunted.size, state.all.filter { it.key in state.hidden }, deck.isHome, vm)
                     DeckTab.MEMORY -> MemoryPage(deck, vm)
                     DeckTab.PRIVACY -> PrivacyPage(deck, vm)
                 }
@@ -320,7 +320,7 @@ private fun AppPicker(apps: List<AppEntry>, onPick: (AppEntry) -> Unit, onDismis
         Column(Modifier.fillMaxWidth().height(440.dp).background(Surface1, RoundedCornerShape(24.dp)).padding(16.dp)) {
             Text("Choose an app", fontFamily = Serif, fontSize = 26.sp, color = TextMain, modifier = Modifier.padding(bottom = 8.dp))
             LazyColumn {
-                items(apps.sortedBy { it.label.lowercase() }, key = { it.component.flattenToString() }) { a ->
+                items(apps.sortedBy { it.label.lowercase() }, key = { it.key }) { a ->
                     Text(a.label, fontSize = 15.sp, color = TextMain, modifier = Modifier.fillMaxWidth().clickable { onPick(a) }.padding(vertical = 12.dp))
                 }
             }
@@ -332,8 +332,14 @@ private fun AppPicker(apps: List<AppEntry>, onPick: (AppEntry) -> Unit, onDismis
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun LookPage(look: LookPrefs, hauntedCount: Int, vm: HomeViewModel) {
+private fun LookPage(look: LookPrefs, hauntedCount: Int, hidden: List<AppEntry>, isHome: Boolean, vm: HomeViewModel) {
     Page {
+        if (com.ajstudio.pomodecklauncher.domain.HomePrompt.deckRow(isHome)) {
+            Card(Modifier.padding(bottom = 12.dp)) {
+                ValueRow("Home app") { PillButton("Make it home") { vm.requestHome() } }
+                Body("PomoDeck is not your home app yet. Android asks you first, and you can change it back in its settings.", TextMuted, 13)
+            }
+        }
         Card {
             ValueRow("Icon style") {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -371,6 +377,21 @@ private fun LookPage(look: LookPrefs, hauntedCount: Int, vm: HomeViewModel) {
         Body(if (hauntedCount == 0) "Nothing is haunted right now." else "$hauntedCount haunted ${if (hauntedCount == 1) "app" else "apps"}. You can always open them with Open anyway.", TextMuted)
         Spacer(Modifier.height(12.dp))
         PillButton("Turn off all haunting", primary = false) { vm.turnOffHaunting() }
+        Label("Hidden apps")
+        if (hidden.isEmpty()) Body("Nothing is hidden. Hold an app, tap More, then Hide. Hidden apps leave home and search but always show here.", TextMuted, 13)
+        else Card {
+            hidden.forEachIndexed { i, a ->
+                if (i > 0) Rule()
+                ValueRow(a.label) { PillButton("Unhide", primary = false) { vm.unhide(a.key) } }
+            }
+        }
+        Label("Backup")
+        Body("Save how home is arranged to a file, or bring it back. The file holds app order, favourites, hidden apps, how home looks and drawn widgets that use no connection. Never usage, chats or keys.", TextMuted, 13)
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PillButton("Save to a file", primary = false) { vm.onPickExport?.invoke() }
+            PillButton("Restore from a file", primary = false) { vm.onPickImport?.invoke() }
+        }
     }
 }
 

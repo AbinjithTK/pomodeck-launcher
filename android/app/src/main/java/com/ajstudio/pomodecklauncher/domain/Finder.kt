@@ -11,9 +11,9 @@ object Finder {
     /**
      * Ranks app labels against what was typed. Best first; non-matches are left out.
      * Start of the name beats start of a word, which beats anywhere inside, which beats
-     * letters in order ("wsp" finds "WhatsApp").
+     * letters in order ("wsp" finds "WhatsApp"). Inside each of those, apps you open more come first (local counts).
      */
-    fun <T> search(items: List<T>, query: String, label: (T) -> String): List<T> {
+    fun <T> search(items: List<T>, query: String, uses: (T) -> Int = { 0 }, label: (T) -> String): List<T> {
         val q = plain(query.trim())
         if (q.isEmpty()) return items
         return items.mapNotNull { item ->
@@ -26,7 +26,7 @@ object Finder {
                 else -> return@mapNotNull null
             }
             Triple(item, score, l)
-        }.sortedWith(compareBy({ it.second }, { it.third })).map { it.first }
+        }.sortedWith(compareBy<Triple<T, Int, String>>({ it.second }, { -uses(it.first) }, { it.third })).map { it.first }
     }
 
     /** Lower case with accents removed, so "cafe" finds "Café". */

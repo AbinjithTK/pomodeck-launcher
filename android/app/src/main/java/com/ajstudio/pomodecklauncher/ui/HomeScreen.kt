@@ -205,12 +205,12 @@ fun HomeScreen(
             Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
                 // Long-press on empty space edits the home screen. App tiles take their own long-press first.
                 .pointerInput(Unit) { detectTapGestures(onLongPress = { edit.start() }) }
-                // Swipe down anywhere on the home screen: search and all apps. Nothing else.
+                // Swipe down or up anywhere on the home screen: search and all apps. Nothing else.
                 .pointerInput(Unit) {
                     var pull = 0f
                     detectVerticalDragGestures(
                         onDragStart = { pull = 0f },
-                        onDragEnd = { if (pull > 140f) searching = true },
+                        onDragEnd = { if (kotlin.math.abs(pull) > 140f) searching = true },
                     ) { _, d -> pull += d }
                 },
         ) {
@@ -252,7 +252,7 @@ fun HomeScreen(
                             // A haunt move is real: the saved order already changed. Each icon sits at its slot and glides when the
                             // order changes; the haunted app that just moved also makes its trip from the old cell (see GhostTravel).
                             items.forEachIndexed { i, app ->
-                                androidx.compose.runtime.key(app.component.flattenToString()) {
+                                androidx.compose.runtime.key(app.key) {
                                     val pkg = app.component.packageName
                                     val haunted = pkg in state.haunted
                                     val hop = state.hop?.takeIf { it.pkg == pkg && it.from - start in pkgs.indices && it.to - start in pkgs.indices }

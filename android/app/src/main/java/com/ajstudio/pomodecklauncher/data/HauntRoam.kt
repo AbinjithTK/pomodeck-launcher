@@ -27,7 +27,7 @@ object HauntRoam {
         if (!HauntMove.roamDue(roams, now)) return 0
         val caps = store.meta(KEY_CAPS)?.split(",")?.mapNotNull { it.toIntOrNull() }?.takeIf { it.size == 2 && it[1] > 0 }
             ?.let { Reorder.Caps(it[0], it[1]) } ?: return 0
-        val layouts = LayoutStore<AppEntry>(store, key = { it.component.flattenToString() })
+        val layouts = LayoutStore<AppEntry>(store, key = { it.key })
         val every = Apps.load(c)
         val res = layouts.resolve(every, Apps.dock(c, every))
         var grid = res.grid
@@ -39,7 +39,7 @@ object HauntRoam {
         }
         if (moved == 0) return 0
         // The original order is stored once, before the first move.
-        if (store.meta(KEY_BASE).isNullOrEmpty()) store.setMeta(KEY_BASE, HauntMove.encodeBase(before.map { it.component.flattenToString() }))
+        if (store.meta(KEY_BASE).isNullOrEmpty()) store.setMeta(KEY_BASE, HauntMove.encodeBase(before.map { it.key }))
         layouts.replace(Resolved(grid, res.dock, res.essentials, res.favs))
         store.setMeta(KEY_ROAMS, HauntMove.encode(roams, now))
         return moved

@@ -115,6 +115,10 @@ class LayoutStore<T>(private val storage: LayoutStorage, private val key: (T) ->
      */
     fun replace(next: Resolved<T>) { storage.layoutPut(CURRENT, encode(next)) }
 
+    /** Apps the person hid. They stay out of home and search and are always listed in the Deck with Unhide. Not part of Undo. */
+    fun hidden(): Set<String> = storage.layoutGet(HIDDEN)?.split("\n")?.filter { it.isNotEmpty() }?.toSet() ?: emptySet()
+    fun setHidden(keys: Set<String>) { if (keys.isEmpty()) storage.layoutRemove(HIDDEN) else storage.layoutPut(HIDDEN, keys.sorted().joinToString("\n")) }
+
     fun undoAvailable(): Boolean = undoAt()?.let { isFresh(it, now()) } == true && storage.layoutGet(UNDO) != null
 
     /** Put the previous arrangement back. One level: a second call does nothing. */
@@ -135,6 +139,7 @@ class LayoutStore<T>(private val storage: LayoutStorage, private val key: (T) ->
         const val CURRENT = "current"
         const val UNDO = "undo"
         const val UNDO_AT = "undo_at"
+        const val HIDDEN = "hidden"
         const val UNDO_MS = 24L * 60 * 60 * 1000
         fun isFresh(at: Long, now: Long) = now - at in 0..UNDO_MS
     }

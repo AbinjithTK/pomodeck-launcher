@@ -402,7 +402,7 @@ fun EditHome(
                         if (page == 0) Clock()
                         val top = if (page == 0) ClockHeight else 0.dp
                         items.forEachIndexed { i, app ->
-                            androidx.compose.runtime.key(app.component.flattenToString()) {
+                            androidx.compose.runtime.key(app.key) {
                                 val target = with(density) { IntOffset((cellW * (i % cols)).roundToPx(), (top + HomeCell * (i / cols)).roundToPx()) }
                                 val at by animateIntOffsetAsState(
                                     target, if (still) snap() else spring(stiffness = Spring.StiffnessMediumLow), label = "slot",
