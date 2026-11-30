@@ -185,8 +185,3 @@ fun Modifier.ghostNudge(field: GhostField, page: Int, col: Int, row: Int, cellW:
     }
     return this.graphicsLayer { translationX = nx.value * density; translationY = ny.value * density }
 }
-
-/** Words Pomo says about haunting. */
-object HauntCopy {
-    fun on(label: String) = "$label is haunted now. Tap it and see. The ghost moves after the first tap, so aim again. Long-press opens it straight away."
-}

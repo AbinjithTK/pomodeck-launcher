@@ -23,6 +23,7 @@ class MainActivity : ComponentActivity() {
     private val chatVm: com.ajstudio.pomodecklauncher.chat.ChatViewModel by viewModels()
     private val limitsVm: com.ajstudio.pomodecklauncher.ui.LimitsViewModel by viewModels()
     private val widgetsVm: com.ajstudio.pomodecklauncher.ui.WidgetsViewModel by viewModels()
+    private val usageVm: com.ajstudio.pomodecklauncher.ui.UsageViewModel by viewModels()
 
     private var openChatRoute: ((com.ajstudio.pomodecklauncher.overlay.ChatRoute) -> Unit)? = null
     private var pendingRoute: com.ajstudio.pomodecklauncher.overlay.ChatRoute? = null
@@ -120,9 +121,9 @@ class MainActivity : ComponentActivity() {
                 // The chat can move apps, change the goal or start a task: show them.
                 vm.refreshApps(); vm.reloadGoal(); vm.runTasks()
             })
-            if (insightOpen) com.ajstudio.pomodecklauncher.ui.InsightScreen(limitsVm, onClose = { insightOpen = false })
+            if (insightOpen) com.ajstudio.pomodecklauncher.ui.UsageScreen(usageVm, limitsVm, isHaunted = vm::isHaunted, onHaunt = vm::hauntFromUsage, onClose = { insightOpen = false })
             pause?.let { (app, r) ->
-                com.ajstudio.pomodecklauncher.ui.PauseScreen(app.label, r.usedMin, r.limitMin,
+                com.ajstudio.pomodecklauncher.ui.PauseScreen(app.label, r.usedMin, r.limitMin, app.component.packageName,
                     onOpenAnyway = { pause = null; Apps.launch(this@MainActivity, app) },
                     onNotNow = { pause = null })
             }

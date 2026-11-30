@@ -2,8 +2,13 @@ package com.ajstudio.pomodecklauncher.domain
 
 import java.time.ZoneId
 
-/** One time-waste pattern found in local usage. [line] is one warm sentence that asks. */
-data class WasteHit(val rule: String, val pkg: String?, val line: String)
+/**
+ * One time-waste pattern found in local usage. It carries the real numbers as [facts], not a sentence:
+ * Pomo words it live when it is shown ([LineKind.CHECKIN]); [line] is the plain fact line for when no model can.
+ */
+data class WasteHit(val rule: String, val pkg: String?, val facts: Map<String, String>) {
+    val line: String get() = FactLines.of(LineKind.CHECKIN, facts + ("rule" to rule)).orEmpty()
+}
 
 /**
  * Time-waste rules. Each rule is a pure function of sessions, the clock and app roles: no Android,
@@ -22,13 +27,8 @@ object TimeWaste {
 
     private fun ok(pkg: String, role: (String) -> AppRole) = flaggable(role(pkg)) && !isLauncher(pkg)
 
-    /** The app's label, or "an app" when there is none (never a raw package name). */
-    private fun name(pkg: String, label: (String) -> String): String {
-        val l = label(pkg).trim()
-        return if (l.isEmpty() || l == pkg || (!l.contains(' ') && l.count { it == '.' } >= 1 && l.all { it.isLowerCase() || it.isDigit() || it == '.' || it == '_' })) "an app" else l
-    }
+    private fun name(pkg: String, label: (String) -> String) = AppName.clean(label(pkg), pkg)
 
-    private fun cap(s: String) = s.replaceFirstChar { it.uppercase() }
     private fun mins(ms: Long) = ((ms + 30_000) / 60_000).coerceAtLeast(1)
 
     /** Long time in one app between [fromHour] and [toHour] within the last [lookMs]. */
@@ -42,7 +42,7 @@ object TimeWaste {
             .mapValues { (_, l) -> Analytics.lateNightMs(l.map { if (it.start >= from) it else it.copy(start = from) }, zone, fromHour, toHour) }
             .maxByOrNull { it.value } ?: return null
         if (best.value < minMs) return null
-        return WasteHit(LATE_NIGHT, best.key, "It's late and ${name(best.key, label)} has had about ${mins(best.value)} minutes tonight. Want to call it a night?")
+        return WasteHit(LATE_NIGHT, best.key, mapOf("label" to name(best.key, label), "min" to mins(best.value).toString()))
     }
 
     /** The same app opened [minOpens] or more times with gaps under [windowMs], recently. */
@@ -52,7 +52,7 @@ object TimeWaste {
     ): WasteHit? {
         val recent = sessions.filter { it.start > now - lookMs && ok(it.pkg, role) }
         val (pkg, n) = Analytics.bursts(recent, windowMs, minOpens).maxByOrNull { it.second } ?: return null
-        return WasteHit(REOPEN, pkg, "You've opened ${name(pkg, label)} $n times in a short while. Looking for something in particular?")
+        return WasteHit(REOPEN, pkg, mapOf("label" to name(pkg, label), "n" to n.toString()))
     }
 
     /** One session of [minMs] or more that started within [lookMs]. */
@@ -62,7 +62,7 @@ object TimeWaste {
     ): WasteHit? {
         val s = sessions.filter { it.start > now - lookMs && it.durationMs >= minMs && ok(it.pkg, role) }
             .maxByOrNull { it.durationMs } ?: return null
-        return WasteHit(LONG_SESSION, s.pkg, "${cap(name(s.pkg, label))} has been open about ${mins(s.durationMs)} minutes in one go. Fancy a stretch?")
+        return WasteHit(LONG_SESSION, s.pkg, mapOf("label" to name(s.pkg, label), "min" to mins(s.durationMs).toString()))
     }
 
     /** Today's flaggable time is at least [factor] times the average of the earlier 7 days, and [minExtraMs] more. */
@@ -78,7 +78,7 @@ object TimeWaste {
         val avg = earlier.values.sum() / earlier.size
         val todayMs = perDay[today] ?: return null
         if (todayMs < avg * factor || todayMs - avg < minExtraMs) return null
-        return WasteHit(HEAVY_DAY, null, "Phone time is well above your usual today, about ${mins(todayMs)} minutes against ${mins(avg)}. Want a short break?")
+        return WasteHit(HEAVY_DAY, null, mapOf("min" to mins(todayMs).toString(), "avg" to mins(avg).toString()))
     }
 
     /** Every rule that fires, most pressing first. */

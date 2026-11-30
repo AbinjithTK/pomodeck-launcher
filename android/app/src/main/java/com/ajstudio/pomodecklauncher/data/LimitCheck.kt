@@ -71,7 +71,7 @@ object LimitNotifier {
             val public = NotificationCompat.Builder(c, CHANNEL).setSmallIcon(R.drawable.ic_launcher_fg)
                 .setContentTitle(LimitCopy.PUBLIC_NOTE).build()
             val note = NotificationCompat.Builder(c, CHANNEL).setSmallIcon(R.drawable.ic_launcher_fg)
-                .setContentTitle("Pomo").setContentText(LimitCopy.noteText(label, d.usedMin))
+                .setContentTitle("Pomo").setContentText(LimitCopy.noteText(label, d.usedMin, d.limitMin))
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setPublicVersion(public)
                 .setPriority(NotificationCompat.PRIORITY_LOW).setContentIntent(open).setAutoCancel(true).build()
             nm.notify(("limit." + d.pkg).hashCode(), note)

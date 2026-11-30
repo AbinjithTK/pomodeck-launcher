@@ -15,7 +15,8 @@ object LayoutSuggest {
     }
 
     data class Suggestion<T>(val grid: List<T>, val moves: List<Move>) {
-        val text get() = "Want a calmer page 1? " + moves.joinToString(" ") { it.words }
+        /** The moves in plain words. Pomo's own sentence about them is written live ([com.ajstudio.pomodecklauncher.domain.LineKind.LAYOUT]). */
+        val text get() = moves.joinToString(" ") { it.words }
     }
 
     /** A time sink needs this much use in the window (a week) to be worth moving. */

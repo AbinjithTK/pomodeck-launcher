@@ -8,7 +8,6 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
-import com.ajstudio.pomodecklauncher.ai.HybridAi
 import com.ajstudio.pomodecklauncher.data.Apps
 import com.ajstudio.pomodecklauncher.data.Ghosts
 import com.ajstudio.pomodecklauncher.data.SqliteUsageStore
@@ -16,8 +15,6 @@ import com.ajstudio.pomodecklauncher.data.UsageIngestor
 import com.ajstudio.pomodecklauncher.domain.AgentContext
 import com.ajstudio.pomodecklauncher.domain.LearnSwitch
 import com.ajstudio.pomodecklauncher.domain.Orchestrator
-import com.ajstudio.pomodecklauncher.domain.Recall
-import com.ajstudio.pomodecklauncher.domain.Route
 import com.ajstudio.pomodecklauncher.domain.RoleModel
 import java.time.ZoneId
 import java.util.concurrent.TimeUnit
@@ -51,9 +48,8 @@ object AgentRunner {
             ghostCount = Ghosts.find(c, apps.filter { it.component.packageName !in dock }).size,
             memory = if (LearnSwitch.isOn(store::meta)) store else null,
         )
-        val phrase: (suspend (com.ajstudio.pomodecklauncher.domain.Insight) -> String?)? =
-            if (foreground) { i -> HybridAi.phraseOnDevice(i.text, Recall.pick(store.all(), i.text, Route.ON_DEVICE_ONLY)) } else null
-        return Orchestrator().run(ctx, phrase)
+        // No model runs here. The home screen writes the line live from the insight's facts when it shows it.
+        return Orchestrator().run(ctx, null)
     }
 
     internal fun categories(c: Context, pkgs: Set<String>): Map<String, String> {

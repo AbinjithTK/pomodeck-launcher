@@ -56,19 +56,19 @@ object CheckIns {
         val hit = CheckIn.pick(hits, { store.meta(CheckIn.lastKey(it)) }, now) ?: return null
 
         store.setMeta(CheckIn.lastKey(hit.rule), now.toString())
-        val q = CheckIn.add(CheckIn.decode(store.meta(CheckIn.KEY_QUEUE)), QueuedLine(now, hit.rule, hit.line))
+        val q = CheckIn.add(CheckIn.decode(store.meta(CheckIn.KEY_QUEUE)), QueuedLine(now, hit.rule, hit.facts))
         store.setMeta(CheckIn.KEY_QUEUE, CheckIn.encode(q))
         if (TaskNotifier.canNotify(c, store)) post(c, hit.line)
         return null
     }
 
     /** The next waiting line for the speech bubble, or null. Empty when the switch is off. Call off the main thread. */
-    fun take(c: Context, now: Long = System.currentTimeMillis()): String? {
+    fun take(c: Context, now: Long = System.currentTimeMillis()): QueuedLine? {
         val store = SqliteUsageStore.get(c)
         if (!CheckIn.isOn(store::meta)) return null
         val (line, rest) = CheckIn.take(CheckIn.decode(store.meta(CheckIn.KEY_QUEUE)), now)
         store.setMeta(CheckIn.KEY_QUEUE, CheckIn.encode(rest))
-        return line?.text
+        return line
     }
 
     fun clear(store: SqliteUsageStore) = store.setMeta(CheckIn.KEY_QUEUE, "")

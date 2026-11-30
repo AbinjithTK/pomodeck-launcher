@@ -95,23 +95,19 @@ class SpeechQueue {
         items.values.mapNotNull { s -> s.ttlMs?.let { s.at + it } }.filter { it > now }.minOrNull()
 }
 
-/** Pomo's own words for haunted and ghost apps. Warm, short, asks rather than orders. */
-object HauntLines {
-    private val first = listOf("Boo. Sure about this one?", "Not so fast.", "Hmm, again?")
-    private val second = listOf("Last try. Still want it?", "One more tap and it's yours.", "Okay, okay. Once more?")
-
-    fun dodge(n: Int, seed: Int): String = (if (n <= 1) first else second)[Math.floorMod(seed, 3)]
-
-    fun opened(label: String) = "Fine, here's $label. See you soon."
-
-    fun gaveUp(label: String) = "You let $label go. Nice."
-
+/**
+ * Plain function text for the haunt prompts. It shows at once so the buttons make sense; Pomo's own sentence
+ * is written live ([LineKind.HAUNT_OFFER] and friends) and replaces it when one arrives.
+ */
+object HauntBase {
+    fun offer(label: String) = "Haunt $label?"
+    fun haunted(label: String) = "$label is haunted."
     fun resting(label: String, msLeft: Long): String {
         val min = ((msLeft + 59_999) / 60_000).coerceAtLeast(1)
-        return "$label is resting for $min more min. Open it anyway?"
+        return "$label is resting for $min more min."
     }
-
-    fun offerHaunt(label: String) = "Haunt $label? It will slip away from your finger before it opens."
-
-    fun haunted(label: String) = "$label is haunted. Want to open it now, or let it be?"
+    fun minLeft(msLeft: Long) = ((msLeft + 59_999) / 60_000).coerceAtLeast(1)
+    fun on(label: String) = "Haunting is on for $label."
+    fun off(label: String) = "Haunting is off for $label."
+    fun ghost(label: String) = "Bring back $label?"
 }

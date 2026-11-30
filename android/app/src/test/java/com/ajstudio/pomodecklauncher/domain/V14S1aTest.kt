@@ -1,7 +1,6 @@
 package com.ajstudio.pomodecklauncher.domain
 
 import androidx.compose.ui.unit.dp
-import com.ajstudio.pomodecklauncher.ui.HauntCopy
 import com.ajstudio.pomodecklauncher.ui.Tokens
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -37,10 +36,11 @@ class V14S1aTest {
         assertTrue(PrivacyCopy.DELETE_WARNING.contains("chats") && PrivacyCopy.DELETE_WARNING.contains("limits"))
     }
 
-    /** m6: the haunt line warns that the ghost moves after the first tap. */
-    @Test fun `haunt line mentions the ghost moves`() {
-        assertTrue(HauntCopy.on("Maps").contains("moves"))
-        assertFalse(HauntCopy.on("Maps").contains("\u2014"))
+    /** The haunt line is written live now, so delete everything also clears what live lines kept. */
+    @Test fun `delete all clears live line keys`() {
+        val u = InMemoryStore(); u.setMeta("live.recent", "x"); u.setMeta("live.snap", "1|a")
+        DeleteAll.run(InMemoryMemoryStore(), u, InMemoryHelperStore(), InMemoryTaskStore())
+        assertNull(u.meta("live.recent")); assertNull(u.meta("live.snap"))
     }
 
     @Test fun `tokens match the research sheet`() {

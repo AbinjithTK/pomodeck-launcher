@@ -25,7 +25,7 @@ class LayoutSuggestTest {
         val s = propose(usage = mapOf("feed" to 5 * hour, "work" to 2 * hour))!!
         assertEquals(listOf("a", "b", "c", "work", "d", "e", "f", "g", "feed"), s.grid)
         assertEquals(listOf("Move WORK from page 2 to page 1.", "Move G from page 3 to page 2.", "Move FEED from page 1 to page 3."), s.moves.map { it.words })
-        assertTrue(s.text.startsWith("Want a calmer page 1? Move WORK from page 2 to page 1."))
+        assertTrue(s.text.startsWith("Move WORK from page 2 to page 1."))
         assertFalse(s.text.contains('\u2014') || s.text.contains("->") || s.text.contains('\u2192'))
     }
 

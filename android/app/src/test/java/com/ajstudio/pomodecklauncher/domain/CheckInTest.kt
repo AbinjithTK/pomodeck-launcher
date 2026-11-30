@@ -18,7 +18,7 @@ class CheckInTest {
         val hit = TimeWaste.lateNightScroll(listOf(s("feed", at(29, 23, 5), 40 * MIN)), now, UTC, role, label)
         assertNotNull(hit)
         assertEquals("feed", hit!!.pkg)
-        assertTrue(hit.line.contains("Feed") && hit.line.endsWith("?"))
+        assertTrue(hit.line.contains("Feed") && hit.line.contains("min tonight") && !hit.line.contains("?"))
     }
 
     @Test fun `late night scroll ignores daytime, short use and focus apps`() {
@@ -57,7 +57,7 @@ class CheckInTest {
         val ses = listOf(s("feed", at(29, 23, 0), 50 * MIN)) + (22..28).map { s("feed", at(it, 10), 30 * MIN) }
         val hits = TimeWaste.evaluate(ses, now, UTC, role, label)
         assertTrue(hits.size >= 2)
-        for (h in hits) assertTrue(h.line, !h.line.contains('\u2014') && !h.line.contains("->") && !h.line.contains('\u2192') && h.line.endsWith("?"))
+        for (h in hits) assertTrue(h.line, h.line.isNotBlank() && !h.line.contains('\u2014') && !h.line.contains("->") && !h.line.contains('\u2192') && !h.line.contains("?"))
     }
 
     // --- check-in policy ---
@@ -83,7 +83,7 @@ class CheckInTest {
     }
 
     @Test fun `a rule cools down for six hours`() {
-        val hit = WasteHit(TimeWaste.REOPEN, "feed", "x?")
+        val hit = WasteHit(TimeWaste.REOPEN, "feed", mapOf("label" to "Feed", "n" to "4"))
         val now = at(29, 12)
         assertNull(CheckIn.pick(listOf(hit), { (now - 2 * HOUR).toString() }, now))
         assertEquals(hit, CheckIn.pick(listOf(hit), { (now - 7 * HOUR).toString() }, now))
@@ -92,16 +92,16 @@ class CheckInTest {
     @Test fun `queue keeps one per rule, three at most, drops old lines and round trips`() {
         val now = at(29, 12)
         var q = emptyList<QueuedLine>()
-        q = CheckIn.add(q, QueuedLine(now - 30 * HOUR, "old", "gone"))
-        q = CheckIn.add(q, QueuedLine(now, "a", "one\ttab"))
-        q = CheckIn.add(q, QueuedLine(now + 1, "a", "newer a"))
-        q = CheckIn.add(q, QueuedLine(now + 2, "b", "b"))
-        q = CheckIn.add(q, QueuedLine(now + 3, "c", "c"))
-        q = CheckIn.add(q, QueuedLine(now + 4, "d", "d"))
+        q = CheckIn.add(q, QueuedLine(now - 30 * HOUR, "old", mapOf("k" to "gone")))
+        q = CheckIn.add(q, QueuedLine(now, "a", mapOf("k" to "one")))
+        q = CheckIn.add(q, QueuedLine(now + 1, "a", mapOf("k" to "newer a")))
+        q = CheckIn.add(q, QueuedLine(now + 2, "b", mapOf("k" to "b")))
+        q = CheckIn.add(q, QueuedLine(now + 3, "c", mapOf("k" to "c")))
+        q = CheckIn.add(q, QueuedLine(now + 4, "d", mapOf("k" to "d")))
         assertEquals(listOf("b", "c", "d"), q.map { it.rule })
         assertEquals(q, CheckIn.decode(CheckIn.encode(q)))
         val (first, rest) = CheckIn.take(q, now + 5)
-        assertEquals("b", first?.text)
+        assertEquals("b", first?.rule)
         assertEquals(2, rest.size)
         assertNull(CheckIn.take(q, now + 30 * HOUR).first)
     }

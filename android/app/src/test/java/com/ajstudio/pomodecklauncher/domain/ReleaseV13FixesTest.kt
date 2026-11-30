@@ -21,7 +21,7 @@ class ReleaseV13FixesTest {
         val now = 10_000 * min
         val s = listOf(Session("com.example.mystery", now - 60 * min, now - 5 * min))
         val hit = TimeWaste.longSession(s, now, { AppRole.NEUTRAL }, { it })!!
-        assertTrue(hit.line, hit.line.startsWith("An app has been open"))
+        assertTrue(hit.line, hit.line.startsWith("An app: open about"))
         assertFalse(hit.line.contains("com.example"))
     }
 
@@ -36,7 +36,7 @@ class ReleaseV13FixesTest {
         val now = 10_000 * min
         val s = listOf(Session("com.example.video", now - 60 * min, now - 5 * min))
         val hit = TimeWaste.longSession(s, now, { AppRole.NEUTRAL }, { "Videos" })!!
-        assertTrue(hit.line.startsWith("Videos has been open"))
+        assertTrue(hit.line.startsWith("Videos: open about"))
     }
 
     // m3

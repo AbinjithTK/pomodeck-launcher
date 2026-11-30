@@ -3,6 +3,8 @@ package com.ajstudio.pomodecklauncher.ai
 import com.ajstudio.pomodecklauncher.chat.ChatPrompts
 import com.ajstudio.pomodecklauncher.chat.ToolCall
 import com.ajstudio.pomodecklauncher.chat.ToolRegistry
+import com.ajstudio.pomodecklauncher.domain.CloudPrompt
+import com.ajstudio.pomodecklauncher.domain.DevicePrompt
 import com.ajstudio.pomodecklauncher.domain.Warm
 import com.ajstudio.pomodecklauncher.widget.BuildCfg
 import com.ajstudio.pomodecklauncher.widget.BuildFail
@@ -107,13 +109,38 @@ object HybridAi {
         } catch (e: Exception) { ToolReply(null, "", Source.NONE, Warm.CANT_REACH) }
     }
 
-    /** Rewords an insight in Pomo's voice on the phone. Null if there is no on-device model. */
-    suspend fun phraseOnDevice(fact: String, remembered: String = ""): String? {
+    /**
+     * One live line on the phone. The only call that takes a [DevicePrompt], so a prompt with usage in it cannot reach the cloud.
+     * Null when there is no on-device model, the prompt is too long for it, or the answer did not really come from the phone.
+     * shortcut: no output token cap on the device model (the prompt asks for one short sentence and the reply is length-checked); add one if the SDK accepts it for ONLY_ON_DEVICE.
+     */
+    suspend fun lineDevice(p: DevicePrompt, maxTokens: Int): String? {
         if (!configured) return null
+        if (!AiConfig.routing.fitsOnDevice(p.text)) return null
         return try {
-            val r = deviceOnly.generateContent(Pomo.rephrasePrompt(fact, remembered))
-            if (sourceOf(r.inferenceSource) != Source.ON_DEVICE) null else r.text?.trim()?.takeIf { it.length in 8..220 }
-        } catch (e: Exception) { null }
+            val r = deviceOnly.generateContent(p.text)
+            if (sourceOf(r.inferenceSource) != Source.ON_DEVICE) null else r.text?.trim()
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }
+    }
+
+    private val lineCloudModels = HashMap<Int, GenerativeModel>()
+
+    /** One live line from the cloud. Takes a [CloudPrompt], which cannot hold usage. Null when the line job is off or the answer did not come from the cloud. */
+    suspend fun lineCloud(p: CloudPrompt, maxTokens: Int): String? {
+        if (!configured || !AiConfig.routing.allows(Job.LINE)) return null
+        val m = synchronized(lineCloudModels) {
+            lineCloudModels.getOrPut(maxTokens) {
+                Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel(
+                    modelName = AiConfig.routing.cloudModel,
+                    generationConfig = generationConfig { maxOutputTokens = maxTokens },
+                    onDeviceConfig = OnDeviceConfig(mode = InferenceMode.ONLY_IN_CLOUD),
+                )
+            }
+        }
+        return try {
+            val r = m.generateContent(p.text)
+            if (sourceOf(r.inferenceSource) != Source.CLOUD) null else r.text?.trim()
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }
     }
 
     /**

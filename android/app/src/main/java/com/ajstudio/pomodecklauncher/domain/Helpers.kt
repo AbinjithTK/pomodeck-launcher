@@ -61,7 +61,7 @@ object Helpers {
 
     /** What Pomo says when the rule fires. */
     fun line(h: Helper): String = when (h.action) {
-        HelperAction.ASK_REST -> "Want to give ${h.text} a rest? I can make it slip away from your finger before it opens."
+        HelperAction.ASK_REST -> "Give ${h.text} a rest?"
         else -> h.text
     }
 

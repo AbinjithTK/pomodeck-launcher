@@ -66,10 +66,8 @@ object Ghosts {
     private fun keptSet(c: Context): Set<String> = prefs(c).getStringSet("kept", emptySet()) ?: emptySet()
     private fun prefs(c: Context) = c.getSharedPreferences("ghosts", Context.MODE_PRIVATE)
 
-    /** Plain-words line for a ghost, e.g. "Shopping hasn't been opened since October." */
-    fun line(label: String, lastUsed: Long): String {
-        if (lastUsed == 0L) return "$label hasn't been opened in over two months."
-        val month = java.text.SimpleDateFormat("MMMM", java.util.Locale.getDefault()).format(java.util.Date(lastUsed))
-        return "$label hasn't been opened since $month."
-    }
+    /** What a ghost prompt can say: the app name and the month it was last opened. No sentence; Pomo words it live. */
+    fun facts(label: String, lastUsed: Long): Map<String, String> =
+        if (lastUsed == 0L) mapOf("label" to label)
+        else mapOf("label" to label, "month" to java.text.SimpleDateFormat("MMMM", java.util.Locale.getDefault()).format(java.util.Date(lastUsed)))
 }

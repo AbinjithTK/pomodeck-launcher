@@ -52,10 +52,9 @@ class LimitsTest {
         assertEquals(LimitGate.Result.Allow, LimitGate.check(s, true, { error("stats gone") }, maps))
     }
 
-    @Test fun pauseLineAsksAndNeverOrders() {
-        val l = LimitCopy.pauseLine("Maps", 31)
-        assertTrue(l.contains("31 minutes of Maps") && l.endsWith("?"))
-        assertTrue(LimitCopy.pauseLine("Maps", 1).contains("1 minute of"))
+    @Test fun pauseFactLineHasTheRealNumbers() {
+        val l = FactLines.of(LineKind.PAUSE, mapOf("label" to "Maps", "min" to "31", "limit" to "30"))!!
+        assertTrue(l.contains("31 min of Maps") && l.contains("30") && !l.contains("?"))
     }
 
     // --- notifications ---
@@ -73,7 +72,7 @@ class LimitsTest {
     }
 
     @Test fun noticeTextNamesTheAppButPublicTextDoesNot() {
-        assertTrue(LimitCopy.noteText("Maps", 12).contains("Maps"))
+        assertTrue(LimitCopy.noteText("Maps", 12, 10).contains("Maps"))
         assertEquals("Pomo check-in", LimitCopy.PUBLIC_NOTE)
     }
 

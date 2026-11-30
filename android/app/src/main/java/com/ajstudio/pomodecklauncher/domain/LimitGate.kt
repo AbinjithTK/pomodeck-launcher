@@ -31,14 +31,13 @@ object LimitGate {
 
 /** Words for limits. One warm sentence that asks. */
 object LimitCopy {
-    fun pauseLine(label: String, usedMin: Int) =
-        "You've had $usedMin ${if (usedMin == 1) "minute" else "minutes"} of $label today. Want to do something else for a bit?"
-
     fun title(label: String, minutes: Int) = "Limit $label to $minutes min a day"
     const val DETAIL = "When you open it from home after that, I'll ask first. Open anyway is always there."
     const val NEEDS_ACCESS = "To count your time I need Usage access. It stays on this phone."
     const val PUBLIC_NOTE = "Pomo check-in"
-    fun noteText(label: String, usedMin: Int) = "You've used $usedMin min of $label today."
+    /** The notification is written with no model (none runs in the background), so it is the plain fact line. */
+    fun noteText(label: String, usedMin: Int, limitMin: Int) =
+        FactLines.of(LineKind.PAUSE, mapOf("label" to label, "min" to usedMin.toString(), "limit" to limitMin.toString())).orEmpty()
 }
 
 /** One check-in per app per day when a limit is crossed. The day is remembered in the local store's meta. */

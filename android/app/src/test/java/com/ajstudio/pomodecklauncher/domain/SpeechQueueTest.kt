@@ -41,13 +41,12 @@ class SpeechQueueTest {
         assertNull(SpeechQueue().nextExpiry(0))
     }
 
-    @Test fun `haunt lines stay short and plain`() {
-        val lines = (0..2).flatMap { listOf(HauntLines.dodge(1, it), HauntLines.dodge(2, it)) } +
-            HauntLines.resting("Reels", 61_000) + HauntLines.opened("Reels") + HauntLines.gaveUp("Reels")
+    @Test fun `haunt base text is plain function text with no voice`() {
+        val lines = listOf(HauntBase.offer("Reels"), HauntBase.haunted("Reels"), HauntBase.resting("Reels", 61_000), HauntBase.on("Reels"), HauntBase.off("Reels"), HauntBase.ghost("Reels"))
         lines.forEach {
             assertTrue(it, it.length <= 60)
             assertTrue(it, !it.contains('\u2014') && !it.contains("->"))
         }
-        assertEquals("Reels is resting for 2 more min. Open it anyway?", HauntLines.resting("Reels", 61_000))
+        assertEquals("Reels is resting for 2 more min.", HauntBase.resting("Reels", 61_000))
     }
 }

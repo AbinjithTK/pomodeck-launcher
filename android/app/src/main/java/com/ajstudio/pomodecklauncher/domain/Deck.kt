@@ -99,6 +99,7 @@ object DeleteAll {
         layout?.layoutRemove(com.ajstudio.pomodecklauncher.data.LayoutStore.HIDDEN)
         usage.wipe()
         usage.clearMeta("peek.")
+        usage.clearMeta("live.")
         helpers.clearHelpers()
         tasks.clearTasks()
     }

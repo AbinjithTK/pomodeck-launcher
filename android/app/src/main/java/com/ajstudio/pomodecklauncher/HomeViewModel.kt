@@ -47,7 +47,9 @@ import com.ajstudio.pomodecklauncher.domain.LearnSwitch
 import com.ajstudio.pomodecklauncher.domain.LookPrefs
 import com.ajstudio.pomodecklauncher.domain.MemGroup
 import com.ajstudio.pomodecklauncher.domain.MemoryView
-import com.ajstudio.pomodecklauncher.domain.HauntLines
+import com.ajstudio.pomodecklauncher.ai.LiveAi
+import com.ajstudio.pomodecklauncher.domain.HauntBase
+import com.ajstudio.pomodecklauncher.domain.LineKind
 import com.ajstudio.pomodecklauncher.domain.HauntTracker
 import com.ajstudio.pomodecklauncher.domain.Insight
 import com.ajstudio.pomodecklauncher.domain.Kind
@@ -418,13 +420,42 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
         val goal = _state.value.goal
         val mood = if (hour >= 22 || hour < 5) Mood.SLEEPY else Mood.CALM
-        // Say the hand-written line at once, then swap in the model's line if one answers.
-        say(Pomo.localLine(hour, goal), Kind.IDLE, mood = mood, ttlMs = 9_000)
+        // Nothing is said until the AI writes a line. No model and no cloud means a quiet bubble, never a canned sentence.
         viewModelScope.launch {
-            val reply = HybridAi.ask(Pomo.lineFor(hour, cloudMemory(Pomo.partOfDay(hour))), com.ajstudio.pomodecklauncher.ai.Job.LINE)
-            if (reply.error == null && reply.text.isNotBlank()) {
-                say(reply.text, Kind.IDLE, mood = mood, chip = reply.source.label(), ttlMs = 9_000)
-            }
+            val line = LiveAi.line(ctx, LineKind.GREETING) ?: return@launch
+            say(line.text, Kind.IDLE, mood = mood, chip = line.lane.chip, ttlMs = 9_000)
+        }
+    }
+
+    /**
+     * A prompt with buttons. [base] is plain function text and shows at once; Pomo's live line replaces it if one
+     * arrives while this prompt is still the one on screen. The buttons never wait for the model.
+     */
+    private fun livePrompt(
+        kind: LineKind, base: String, buttons: List<SayButton>, mood: Mood, pkg: String, label: String,
+        extra: Map<String, String> = emptyMap(), fills: Map<String, String> = emptyMap(),
+    ) {
+        say(base, Kind.PROMPT, buttons, mood = mood)
+        viewModelScope.launch {
+            val line = LiveAi.line(ctx, kind, mapOf("label" to label) + extra, target = pkg, asked = true, fills = fills, pkg = pkg) {
+                speech.current(System.currentTimeMillis())?.let { it.kind == Kind.PROMPT && it.buttons == buttons } == true
+            } ?: return@launch
+            say(Say(line.text, Kind.PROMPT, System.currentTimeMillis(), buttons, mood, line.lane.chip, null, fromWait = true))
+        }
+    }
+
+    /** A short reaction. Silent unless the AI writes a line within [maxWaitMs]; a late line is dropped. */
+    private fun liveReaction(
+        kind: LineKind, pkg: String, label: String, mood: Mood, ttlMs: Long, maxWaitMs: Long,
+        extra: Map<String, String> = emptyMap(), tapWord: String = "", fallback: String? = null,
+    ) {
+        val started = System.currentTimeMillis()
+        if (fallback != null) say(fallback, Kind.REACTION, mood = mood, ttlMs = ttlMs)
+        viewModelScope.launch {
+            val line = LiveAi.line(ctx, kind, mapOf("label" to label) + extra, target = pkg, tapWord = tapWord, fills = mapOf("{app}" to label), pkg = pkg) {
+                System.currentTimeMillis() - started < maxWaitMs
+            } ?: return@launch
+            say(Say(line.text, Kind.REACTION, System.currentTimeMillis(), emptyList(), mood, line.lane.chip, ttlMs, fromWait = true))
         }
     }
 
@@ -577,23 +608,26 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         val edit = if (fromSearch) null else SayButton("Edit home", SayAction.EditHome)
         val more = SayButton("More", SayAction.More(pkg))
         when {
-            pkg in _state.value.ghosts -> say(
-                Ghosts.line(app.label, _state.value.ghosts[pkg] ?: 0L), Kind.PROMPT,
+            pkg in _state.value.ghosts -> livePrompt(
+                LineKind.GHOST, HauntBase.ghost(app.label),
                 listOf(SayButton("Bring back", SayAction.BringBack(pkg), primary = true),
                     SayButton("Lay to rest", SayAction.LayToRest(pkg)), SayButton("Leave it", SayAction.Dismiss)) + listOfNotNull(home, edit, more),
-                mood = Mood.SPOOKY,
+                Mood.SPOOKY, pkg, app.label, Ghosts.facts(app.label, _state.value.ghosts[pkg] ?: 0L),
             )
-            pkg in _state.value.haunted -> say(
-                HauntLines.haunted(app.label), Kind.PROMPT,
+            pkg in _state.value.haunted -> livePrompt(
+                LineKind.HAUNT_HAUNTED, HauntBase.haunted(app.label),
                 listOf(SayButton("Open now", SayAction.OpenApp(pkg), primary = true),
                     SayButton("Stop haunting", SayAction.Unhaunt(pkg)), SayButton("Cancel", SayAction.Dismiss)) + listOfNotNull(home, edit, more),
-                mood = Mood.SPOOKY,
+                Mood.SPOOKY, pkg, app.label, fills = mapOf("{app}" to app.label),
             )
-            else -> say(
-                HauntLines.offerHaunt(app.label).also { hauntOffer = true }, Kind.PROMPT,
-                listOf(SayButton("Haunt it", SayAction.Haunt(pkg), primary = true), SayButton("Cancel", SayAction.Dismiss)) + listOfNotNull(home, edit, more),
-                mood = Mood.SPOOKY,
-            )
+            else -> {
+                hauntOffer = true
+                livePrompt(
+                    LineKind.HAUNT_OFFER, HauntBase.offer(app.label),
+                    listOf(SayButton("Haunt it", SayAction.Haunt(pkg), primary = true), SayButton("Cancel", SayAction.Dismiss)) + listOfNotNull(home, edit, more),
+                    Mood.SPOOKY, pkg, app.label, fills = mapOf("{app}" to app.label),
+                )
+            }
         }
     }
 
@@ -821,9 +855,12 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             if (_state.value.apps != s.apps || _state.value.editing) return@launch
             withContext(Dispatchers.IO) { com.ajstudio.pomodecklauncher.agents.LayoutPomo.markShown(ctx) }
             layoutIdea = idea
-            say(idea.text, Kind.NOTICE,
-                listOf(SayButton("Apply", SayAction.ApplyLayout, primary = true), SayButton("Not now", SayAction.Dismiss)),
-                mood = Mood.CALM, chip = Source.LOCAL.label())
+            val buttons = listOf(SayButton("Apply", SayAction.ApplyLayout, primary = true), SayButton("Not now", SayAction.Dismiss))
+            // The moves show at once so Apply is never blind; Pomo's live sentence goes in front of them when it arrives.
+            say(idea.text, Kind.NOTICE, buttons, mood = Mood.CALM, chip = "facts")
+            val line = LiveAi.line(ctx, LineKind.LAYOUT, mapOf("moves" to idea.text), target = "layout") { layoutIdea === idea }
+            if (line != null && line.lane != com.ajstudio.pomodecklauncher.domain.Lane.FACTS && layoutIdea === idea)
+                say(Say(line.text + " " + idea.text, Kind.NOTICE, System.currentTimeMillis(), buttons, Mood.CALM, line.lane.chip, null, fromWait = true))
         }
     }
 
@@ -878,18 +915,19 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         val r = tracker.tap(pkg, now)
         when (r) {
             is HauntTracker.Result.Dodge -> {
-                say(HauntLines.dodge(r.n, dodgeSeed++), Kind.REACTION, mood = Mood.SPOOKY, ttlMs = 3_500)
+                liveReaction(LineKind.HAUNT_DODGE, pkg, app.label, Mood.SPOOKY, 3_500, 3_000, mapOf("tap" to r.n.toString()), if (r.n <= 1) "first" else "second")
                 hauntFlee(pkg, fresh = false)
                 // Check back after the tap window: if no third tap came, the user walked away.
                 viewModelScope.launch { delay(8_500); recordGiveUps(System.currentTimeMillis()) }
             }
-            is HauntTracker.Result.Resting -> say(
-                HauntLines.resting(app.label, r.msLeft), Kind.PROMPT,
+            is HauntTracker.Result.Resting -> livePrompt(
+                LineKind.HAUNT_RESTING, HauntBase.resting(app.label, r.msLeft),
                 listOf(SayButton("Open anyway", SayAction.OpenApp(pkg), primary = true), SayButton("Leave it", SayAction.Dismiss)),
-                mood = Mood.SLEEPY,
+                Mood.SLEEPY, pkg, app.label, mapOf("min_left" to HauntBase.minLeft(r.msLeft).toString()),
+                mapOf("{app}" to app.label, "{min}" to HauntBase.minLeft(r.msLeft).toString()),
             )
             HauntTracker.Result.Open -> {
-                say(HauntLines.opened(app.label), Kind.REACTION, mood = Mood.CALM, ttlMs = 2_500)
+                liveReaction(LineKind.HAUNT_OPENED, pkg, app.label, Mood.CALM, 2_500, 1_500)
                 logDodge(pkg, now, true)
                 Apps.launch(ctx, app)
             }
@@ -905,6 +943,13 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             logDodge(pkg, System.currentTimeMillis(), true)
         }
         Apps.launch(ctx, app)
+    }
+
+    fun isHaunted(pkg: String) = pkg in _state.value.haunted
+
+    /** The Haunt it and Stop haunting button on an app page of the usage screen. The same opt-in path as a long-press. */
+    fun hauntFromUsage(pkg: String, on: Boolean) {
+        _state.value.all.firstOrNull { it.component.packageName == pkg }?.let { setHaunted(it, on) }
     }
 
     private fun setHaunted(app: AppEntry, on: Boolean) {
@@ -926,10 +971,9 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         insight = null
         speech.dismiss(Kind.NOTICE)
         _state.value = _state.value.copy(haunted = store.haunted())
-        say(
-            if (on) com.ajstudio.pomodecklauncher.ui.HauntCopy.on(app.label)
-            else "${app.label} is back to normal.",
-            Kind.REACTION, mood = if (on) Mood.SPOOKY else Mood.HAPPY, ttlMs = 5_000,
+        liveReaction(
+            if (on) LineKind.HAUNT_ON else LineKind.HAUNT_OFF, pkg, app.label, if (on) Mood.SPOOKY else Mood.HAPPY, 5_000, 4_000,
+            fallback = if (on) HauntBase.on(app.label) else HauntBase.off(app.label),
         )
     }
 
@@ -1030,7 +1074,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         if (gone.isEmpty()) return
         gone.forEach { logDodge(it, now, false) }
         val label = _state.value.all.firstOrNull { it.component.packageName == gone.first() }?.label ?: return
-        say(HauntLines.gaveUp(label), Kind.REACTION, mood = Mood.HAPPY, ttlMs = 4_000)
+        liveReaction(LineKind.HAUNT_GAVE_UP, gone.first(), label, Mood.HAPPY, 4_000, 3_500)
     }
 
     // --- Look ---
@@ -1143,9 +1187,10 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
 
     /** A line queued by a background check-in, said once the next time home is shown. */
     private fun sayQueuedCheckin() = viewModelScope.launch {
-        val line = withContext(Dispatchers.IO) { com.ajstudio.pomodecklauncher.data.CheckIns.take(ctx) } ?: return@launch
-        say(line, Kind.REACTION, listOf(SayButton("Got it", SayAction.Dismiss, primary = true)),
-            mood = Mood.CALM, chip = Source.LOCAL.label(), ttlMs = 20_000)
+        val q = withContext(Dispatchers.IO) { com.ajstudio.pomodecklauncher.data.CheckIns.take(ctx) } ?: return@launch
+        val line = LiveAi.line(ctx, LineKind.CHECKIN, q.facts + ("rule" to q.rule), target = q.rule) ?: return@launch
+        say(line.text, Kind.REACTION, listOf(SayButton("Got it", SayAction.Dismiss, primary = true)),
+            mood = Mood.CALM, chip = line.lane.chip, ttlMs = 20_000)
     }
 
     // Floating Pomo (overlay/). Off until the person turns it on.
@@ -1164,7 +1209,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
 
     fun deleteAll() {
         viewModelScope.launch {
-            withContext(Dispatchers.IO) { DeleteAll.run(store, store, store, store, store); _state.value = _state.value.copy(hidden = emptySet(), launches = emptyMap()); Ghosts.forgetKept(ctx)
+            withContext(Dispatchers.IO) { DeleteAll.run(store, store, store, store, store); LiveAi.forget(ctx); _state.value = _state.value.copy(hidden = emptySet(), launches = emptyMap()); Ghosts.forgetKept(ctx)
             // Widget builds: stop the jobs and clear the day's build count (the widget tables are wiped with the rest).
             com.ajstudio.pomodecklauncher.data.WidgetBuilds.cancelAll(ctx); store.clearMeta("w.")
             // Connections: stop the refresh jobs and forget every saved key (the connector rows went with the widget tables).
@@ -1303,9 +1348,9 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             when (h.action) {
                 HelperAction.SAY -> say(Helpers.line(h), Kind.REACTION, mood = Mood.CALM, ttlMs = 12_000)
                 HelperAction.CARD -> say(Helpers.line(h), Kind.REACTION, listOf(SayButton("Got it", SayAction.Dismiss, primary = true)), mood = Mood.CALM)
-                HelperAction.ASK_REST -> say(Helpers.line(h), Kind.PROMPT,
+                HelperAction.ASK_REST -> livePrompt(LineKind.HELPER_REST, Helpers.line(h),
                     listOf(SayButton("Give it a rest", SayAction.Haunt(h.pkg.orEmpty()), primary = true), SayButton("Not now", SayAction.Dismiss)),
-                    mood = Mood.SLEEPY)
+                    Mood.SLEEPY, h.pkg.orEmpty(), h.text, fills = mapOf("{app}" to h.text))
             }
         }
         scheduleHelpers()
@@ -1326,7 +1371,10 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 is SuggestedAction.Haunt -> listOf(SayButton("Haunt it", SayAction.ApplyInsight, primary = true), SayButton("Not now", SayAction.Dismiss))
                 else -> listOf(SayButton("Got it", SayAction.ApplyInsight))
             }
-            say(i.text, Kind.NOTICE, buttons, mood = Mood.CALM, chip = Source.LOCAL.label())
+            // The insight's own text is the plain fact line; the live line replaces it when the AI writes one.
+            val line = LiveAi.line(ctx, LineKind.INSIGHT, i.facts + ("text" to i.text), target = i.key) { insight === i }
+            if (insight !== i) return@launch
+            say(line?.text ?: i.text, Kind.NOTICE, buttons, mood = Mood.CALM, chip = line?.lane?.chip ?: "facts")
         }
     }
 

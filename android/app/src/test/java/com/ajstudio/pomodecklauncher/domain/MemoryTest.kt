@@ -84,7 +84,7 @@ class MemoryTest {
 
     @Test fun `cloud prompts built by Pomo never carry notes or facts`() {
         val s = store()
-        val line = Pomo.lineFor(20, Recall.pick(s.all(), "evening", Route.CLOUD_POSSIBLE))
+        val line = CloudPromptBuilder.build(CloudContext(LineKind.GREETING, "evening", "weekday", Recall.pick(s.all(), "evening", Route.CLOUD_POSSIBLE))).text
         val ask = Pomo.askPrompt("what about the scarf?", Recall.pick(s.all(), "what about the scarf?", Route.CLOUD_POSSIBLE))
         for (p in listOf(line, ask)) { assertTrue(p.contains("physics exam")); assertFalse(p.contains("blue scarf")); assertFalse(p.contains("8 PM")) }
     }
@@ -112,6 +112,6 @@ class MemoryTest {
     @Test fun `empty memory gives empty recall and the no-goal line`() {
         val out = Recall.pick(emptyList(), "hi", Route.ON_DEVICE_ONLY)
         assertEquals("", out)
-        assertTrue(Pomo.lineFor(9, out).contains("has not set a goal"))
+        assertTrue(CloudPromptBuilder.build(CloudContext(LineKind.GREETING, "morning", "weekday", out)).text.contains("has not set a goal"))
     }
 }

@@ -2,8 +2,8 @@ package com.ajstudio.pomodecklauncher.domain
 
 import java.time.ZoneId
 
-/** A short Pomo line waiting for the next time home is shown. */
-data class QueuedLine(val at: Long, val rule: String, val text: String)
+/** A check-in waiting for the next time home is shown. It holds the facts (rule, app name, numbers), never a sentence: the line is written when it is said. */
+data class QueuedLine(val at: Long, val rule: String, val facts: Map<String, String>)
 
 /**
  * Rules for background check-ins. Pure: the worker passes in what it read. No model runs in the
@@ -46,11 +46,22 @@ object CheckIn {
     /** The first hit whose rule is not cooling down, or null. */
     fun pick(hits: List<WasteHit>, last: (String) -> String?, now: Long): WasteHit? = hits.firstOrNull { cooledDown(last(it.rule), now) }
 
-    fun encode(q: List<QueuedLine>) = q.joinToString("\n") { "${it.at}\t${it.rule}\t${it.text.replace(Regex("[\\t\\n]"), " ")}" }
+    private fun clean(s: String) = s.replace(Regex("[\\t\\n;=]"), " ")
 
+    /** One row per line: time, rule, then k=v pairs joined by semicolons. */
+    fun encode(q: List<QueuedLine>) = q.joinToString("\n") { l ->
+        "${l.at}\t${l.rule}\t" + l.facts.entries.joinToString(";") { "${clean(it.key)}=${clean(it.value)}" }
+    }
+
+    /** A row written before facts existed holds a sentence; it is kept once as the "text" fact and said as a plain line. */
     fun decode(s: String?): List<QueuedLine> = s.orEmpty().lines().mapNotNull { l ->
         val p = l.split("\t", limit = 3)
-        if (p.size == 3) p[0].toLongOrNull()?.let { QueuedLine(it, p[1], p[2]) } else null
+        if (p.size != 3) return@mapNotNull null
+        val at = p[0].toLongOrNull() ?: return@mapNotNull null
+        val facts = if (p[2].isNotEmpty() && p[2].split(";").all { it.count { c -> c == '=' } == 1 }) {
+            p[2].split(";").associate { kv -> kv.substringBefore('=') to kv.substringAfter('=') }
+        } else mapOf("text" to p[2])
+        QueuedLine(at, p[1], facts)
     }
 
     fun live(q: List<QueuedLine>, now: Long) = q.filter { now - it.at < LINE_LIFE_MS }

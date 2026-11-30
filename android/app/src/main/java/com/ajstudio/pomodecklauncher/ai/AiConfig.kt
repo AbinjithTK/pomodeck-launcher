@@ -2,6 +2,7 @@ package com.ajstudio.pomodecklauncher.ai
 
 import android.util.Log
 import com.ajstudio.pomodecklauncher.BuildConfig
+import com.ajstudio.pomodecklauncher.domain.LiveCfg
 import com.ajstudio.pomodecklauncher.widget.BuildCfg
 import com.google.firebase.Firebase
 import com.google.firebase.remoteconfig.FirebaseRemoteConfig
@@ -63,6 +64,10 @@ object AiConfig {
     @Volatile var build: BuildCfg = BuildCfg.of("", 0, -1, -1, 0, BuildConfig.CLOUD_MODEL)
         private set
 
+    /** Live line limits. Defaults in code; the cloud lane for haunt lines stays off until Remote Config turns it on. */
+    @Volatile var live: LiveCfg = LiveCfg()
+        private set
+
     /** Starts one fetch in the background. Never blocks and never throws; any failure leaves the defaults. */
     fun start() {
         runCatching {
@@ -81,6 +86,12 @@ object AiConfig {
                 Routing.KEY_W_CAP to BuildCfg.DEFAULT_CAP.toLong(),
                 Routing.KEY_W_BYTES to BuildCfg.DEFAULT_BYTES.toLong(),
                 Routing.KEY_W_SCHEMA to false,
+                LiveCfg.KEY_ON to true,
+                LiveCfg.KEY_DEVICE_CAP to 60L,
+                LiveCfg.KEY_CLOUD_CAP to 20L,
+                LiveCfg.KEY_DEVICE_MS to 8000L,
+                LiveCfg.KEY_CLOUD_MS to 8000L,
+                LiveCfg.KEY_HAUNT_CLOUD to false,
             )).addOnCompleteListener { read(rc) } // last activated values, if any
             rc.fetchAndActivate().addOnCompleteListener { t ->
                 if (t.isSuccessful) read(rc) else Log.i("AiConfig", "Remote Config fetch failed, keeping defaults")
@@ -94,6 +105,8 @@ object AiConfig {
                 rc.getString(Routing.KEY_CLOUD_JOBS), BuildConfig.CLOUD_MODEL)
             build = BuildCfg.of(rc.getString(Routing.KEY_W_MODEL).ifBlank { routing.cloudModel }, rc.getLong(Routing.KEY_W_TOKENS), rc.getLong(Routing.KEY_W_REPAIR),
                 rc.getLong(Routing.KEY_W_CAP), rc.getLong(Routing.KEY_W_BYTES), routing.cloudModel, rc.getBoolean(Routing.KEY_W_SCHEMA))
+            live = LiveCfg.of(rc.getBoolean(LiveCfg.KEY_ON), rc.getLong(LiveCfg.KEY_DEVICE_CAP), rc.getLong(LiveCfg.KEY_CLOUD_CAP),
+                rc.getLong(LiveCfg.KEY_DEVICE_MS), rc.getLong(LiveCfg.KEY_CLOUD_MS), rc.getBoolean(LiveCfg.KEY_HAUNT_CLOUD))
         }
     }
 }
