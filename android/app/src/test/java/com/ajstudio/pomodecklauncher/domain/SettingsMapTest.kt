@@ -13,7 +13,7 @@ class SettingsMapTest {
         assertEquals("duplicate ids", ids.size, ids.toSet().size)
         assertTrue("missing: ${SettingsMap.OLD_IDS - ids.toSet()}", ids.containsAll(SettingsMap.OLD_IDS))
         assertEquals("only Version is new", listOf("version"), ids - SettingsMap.OLD_IDS.toSet())
-        assertEquals(30, SettingsMap.OLD_IDS.size)
+        assertEquals(35, SettingsMap.OLD_IDS.size)
         assertTrue("live voice moved to chat", "live" !in ids)
     }
 

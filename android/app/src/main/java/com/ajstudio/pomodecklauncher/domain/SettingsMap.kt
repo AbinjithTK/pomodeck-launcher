@@ -25,19 +25,24 @@ object SettingsMap {
 
     /** The old controls (docs/design/v16-simple-ui.md, 3.1). The new Version row is not in this list. */
     val OLD_IDS = listOf(
-        "home_app", "icons", "columns", "hidden", "backup",
+        "home_app", "layout", "section_cap", "icons", "columns", "hidden", "backup", "show_clock", "show_date",
         "pomo_name", "pomo_side", "overlay", "speak", "checkins", "learn", "memory", "helpers",
-        "tasks", "limits", "usage_page", "haunt_status", "haunt_off", "ghosts", "halloween",
+        "tasks", "limits", "usage_page", "notif", "haunt_status", "haunt_off", "ghosts", "halloween",
         "usage_access", "cloud_summary", "connections", "tools", "widget_privacy", "on_phone", "cloud_text",
         "stored", "delete_all", "replay",
     )
 
     val entries: List<SettingsEntry> = listOf(
         SettingsEntry("home_app", SettingsSection.HOME, "Use as my home screen", "Your phone asks you first. You can switch back in its settings."),
+        SettingsEntry("layout", SettingsSection.HOME, "Home layout", "Sections groups your apps. Grid shows them all in rows."),
+        SettingsEntry("section_cap", SettingsSection.HOME, "Apps on page one", "How many apps the first section shows.", parent = "layout"),
         SettingsEntry("icons", SettingsSection.HOME, "Icons", "Plain (one colour) or as each app made them."),
         SettingsEntry("columns", SettingsSection.HOME, "Apps per row", "4 or 5."),
         SettingsEntry("hidden", SettingsSection.HOME, "Hidden apps", "Hold an app, tap More, then Hide. They always show here."),
         SettingsEntry("backup", SettingsSection.HOME, "Save or restore your home", "Keeps app order, favourites, look and simple widgets. Never usage, chats or keys.", more = true),
+
+        SettingsEntry("show_clock", SettingsSection.HOME, "Show clock", "Hold the clock on home to hide it.", more = true),
+        SettingsEntry("show_date", SettingsSection.HOME, "Show date", "With clock and date off, your apps move up.", more = true),
 
         SettingsEntry("pomo_name", SettingsSection.POMO, "Pomo's name", "Pomo answers to this. Stays on this phone."),
         SettingsEntry("pomo_side", SettingsSection.POMO, "Where Pomo sits", "Left or right of home."),
@@ -52,6 +57,7 @@ object SettingsMap {
         SettingsEntry("tasks", SettingsSection.FOCUS, "Goals Pomo is helping with", "Type a goal in search to start one."),
         SettingsEntry("limits", SettingsSection.FOCUS, "App time limits", "When you open a limited app from home, Pomo asks first. Open anyway is always there."),
         SettingsEntry("usage_page", SettingsSection.FOCUS, "Your screen time", "Today, and more about this week."),
+        SettingsEntry("notif", SettingsSection.FOCUS, "Summarise notifications", "A short note on what came in, from apps you pick. Stays on this phone."),
         SettingsEntry("haunt_status", SettingsSection.FOCUS, "Apps that run away", "Resting apps run from your finger. Three quick taps open one."),
         SettingsEntry("haunt_off", SettingsSection.FOCUS, "Stop all running away", "Apps stay put.", parent = "haunt_status"),
         SettingsEntry("ghosts", SettingsSection.FOCUS, "Apps you stopped using", "Fade them, or leave them as they are.", parent = "haunt_status"),

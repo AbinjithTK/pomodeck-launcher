@@ -2,6 +2,7 @@ package com.ajstudio.pomodecklauncher.widget.connector
 
 import com.ajstudio.pomodecklauncher.widget.mcp.McpTool
 import com.ajstudio.pomodecklauncher.widget.mcp.McpTools
+import com.ajstudio.pomodecklauncher.widget.store.StoreEntry
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -10,7 +11,7 @@ import org.json.JSONObject
  * names and types of the answer's fields (or, for a server, the ticked tools with their name, description and input schema).
  * It has no key, no header, no label, no fetched value and no widget data, and the builders below take none, so none can slip in.
  */
-class ConnShape(val ref: String, val host: String, val kind: String, val paths: List<String>, val fields: List<Pair<String, String>>, val tools: List<McpTool>)
+class ConnShape(val ref: String, val host: String, val kind: String, val paths: List<String>, val fields: List<Pair<String, String>>, val tools: List<McpTool>, val hint: String = "")
 
 object ConnShapes {
     const val MAX_PATHS = 4
@@ -62,14 +63,26 @@ object ConnShapes {
     }
 
     /** The shapes to offer the cloud: http connections whose Test worked, and server connections with at least one ticked tool. Nothing else. */
-    fun forPrompt(conns: List<Connection>, meta: Meta): List<ConnShape> = conns.mapNotNull { c ->
+    fun forPrompt(conns: List<Connection>, meta: Meta, store: List<StoreEntry> = emptyList()): List<ConnShape> = conns.mapNotNull { c ->
         when (c.kind) {
-            Connection.HTTP -> read(meta.get(key(c.id))).let { (p, f) -> if (p.isEmpty()) null else ConnShape(c.id, c.host, "http", p, f, emptyList()) }
+            Connection.HTTP -> {
+                val (p, f) = read(meta.get(key(c.id)))
+                // A connection made from the store knows its own paths and field names, even before it was tested.
+                val e = store.firstOrNull { it.host == c.host }
+                val paths = (p + e?.paths.orEmpty().map { it.path }).distinct().take(MAX_PATHS)
+                if (paths.isEmpty()) null
+                else ConnShape(c.id, c.host, "http", paths, f.ifEmpty { e?.fields.orEmpty().map { it.ptr to it.type } }.take(MAX_FIELDS), emptyList(), e?.let { hintOf(it) }.orEmpty())
+            }
             Connection.MCP -> McpTools.decode(meta.get(McpTools.toolsKey(c.id))).filter { it.on }.take(McpTools.MAX_ON).let { t -> if (t.isEmpty()) null else ConnShape(c.id, c.host, "mcp", emptyList(), emptyList(), t) }
             else -> null
         }
     }.take(2)
 
+    /** One line of how to ask a store service: its settings as literals and its own note. Comes from the bundled catalogue, never from the person. */
+    private fun hintOf(e: StoreEntry): String {
+        val q = e.paths.filter { it.query.isNotEmpty() }.joinToString("; ") { it.path + " with " + it.query.joinToString(", ") { s -> s.substringBefore('=') + "='" + s.substringAfter('=') } }
+        return listOf(q, e.hint).filter { it.isNotBlank() }.joinToString(" ").take(400)
+    }
     /** The text added to a build request. Empty when there is nothing to offer. */
     fun block(shapes: List<ConnShape>): String {
         if (shapes.isEmpty()) return ""
@@ -79,6 +92,7 @@ object ConnShapes {
             if (s.kind == "http") {
                 sb.append("  paths: ${s.paths.joinToString(", ")}\n")
                 if (s.fields.isNotEmpty()) sb.append("  fields: ${s.fields.joinToString(", ") { it.first + ":" + it.second }}\n")
+                if (s.hint.isNotEmpty()) sb.append("  how to ask: ${s.hint}\n")
             } else for (t in s.tools) {
                 sb.append("  tool ${t.name}: ${t.description}\n")
                 sb.append("  input schema: ${t.schema}\n")

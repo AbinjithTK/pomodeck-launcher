@@ -53,7 +53,7 @@ import org.json.JSONObject
  * and is excluded from cloud backup.
  */
 class SqliteUsageStore private constructor(context: Context) :
-    SQLiteOpenHelper(context, "usage.db", null, Schema.VERSION), UsageStore, MemoryStore, HelperStore, TaskStore, LayoutStorage, ChatStore, LimitStore, WidgetStore, ConnectorStore {
+    SQLiteOpenHelper(context, "usage.db", null, Schema.VERSION), UsageStore, MemoryStore, HelperStore, TaskStore, LayoutStorage, ChatStore, LimitStore, WidgetStore, ConnectorStore, com.ajstudio.pomodecklauncher.domain.NotifStore {
 
     companion object {
         @Volatile private var instance: SqliteUsageStore? = null
@@ -82,6 +82,26 @@ class SqliteUsageStore private constructor(context: Context) :
     /** A person who goes back to an older build keeps the file as it is; the newer tables simply stay unused. */
     override fun onDowngrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
 
+
+    // --- NotifStore: the opt-in notification digest (title, text, app, time; 500 rows; 48 hours) ---
+    override fun add(item: com.ajstudio.pomodecklauncher.domain.NotifItem, now: Long) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.insert("notif", null, ContentValues().apply { put("pkg", item.pkg); put("title", item.title); put("text", item.text); put("at", item.at) })
+            db.execSQL(com.ajstudio.pomodecklauncher.domain.NotifSql.DELETE_OLD, arrayOf<Any>(now - com.ajstudio.pomodecklauncher.domain.NotifRules.MAX_AGE_MS))
+            db.execSQL(com.ajstudio.pomodecklauncher.domain.NotifSql.DELETE_OVER_CAP)
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+    }
+
+    override fun recent(now: Long): List<com.ajstudio.pomodecklauncher.domain.NotifItem> =
+        readableDatabase.rawQuery(com.ajstudio.pomodecklauncher.domain.NotifSql.SELECT_RECENT,
+            arrayOf((now - com.ajstudio.pomodecklauncher.domain.NotifRules.MAX_AGE_MS).toString())).use { c ->
+            buildList { while (c.moveToNext()) add(com.ajstudio.pomodecklauncher.domain.NotifItem(c.getLong(0), c.getString(1), c.getString(2), c.getString(3), c.getLong(4))) }
+        }
+
+    override fun clear() { writableDatabase.delete("notif", null, null) }
     // --- ChatStore ---
     override fun threads(): List<ChatThread> =
         readableDatabase.rawQuery("SELECT id, title, updated_at FROM threads ORDER BY updated_at DESC, id DESC", null).use { c ->
@@ -465,7 +485,7 @@ class SqliteUsageStore private constructor(context: Context) :
         val db = writableDatabase
         db.beginTransaction()
         try {
-            for (t in listOf("events", "dodges", "haunted", "insights") + Schema.AGENT_TABLES + Schema.WIDGET_TABLES) db.delete(t, null, null)
+            for (t in listOf("events", "dodges", "haunted", "insights", "notif") + Schema.AGENT_TABLES + Schema.WIDGET_TABLES) db.delete(t, null, null)
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
     }

@@ -107,6 +107,8 @@ data class HomeState(
     val picks: List<String> = emptyList(),
     /** How the home screen looks, from the Deck. */
     val look: LookPrefs = LookPrefs(),
+    /** Saved section names and sizes for page one (Sections layout). Fitted to the apps before use. */
+    val sections: List<com.ajstudio.pomodecklauncher.domain.Sec> = emptyList(),
     /** Edit mode: the person is arranging the home screen. */
     val editing: Boolean = false,
     val essentials: List<com.ajstudio.pomodecklauncher.data.Essential> = com.ajstudio.pomodecklauncher.data.Essential.default(),
@@ -182,7 +184,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     private var insight: Insight? = null
     /** Set while the "haunt it?" offer from a long-press is showing, so accept and dismiss can be learned. */
     private var hauntOffer = false
-    private val _state = MutableStateFlow(HomeState(goal = store.goal(), haunted = store.haunted(), look = LookPrefs.from(store::meta), hidden = layouts.hidden(), launches = com.ajstudio.pomodecklauncher.domain.LaunchCounts.decode(store.meta(com.ajstudio.pomodecklauncher.domain.LaunchCounts.KEY))))
+    private val _state = MutableStateFlow(HomeState(goal = store.goal(), haunted = store.haunted(), look = LookPrefs.from(store::meta), sections = com.ajstudio.pomodecklauncher.domain.Sections.decode(store.meta(com.ajstudio.pomodecklauncher.domain.Sections.KEY)), hidden = layouts.hidden(), launches = com.ajstudio.pomodecklauncher.domain.LaunchCounts.decode(store.meta(com.ajstudio.pomodecklauncher.domain.LaunchCounts.KEY))))
 
     /** What Pomo remembers that may go in a prompt which can reach the cloud: goal text only. */
     private suspend fun cloudMemory(prompt: String) =
@@ -264,6 +266,10 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             is SayAction.Unhide -> { dismiss(); setHidden(a.key, false) }
             SayAction.EditHome -> { dismiss(); setEditing(true) }
             SayAction.UndoLayout -> { dismiss(); undoLayout() }
+            SayAction.SectionsUndo -> { dismiss(); setLook(com.ajstudio.pomodecklauncher.domain.Sections.undoIntro(_state.value.look)) }
+            is SayAction.MoveSection -> showSectionChoices(a.pkg)
+            is SayAction.MoveTo -> { dismiss(); moveToSection(a.pkg, a.section) }
+            SayAction.ShowClock -> { dismiss(); setLook(_state.value.look.copy(showClock = true)) }
             is SayAction.AddHome -> { dismiss(); app(a.pkg)?.let { addToHome(it) } }
             is SayAction.RemoveHome -> { dismiss(); app(a.pkg)?.let { removeFromHome(it) } }
             SayAction.ApplyLayout -> applyLayout()
@@ -461,6 +467,14 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.IO) { store.setMeta(com.ajstudio.pomodecklauncher.domain.Onboarding.NAME, n) }
     }
 
+    /** The first time Sections is on: one plain line, with Undo that brings Grid back. Once. */
+    private fun sectionsIntro() {
+        val s = _state.value
+        if (!com.ajstudio.pomodecklauncher.domain.Sections.shouldIntro(s.look.layout, store.meta(com.ajstudio.pomodecklauncher.domain.Sections.SEEN_KEY) == "1", s.favMode)) return
+        store.setMeta(com.ajstudio.pomodecklauncher.domain.Sections.SEEN_KEY, "1")
+        say(com.ajstudio.pomodecklauncher.domain.Sections.INTRO_LINE, Kind.NOTICE, listOf(SayButton("Undo", SayAction.SectionsUndo)), mood = Mood.CALM, ttlMs = 12_000)
+    }
+
     fun onHomeShown() {
         homeVisits++
         refreshUsage()
@@ -470,6 +484,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         runTasks()
         runAgents() // AgentRunner throttles itself
         if (onboarding) return
+        sectionsIntro()
         offerCloudSummary()
         sayQueuedCheckin()
         if (now - lastLineAt < 30 * 60_000) return
@@ -581,6 +596,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         val t = text.trim()
         if (t.isEmpty()) return
         _state.value = _state.value.copy(askOpen = false)
+        if (digestText != null && com.ajstudio.pomodecklauncher.domain.NotifCopy.asksForDigest(t) && store.meta(com.ajstudio.pomodecklauncher.domain.NotifRules.KEY_ON) == "1") { sayDigest(); return }
         LocalParser.parse(t, _state.value.all)?.let { p ->
             plan = p
             val words = if (p.detail.isBlank()) p.title else "${p.title}. ${p.detail}"
@@ -609,6 +625,28 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                     mood = if (reply.device == com.ajstudio.pomodecklauncher.ai.OnDevice.Downloading || reply.device == com.ajstudio.pomodecklauncher.ai.OnDevice.Busy) Mood.CALM else Mood.CONCERNED)
             }
         }
+    }
+
+    /** Set by the activity: the notification note as plain words, written on the phone. Null until it is wired. */
+    var digestText: (suspend (List<AppEntry>) -> String)? = null
+
+    /** Pomo tells the person what came in. The text comes from the on-phone digest and never touches the cloud. */
+    fun sayDigest() {
+        val make = digestText ?: return
+        say(THINKING, Kind.REPLY, mood = Mood.TALK)
+        viewModelScope.launch {
+            val words = make(_state.value.all)
+            say(words, Kind.REPLY, listOf(SayButton("Thanks", SayAction.Dismiss)), mood = Mood.CALM, ttlMs = 30_000)
+        }
+    }
+
+    /** The clock was long-pressed. It is hidden, and the bubble offers Undo for a few seconds. */
+    fun hideClock(clock: Boolean = true) {
+        val look = _state.value.look
+        if (clock) setLook(look.copy(showClock = false)) else setLook(look.copy(showDate = false))
+        if (clock) say(com.ajstudio.pomodecklauncher.domain.ClockBlock.HIDE_LINE, Kind.REACTION,
+            listOf(SayButton(com.ajstudio.pomodecklauncher.domain.ClockBlock.UNDO, SayAction.ShowClock, primary = true), SayButton("OK", SayAction.Dismiss)),
+            mood = Mood.CALM, ttlMs = UNDO_LINE_MS)
     }
 
     /** The person tapped Send: this one question goes to the model with the goal text and nothing else. */
@@ -664,24 +702,25 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         // Edit home is for the home screen; in search the home button replaces it.
         val edit = if (fromSearch) null else SayButton("Edit home", SayAction.EditHome)
         val more = SayButton("More", SayAction.More(pkg))
+        val sec = if (!fromSearch && sectionIndexOf(pkg) >= 0) SayButton("Move to section", SayAction.MoveSection(pkg)) else null
         when {
             pkg in _state.value.ghosts -> livePrompt(
                 LineKind.GHOST, HauntBase.ghost(app.label),
                 listOf(SayButton("Bring back", SayAction.BringBack(pkg), primary = true),
-                    SayButton("Lay to rest", SayAction.LayToRest(pkg)), SayButton("Leave it", SayAction.Dismiss)) + listOfNotNull(home, edit, more),
+                    SayButton("Lay to rest", SayAction.LayToRest(pkg)), SayButton("Leave it", SayAction.Dismiss)) + listOfNotNull(home, edit, sec, more),
                 Mood.SPOOKY, pkg, app.label, Ghosts.facts(app.label, _state.value.ghosts[pkg] ?: 0L),
             )
             pkg in _state.value.haunted -> livePrompt(
                 LineKind.HAUNT_HAUNTED, HauntBase.haunted(app.label),
                 listOf(SayButton("Open now", SayAction.OpenApp(pkg), primary = true),
-                    SayButton("Stop haunting", SayAction.Unhaunt(pkg)), SayButton("Cancel", SayAction.Dismiss)) + listOfNotNull(home, edit, more),
+                    SayButton("Stop haunting", SayAction.Unhaunt(pkg)), SayButton("Cancel", SayAction.Dismiss)) + listOfNotNull(home, edit, sec, more),
                 Mood.SPOOKY, pkg, app.label, fills = mapOf("{app}" to app.label),
             )
             else -> {
                 hauntOffer = true
                 livePrompt(
                     LineKind.HAUNT_OFFER, HauntBase.offer(app.label),
-                    listOf(SayButton("Haunt it", SayAction.Haunt(pkg), primary = true), SayButton("Cancel", SayAction.Dismiss)) + listOfNotNull(home, edit, more),
+                    listOf(SayButton("Haunt it", SayAction.Haunt(pkg), primary = true), SayButton("Cancel", SayAction.Dismiss)) + listOfNotNull(home, edit, sec, more),
                     Mood.SPOOKY, pkg, app.label, fills = mapOf("{app}" to app.label),
                 )
             }
@@ -871,6 +910,47 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         commitLayout(s.apps - app, s.dock - app, s.essentials)
         say("${app.label} is off home. It is still in search.", Kind.REACTION,
             listOf(SayButton("Undo", SayAction.UndoLayout)), mood = Mood.CALM, ttlMs = UNDO_LINE_MS)
+    }
+
+    // --- Sections layout (page one) ---
+    /** The sections as shown: saved names and sizes fitted to the apps that page one holds right now. */
+    private fun sectionsNow(): List<com.ajstudio.pomodecklauncher.domain.Sec> {
+        val s = _state.value
+        if (!com.ajstudio.pomodecklauncher.home.sectionsOn(s.look, s.favMode)) return emptyList()
+        val first = caps?.first ?: com.ajstudio.pomodecklauncher.domain.Sections.clampCap(s.look.sectionCap)
+        return com.ajstudio.pomodecklauncher.domain.Sections.fit(s.sections, minOf(first, s.apps.size))
+    }
+
+    private fun sectionIndexOf(pkg: String): Int {
+        val i = _state.value.apps.indexOfFirst { it.component.packageName == pkg }
+        return if (i < 0) -1 else com.ajstudio.pomodecklauncher.domain.Sections.placeOf(sectionsNow(), i)?.first ?: -1
+    }
+
+    private fun saveSections(secs: List<com.ajstudio.pomodecklauncher.domain.Sec>) {
+        _state.value = _state.value.copy(sections = secs)
+        viewModelScope.launch(Dispatchers.IO) { store.setMeta(com.ajstudio.pomodecklauncher.domain.Sections.KEY, com.ajstudio.pomodecklauncher.domain.Sections.encode(secs)) }
+    }
+
+    fun renameSection(index: Int, name: String) {
+        val secs = sectionsNow()
+        if (index in secs.indices) saveSections(com.ajstudio.pomodecklauncher.domain.Sections.rename(secs, index, name))
+    }
+
+    private fun showSectionChoices(pkg: String) {
+        val secs = sectionsNow(); val from = sectionIndexOf(pkg)
+        val label = _state.value.all.firstOrNull { it.component.packageName == pkg }?.label ?: return
+        val buttons = secs.indices.filter { it != from }.map { SayButton(secs[it].name, SayAction.MoveTo(pkg, it)) } + SayButton("Back", SayAction.Dismiss)
+        say("Move $label to which section?", Kind.PROMPT, buttons, mood = Mood.CALM)
+    }
+
+    private fun moveToSection(pkg: String, to: Int) {
+        val s = _state.value
+        val secs = sectionsNow()
+        val i = s.apps.indexOfFirst { it.component.packageName == pkg }
+        val r = com.ajstudio.pomodecklauncher.domain.Sections.moveToSection(s.apps, secs, i, to) ?: return
+        saveSections(r.secs)
+        if (r.apps != s.apps) commitLayout(r.apps, s.dock, s.essentials)
+        say("Moved. To put it back, press Undo.", Kind.REACTION, listOf(SayButton("Undo", SayAction.UndoLayout)), mood = Mood.HAPPY, ttlMs = UNDO_LINE_MS)
     }
 
     fun undoLayout() {

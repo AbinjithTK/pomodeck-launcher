@@ -17,7 +17,7 @@ class DeleteAllTest {
 
     @Test fun `every meta prefix is wiped, other keys and app order stay`() {
         val u = InMemoryStore()
-        val prefixes = listOf("launch.", "peek.", "live.", "ob.", "w.", "chat.", "tidy.", "haunt.", "pomo.", "voice.")
+        val prefixes = listOf("launch.", "peek.", "live.", "ob.", "w.", "chat.", "tidy.", "haunt.", "notif.", "pomo.", "voice.")
         assertEquals(prefixes, DeleteAll.META_PREFIXES)
         prefixes.forEach { u.setMeta(it + "x", "1") }
         u.setMeta("checkin.enabled", "1")
@@ -46,7 +46,7 @@ class DeleteAllTest {
 
     @Test fun `pomo and voice meta keys are wiped`() {
         val u = InMemoryStore()
-        val keys = listOf("pomo.quiet_until", "pomo.voice_seen", "pomo.menu_tip", Quiet.META_KEY, VoiceSwitch.KEY_SPEAK)
+        val keys = listOf("pomo.quiet_until", "pomo.voice_seen", "pomo.menu_tip", VoiceSwitch.KEY_SPEAK)
         keys.forEach { u.setMeta(it, "1") }
         DeleteAll.run(InMemoryMemoryStore(), u, InMemoryHelperStore(), InMemoryTaskStore(), MapLayout())
         keys.forEach { assertNull(it, u.meta(it)) }

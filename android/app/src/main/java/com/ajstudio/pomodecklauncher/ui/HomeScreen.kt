@@ -43,6 +43,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.produceState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.remember
@@ -123,9 +124,17 @@ fun HomeScreen(
     onHopFlip: (Int) -> Unit = {},
     onHopDone: (Int) -> Unit = {},
     quick: QuickBridge? = null,
+    onRenameSection: (Int, String) -> Unit = { _, _ -> },
+    onHideClock: (clock: Boolean) -> Unit = {},
+    digest: DigestViewModel? = null,
 ) {
     val still = reducedMotion()
     androidx.compose.runtime.LaunchedEffect(Unit) { widgets.refresh() }
+    // The digest page is the last page, and only while the digest is on, allowed by the phone, and has apps chosen.
+    val digestFlow = remember(digest) { digest?.ui ?: kotlinx.coroutines.flow.MutableStateFlow(DigestUi()) }
+    val digestUi = digestFlow.collectAsStateWithLifecycle().value
+    val digestPage = digestUi != null && digestUi.on && digestUi.access && digestUi.selected.isNotEmpty()
+    androidx.compose.runtime.LaunchedEffect(state.all.size) { digest?.refresh(state.all) }
     // Edit mode opened: the first time, one short line. Left: any half drawn box is dropped.
     androidx.compose.runtime.LaunchedEffect(state.editing) { if (state.editing) widgets.editOpened() else { widgets.cancel(); widgets.coachDone() } }
     // Apps whose ghost has just been given a spot: they run there once.
@@ -219,14 +228,17 @@ fun HomeScreen(
                 // The first page also holds the clock, so it takes fewer rows.
                 val cell = HomeCell
                 val cols = state.look.columns
-                val caps = homeCaps(maxHeight, cols)
+                val clockH = com.ajstudio.pomodecklauncher.domain.ClockBlock.heightDp(state.look.showClock, state.look.showDate).dp
+                val caps = homeCaps(maxHeight, cols, state.look, state.favMode)
+                val sectionsMode = com.ajstudio.pomodecklauncher.home.sectionsOn(state.look, state.favMode)
                 val hopCell = (maxWidth - 32.dp) / cols
+                val sectionCellW = (maxWidth - 32.dp) / com.ajstudio.pomodecklauncher.domain.Sections.ROW
                 val ghostField = remember { GhostField() }
                 androidx.compose.runtime.LaunchedEffect(caps) { edit.caps(caps) }
                 androidx.compose.runtime.LaunchedEffect(maxWidth, maxHeight) { widgets.rows = widgetRows(maxWidth, maxHeight) }
                 val pages = remember(state.apps, caps) { Reorder.pages(state.apps, caps) }
                 // Widget pages come after the app pages, and only once there is a widget.
-                val total = pages.size + widgets.widgetPages
+                val total = pages.size + widgets.widgetPages + (if (digestPage) 1 else 0)
                 // The page the person swiped to is kept. A change in page count (keyboard, a new app) or a rebuild of this
                 // screen never moves it on its own; the page is only clamped when it no longer exists.
                 val pager = rememberPagerState(initialPage = userPage.coerceIn(0, (total - 1).coerceAtLeast(0))) { total }
@@ -237,17 +249,29 @@ fun HomeScreen(
                         if (!moving && dragged) { userPage = pager.currentPage; dragged = false }
                     }
                 }
+                // Looking at the digest page re-reads the rows, so it is current when seen.
+                androidx.compose.runtime.LaunchedEffect(pager.currentPage, digestPage) { if (digestPage && pager.currentPage == total - 1) digest?.refresh(state.all) }
                 androidx.compose.runtime.LaunchedEffect(total) {
                     val want = userPage.coerceIn(0, (total - 1).coerceAtLeast(0))
                     if (pager.currentPage != want && !pager.isScrollInProgress) pager.scrollToPage(want)
                 }
                 Column(Modifier.fillMaxSize()) {
                     HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth(), beyondViewportPageCount = 1) { page ->
+                        if (digestPage && digestUi != null && page == total - 1) DigestPage(digestUi, state.all, onLaunch) else
                         if (page >= pages.size) WidgetPage(widgets, page - pages.size, false, still) else
                         Box(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-                            if (page == 0) Clock()
-                            val top = if (page == 0) ClockHeight else 0.dp
+                            if (page == 0) Clock(state.look, onHideClock)
+                            val top = if (page == 0) clockH else 0.dp
                             val items = pages[page]
+                            // Sections: page one is a few short rows with a small name above each. The saved order is untouched.
+                            val secs = if (page == 0 && sectionsMode) com.ajstudio.pomodecklauncher.domain.Sections.fit(state.sections, items.size) else null
+                            val colsP = if (secs != null) com.ajstudio.pomodecklauncher.domain.Sections.ROW else cols
+                            val cellWp = if (secs != null) sectionCellW else hopCell
+                            val stride = com.ajstudio.pomodecklauncher.home.SectionHeaderH + cell + com.ajstudio.pomodecklauncher.home.SectionGap
+                            if (secs != null) {
+                                secs.forEachIndexed { k, s -> SectionHeader(s.name, Modifier.offset(y = top + stride * k)) }
+                                if (secs.isNotEmpty()) AllAppsButton(Modifier.offset(y = top + stride * (secs.size - 1) + com.ajstudio.pomodecklauncher.home.SectionHeaderH + cell + 4.dp)) { searching = true }
+                            }
                             val start = Reorder.pageStart(page, caps)
                             val pkgs = items.map { it.component.packageName }
                             // A haunt move is real: the saved order already changed. Each icon sits at its slot and glides when the
@@ -256,9 +280,12 @@ fun HomeScreen(
                                 androidx.compose.runtime.key(app.key) {
                                     val pkg = app.component.packageName
                                     val haunted = pkg in state.haunted
-                                    val hop = state.hop?.takeIf { it.pkg == pkg && it.from - start in pkgs.indices && it.to - start in pkgs.indices }
+                                    val hop = state.hop?.takeIf { secs == null &&  it.pkg == pkg && it.from - start in pkgs.indices && it.to - start in pkgs.indices }
                                     val running = hop != null
-                                    val target = with(density) { IntOffset((hopCell * (i % cols)).roundToPx(), (top + cell * (i / cols)).roundToPx()) }
+                                    val place = secs?.let { com.ajstudio.pomodecklauncher.domain.Sections.placeOf(it, i) }
+                                    val slotCol = place?.second ?: (i % cols)
+                                    val slotRow = place?.first ?: (i / cols)
+                                    val target = with(density) { IntOffset((cellWp * slotCol).roundToPx(), (if (place != null) top + stride * slotRow + com.ajstudio.pomodecklauncher.home.SectionHeaderH else top + cell * slotRow).roundToPx()) }
                                     val at by animateIntOffsetAsState(target, if (still || running) snap() else if (state.hop != null) tween(450, easing = androidx.compose.animation.core.FastOutSlowInEasing) else spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessLow), label = "slot")
                                     val nudge = rememberNudge()
                                     // The name fades while the tile glides to a new slot or steps aside, so two names never print over each other.
@@ -267,7 +294,7 @@ fun HomeScreen(
                                         labelAlpha(glide + kotlin.math.hypot(nudge.x.value, nudge.y.value))
                                     }
                                     // A ghost draws above the others, so its run shows over the neighbours.
-                                    Box(Modifier.offset { at }.size(hopCell, cell).zIndex(if (haunted) 1f else 0f).then(if (running) Modifier else Modifier.ghostNudge(nudge, ghostField, page, i % cols, i / cols, hopCell, cell)), contentAlignment = Alignment.TopCenter) {
+                                    Box(Modifier.offset { at }.size(cellWp, cell).zIndex(if (haunted) 1f else 0f).then(if (running) Modifier else Modifier.ghostNudge(nudge, ghostField, page, slotCol, slotRow, cellWp, cell)), contentAlignment = Alignment.TopCenter) {
                                         if (haunted) {
                                             val trip = hop?.let {
                                                 val stops = listOf(it.from) + it.peeks + it.to
@@ -275,7 +302,7 @@ fun HomeScreen(
                                             }
                                             HauntedTile(app, avatar = true, original = state.look.icons == IconStyle.ORIGINAL, still = still,
                                                 onTap = { onTapHaunted(app) },
-                                                onLongPress = { onLongPress(app) }, trip = trip, slotCol = i % cols, slotRow = i / cols, field = ghostField, page = page,
+                                                onLongPress = { onLongPress(app) }, trip = trip, slotCol = slotCol, slotRow = slotRow, field = ghostField, page = page,
                                                 onFlip = { hop?.let { h -> onHopFlip(h.id) } }, onRan = { hop?.let { h -> onHopDone(h.id) } }, nameAlpha = nameAlpha)
                                         } else {
                                             AppTile(app, showLabel = true, ghost = pkg in state.ghosts, still = still,
@@ -344,13 +371,21 @@ internal fun PageDots(count: Int, current: Int) {
 }
 
 @Composable
-internal fun Clock() {
+internal fun Clock(look: com.ajstudio.pomodecklauncher.domain.LookPrefs = com.ajstudio.pomodecklauncher.domain.LookPrefs(), onHide: ((clock: Boolean) -> Unit)? = null) {
+    if (!look.showClock && !look.showDate) return
     val now by produceState(Date()) {
         while (true) { value = Date(); delay(60_000 - System.currentTimeMillis() % 60_000) }
     }
-    Column(Modifier.height(ClockHeight).padding(start = 6.dp, top = 26.dp)) {
-        Text(SimpleDateFormat("HH:mm", Locale.getDefault()).format(now), style = PomoText.Display, color = TextMain, maxLines = 1)
-        Row(verticalAlignment = Alignment.CenterVertically) {
+    val h = com.ajstudio.pomodecklauncher.domain.ClockBlock.heightDp(look.showClock, look.showDate).dp
+    Column(Modifier.height(h).padding(start = 6.dp, top = 26.dp)) {
+        if (look.showClock) {
+            val hold = if (onHide == null) Modifier else Modifier.combinedClickable(
+                onClick = {}, onLongClick = { onHide(true) },
+                onLongClickLabel = com.ajstudio.pomodecklauncher.domain.ClockBlock.HIDE_BUTTON_LABEL,
+            )
+            Text(SimpleDateFormat("HH:mm", Locale.getDefault()).format(now), style = PomoText.Display, color = TextMain, maxLines = 1, modifier = hold)
+        }
+        if (look.showDate) Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(7.dp).background(Green, RoundedCornerShape(99.dp)))
             Spacer(Modifier.width(8.dp))
             Text(SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(now), style = PomoText.Small, color = TextMuted, maxLines = 1)

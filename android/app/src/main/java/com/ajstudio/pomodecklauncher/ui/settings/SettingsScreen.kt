@@ -48,9 +48,9 @@ import kotlinx.coroutines.withContext
 
 /** One plain line under each section on the top Settings list. Says what is inside, not its state. */
 internal fun sectionLine(s: SettingsSection) = when (s) {
-    SettingsSection.HOME -> "Home screen, icons, hidden apps"
+    SettingsSection.HOME -> "Layout, icons, hidden apps"
     SettingsSection.POMO -> "Name, read aloud, nudges"
-    SettingsSection.FOCUS -> "Goals, time limits, screen time"
+    SettingsSection.FOCUS -> "Goals, time limits, notifications"
     SettingsSection.WIDGETS -> "Services your widgets read from"
     SettingsSection.PRIVACY -> "What stays here, what is sent"
     SettingsSection.ABOUT -> "Show the intro again, version"
@@ -61,7 +61,7 @@ internal fun sectionLine(s: SettingsSection) = when (s) {
  * most people change, with rarer ones under More. Back always goes up one level.
  */
 @Composable
-fun SettingsScreen(vm: HomeViewModel, limits: LimitsViewModel, onOpenInsight: () -> Unit, onClose: () -> Unit) {
+fun SettingsScreen(vm: HomeViewModel, limits: LimitsViewModel, digest: com.ajstudio.pomodecklauncher.ui.DigestViewModel, onOpenInsight: () -> Unit, onClose: () -> Unit) {
     val state by vm.state.collectAsStateWithLifecycle()
     val deck by vm.deck.collectAsStateWithLifecycle()
     var section by rememberSaveable { mutableStateOf<String?>(null) }
@@ -104,11 +104,12 @@ fun SettingsScreen(vm: HomeViewModel, limits: LimitsViewModel, onOpenInsight: ()
                     sub == "limits" -> LimitsPage(limits, onOpenInsight)
                     sub == "haunt" -> HauntPage(state.look, state.haunted.size, vm)
                     sub == "version" -> VersionPage()
+                    sub == "notif" -> NotifPage(digest, state.all)
                     sub == "widget_privacy" -> LinesPage(PrivacyCopy.widgetLines, CloudBlue)
                     sub == "on_phone" -> LinesPage(PrivacyCopy.onPhone, Green)
                     sub == "cloud_text" -> LinesPage(PrivacyCopy.cloudLines, CloudBlue, PrivacyCopy.CLOUD_NEVER)
                     sub == "more" -> when (current) {
-                        SettingsSection.HOME -> HomeMorePage(vm)
+                        SettingsSection.HOME -> HomeMorePage(state.look, vm)
                         SettingsSection.POMO -> PomoMorePage(deck, open)
                         SettingsSection.WIDGETS -> WidgetsMorePage()
                         else -> PrivacyMorePage(deck, vm)
@@ -131,7 +132,7 @@ private fun subTitle(sub: String) = when (sub) {
     "side" -> SettingsMap.byId("pomo_side").label
     "helpers" -> SettingsMap.byId("helpers").label
     "haunt" -> SettingsMap.byId("haunt_status").label
-    "hidden", "memory", "tasks", "limits", "version", "widget_privacy", "on_phone", "cloud_text" -> SettingsMap.byId(sub).label
+    "hidden", "memory", "tasks", "limits", "version", "notif", "widget_privacy", "on_phone", "cloud_text" -> SettingsMap.byId(sub).label
     else -> "Settings"
 }
 
@@ -164,6 +165,8 @@ private fun FocusPage(deck: DeckState, runningAway: Int, onOpenInsight: () -> Un
             NavRow("limits") { open("limits") }
             Rule()
             NavRow("usage_page", onClick = onOpenInsight)
+            Rule()
+            NavRow("notif") { open("notif") }
             Rule()
             NavRow("haunt_status", status = if (runningAway == 0) null else plainCount(runningAway, "app") + " running away now") { open("haunt") }
         }

@@ -79,6 +79,22 @@ internal fun HomePage(look: LookPrefs, hiddenCount: Int, isHome: Boolean, vm: Ho
                 if (HomePrompt.deckRow(isHome)) PillButton("Turn on") { vm.requestHome() }
             }
             Rule()
+            SettingRow("layout", below = {
+                val sections = look.layout == com.ajstudio.pomodecklauncher.domain.HomeLayout.SECTIONS
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Chip("Sections", sections) { vm.setLook(look.copy(layout = com.ajstudio.pomodecklauncher.domain.HomeLayout.SECTIONS)) }
+                    Chip("Grid", !sections) { vm.setLook(look.copy(layout = com.ajstudio.pomodecklauncher.domain.HomeLayout.GRID)) }
+                }
+                if (sections) {
+                    Spacer(Modifier.height(16.dp))
+                    Text(SettingsMap.byId("section_cap").label, style = PomoText.Body, color = TextMain)
+                    Spacer(Modifier.height(8.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(4, 6, 8, 10, 12).forEach { n -> Chip("$n", look.sectionCap == n) { vm.setLook(look.copy(sectionCap = n)) } }
+                    }
+                }
+            })
+            Rule()
             SettingRow("icons", below = {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Chip("Plain", look.icons == IconStyle.ONE_COLOUR) { vm.setLook(look.copy(icons = IconStyle.ONE_COLOUR)) }
@@ -106,9 +122,13 @@ internal fun moreNames(s: com.ajstudio.pomodecklauncher.domain.SettingsSection) 
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun HomeMorePage(vm: HomeViewModel) {
+internal fun HomeMorePage(look: LookPrefs, vm: HomeViewModel) {
     Page {
         Card {
+            SettingRow("show_clock") { Toggle(look.showClock, SettingsMap.byId("show_clock").label) { vm.setLook(look.copy(showClock = it)) } }
+            Rule()
+            SettingRow("show_date") { Toggle(look.showDate, SettingsMap.byId("show_date").label) { vm.setLook(look.copy(showDate = it)) } }
+            Rule()
             SettingRow("backup", below = {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     PillButton("Save", primary = false) { vm.onPickExport?.invoke() }
@@ -595,6 +615,98 @@ internal fun VersionPage() {
             Text("PomoDeck ${versionName()}", style = PomoText.Title, color = TextMain)
             Spacer(Modifier.height(12.dp))
             Body("The fonts are free to use under the SIL Open Font License. The full list of licences is in the NOTICE file that comes with the app source.", TextMuted)
+        }
+    }
+}
+
+
+// ---------- Summarise notifications (opt in, moved from the old Deck) ----------
+
+@Composable
+internal fun NotifPage(digest: com.ajstudio.pomodecklauncher.ui.DigestViewModel, apps: List<AppEntry>) {
+    val ui by digest.ui.collectAsStateWithLifecycle()
+    var primer by remember { mutableStateOf(false) }
+    var picking by remember { mutableStateOf(false) }
+    var saved by remember { mutableStateOf(0) }
+    LaunchedEffect(Unit) { digest.refresh(apps) }
+    LaunchedEffect(ui.view, ui.on, ui.selected) { saved = digest.savedCount() }
+    Page {
+        Card {
+            SettingRow("notif", status = when {
+                !ui.on -> null
+                !ui.access -> com.ajstudio.pomodecklauncher.domain.NotifCopy.ROW_WAITING
+                else -> com.ajstudio.pomodecklauncher.domain.NotifCopy.ROW_ON
+            }) { Toggle(ui.on, SettingsMap.byId("notif").label) { if (it) primer = true else digest.setOn(false, apps) } }
+            if (ui.on && !ui.access) {
+                PillButton(com.ajstudio.pomodecklauncher.domain.NotifCopy.OPEN_SETTINGS) { digest.openAccessSettings() }
+                Spacer(Modifier.height(16.dp))
+            }
+            if (ui.on) {
+                Rule()
+                val names = apps.filter { it.component.packageName in ui.selected }.map { it.label }.sorted()
+                Row(Modifier.fillMaxWidth().heightIn(min = RowMin).clickable { picking = true }.padding(vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(end = 16.dp)) {
+                        Text(com.ajstudio.pomodecklauncher.domain.NotifCopy.APPS_TITLE, style = PomoText.Body, color = TextMain)
+                        Text(if (names.isEmpty()) com.ajstudio.pomodecklauncher.domain.NotifCopy.APPS_NONE else names.joinToString(", "),
+                            style = PomoText.Small, color = TextMuted, modifier = Modifier.padding(top = 4.dp))
+                    }
+                    Chevron()
+                }
+                Rule()
+                Column(Modifier.fillMaxWidth().padding(vertical = 16.dp)) {
+                    Text("$saved saved on this phone, kept 48 hours", style = PomoText.Body, color = TextMain)
+                    Spacer(Modifier.height(12.dp))
+                    PillButton(com.ajstudio.pomodecklauncher.domain.NotifCopy.DELETE, primary = false) { digest.deleteSaved(apps) }
+                }
+            }
+        }
+        if (ui.on) { Spacer(Modifier.height(16.dp)); Small(com.ajstudio.pomodecklauncher.domain.NotifCopy.SEEN_NOTE) }
+    }
+    if (primer) {
+        Dialog(onDismissRequest = { primer = false }) {
+            Column(Modifier.fillMaxWidth().background(Surface1, RoundedCornerShape(20.dp)).padding(20.dp)) {
+                Text(com.ajstudio.pomodecklauncher.domain.NotifCopy.PRIMER_TITLE, style = PomoText.Title, color = TextMain)
+                Spacer(Modifier.height(10.dp))
+                Body(com.ajstudio.pomodecklauncher.domain.NotifCopy.PRIMER_BODY, TextMuted)
+                Spacer(Modifier.height(18.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    PillButton(com.ajstudio.pomodecklauncher.domain.NotifCopy.PRIMER_NO, primary = false) { primer = false }
+                    PillButton(com.ajstudio.pomodecklauncher.domain.NotifCopy.PRIMER_YES) {
+                        primer = false
+                        digest.setOn(true, apps)
+                        if (!ui.access) digest.openAccessSettings()
+                    }
+                }
+            }
+        }
+    }
+    if (picking) {
+        var chosen by remember { mutableStateOf(ui.selected) }
+        val sorted = remember(apps) { apps.sortedBy { it.label.lowercase() } }
+        val byPkg = remember(apps) { apps.associateBy { it.component.packageName } }
+        val suggested = ui.suggest.mapNotNull { byPkg[it] }
+        @Composable fun AppRow(a: AppEntry) {
+            val pkg = a.component.packageName
+            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(a.label, style = PomoText.Body, color = TextMain, modifier = Modifier.weight(1f))
+                Toggle(pkg in chosen, a.label) { on -> chosen = if (on) chosen + pkg else chosen - pkg }
+            }
+        }
+        Dialog(onDismissRequest = { picking = false }) {
+            Column(Modifier.fillMaxWidth().background(Surface1, RoundedCornerShape(20.dp)).padding(20.dp)) {
+                Text(com.ajstudio.pomodecklauncher.domain.NotifCopy.APPS_TITLE, style = PomoText.Title, color = TextMain)
+                Spacer(Modifier.height(8.dp))
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
+                    if (suggested.isNotEmpty()) {
+                        item { SectionTitle(com.ajstudio.pomodecklauncher.domain.NotifCopy.APPS_SUGGEST) }
+                        items(suggested, key = { "s" + it.key }) { AppRow(it) }
+                    }
+                    item { SectionTitle(com.ajstudio.pomodecklauncher.domain.NotifCopy.APPS_ALL) }
+                    items(sorted, key = { it.key }) { AppRow(it) }
+                }
+                Spacer(Modifier.height(14.dp))
+                PillButton(com.ajstudio.pomodecklauncher.domain.NotifCopy.APPS_DONE) { digest.setApps(chosen, apps); picking = false }
+            }
         }
     }
 }

@@ -91,5 +91,15 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="floating assistant bubble the user turned on" />
         </service>
+        <!-- Reads notifications for the opt-in digest. Inert until the person turns it on in the Deck. It never dismisses anything. -->
+        <service
+            android:name=".data.DigestListener"
+            android:exported="true"
+            android:label="PomoDeck notification note"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>

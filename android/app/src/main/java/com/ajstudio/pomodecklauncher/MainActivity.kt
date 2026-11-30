@@ -28,6 +28,7 @@ class MainActivity : ComponentActivity() {
     private val limitsVm: com.ajstudio.pomodecklauncher.ui.LimitsViewModel by viewModels()
     private val widgetsVm: com.ajstudio.pomodecklauncher.ui.WidgetsViewModel by viewModels()
     private val usageVm: com.ajstudio.pomodecklauncher.ui.UsageViewModel by viewModels()
+    private val digestVm: com.ajstudio.pomodecklauncher.ui.DigestViewModel by viewModels()
     private val obVm: com.ajstudio.pomodecklauncher.ui.OnboardingViewModel by viewModels()
 
     private var openChatRoute: ((com.ajstudio.pomodecklauncher.overlay.ChatRoute) -> Unit)? = null
@@ -58,6 +59,7 @@ class MainActivity : ComponentActivity() {
         vm.onPickExport = { exportFile.launch("pomodeck-layout.json") }
         vm.onPickImport = { importFile.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }
         vm.onDataCleared = { widgetsVm.dataCleared() }
+        vm.digestText = { apps -> digestVm.bubbleText(apps) }
         vm.onRequestMic = { micPermission.launch(android.Manifest.permission.RECORD_AUDIO) }
         vm.hasMic = { checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED }
         vm.onRequestNotifications = { notifPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS) }
@@ -123,7 +125,10 @@ class MainActivity : ComponentActivity() {
                     close = vm::dismiss,
                 ),
                 widgets = widgetsVm,
+                digest = digestVm,
+                onHideClock = vm::hideClock,
                 edit = remember { com.ajstudio.pomodecklauncher.home.EditActions(start = { vm.setEditing(true) }, commit = vm::commitLayout, undo = vm::undoLayout, done = { vm.setEditing(false) }, caps = vm::setCaps) },
+                onRenameSection = vm::renameSection,
             )
             com.ajstudio.pomodecklauncher.ui.OnboardingScreen(obVm, vm)
             val obUi by obVm.ui.collectAsStateWithLifecycle()
@@ -150,7 +155,7 @@ class MainActivity : ComponentActivity() {
                     )
                 }
             }
-            if (deckOpen) androidx.compose.runtime.key(settingsOpens) { SettingsScreen(vm, limitsVm, onOpenInsight = { insightOpen = true }, onClose = { deckOpen = false }) }
+            if (deckOpen) androidx.compose.runtime.key(settingsOpens) { SettingsScreen(vm, limitsVm, digestVm, onOpenInsight = { insightOpen = true }, onClose = { deckOpen = false }) }
             if (chatOpen) com.ajstudio.pomodecklauncher.chat.ChatScreen(chatVm, onClose = {
                 chatOpen = false
                 // The chat can move apps, change the goal or start a task: show them.
@@ -206,6 +211,7 @@ class MainActivity : ComponentActivity() {
         vm.onHomeShown()
         obVm.onResumed()
         vm.refreshApps()
+        digestVm.refresh(vm.state.value.all)
         com.ajstudio.pomodecklauncher.data.LimitNotifier.runAsync(this)
         takeChatRoute(intent)
         takeDeckRoute(intent)
