@@ -14,7 +14,7 @@ fun PomoTheme(content: @androidx.compose.runtime.Composable () -> Unit) =
 
 val PlateSize = 60.dp
 val PlateRadius = 21.dp
-val TileLabelSp = 12.sp
+val TileLabelSp = Tokens.Type.SMALL.sp.sp
 
 // PomoDeck dark tokens (pomotroid/static/themes/pomodeck.json), with the background
 // taken further toward black for the launcher.

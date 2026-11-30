@@ -7,7 +7,7 @@ object UndoLabel {
     const val GENERIC = "Undo last change"
     private const val MAX = 18
 
-    private fun essentialName(id: String) = when (id) { Essential.SEARCH -> "Search"; Essential.ASK -> "Ask Pomo"; else -> "Deck" }
+    private fun essentialName(id: String) = when (id) { Essential.SEARCH -> "Search"; Essential.ASK -> "Ask Pomo"; else -> "Settings" }
 
     private fun short(s: String) = if (s.length > MAX) s.take(MAX - 1).trimEnd() + "..." else s
 

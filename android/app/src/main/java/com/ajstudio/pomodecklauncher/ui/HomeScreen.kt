@@ -349,13 +349,11 @@ internal fun Clock() {
         while (true) { value = Date(); delay(60_000 - System.currentTimeMillis() % 60_000) }
     }
     Column(Modifier.height(ClockHeight).padding(start = 6.dp, top = 26.dp)) {
-        Text(SimpleDateFormat("HH:mm", Locale.getDefault()).format(now), fontSize = 82.sp, fontFamily = Serif,
-            fontWeight = FontWeight.Normal, color = TextMain, letterSpacing = (-2).sp, lineHeight = 84.sp)
+        Text(SimpleDateFormat("HH:mm", Locale.getDefault()).format(now), style = PomoText.Display, color = TextMain, maxLines = 1)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(7.dp).background(Green, RoundedCornerShape(99.dp)))
             Spacer(Modifier.width(8.dp))
-            Text(SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(now).uppercase(), fontSize = 12.sp, fontFamily = Mono,
-                fontWeight = FontWeight.Medium, color = TextMuted, letterSpacing = 1.sp, maxLines = 1)
+            Text(SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(now), style = PomoText.Small, color = TextMuted, maxLines = 1)
         }
     }
 }
@@ -454,10 +452,10 @@ internal fun AppTile(
     }
 }
 
-/** The name under a tile: 12sp, one line, cut with an ellipsis (see TileText). */
+/** The name under a tile: Small (13sp) at full colour, one line, cut with an ellipsis (see TileText). */
 @Composable
 internal fun TileLabel(name: String, modifier: Modifier = Modifier) {
-    Text(TileText.clean(name), fontSize = TileLabelSp, fontWeight = FontWeight.Medium, color = TextMain.copy(alpha = 0.82f),
+    Text(TileText.clean(name), style = PomoText.Small, color = TextMain,
         maxLines = TileText.MAX_LINES, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
         modifier = modifier.padding(horizontal = 2.dp))
 }

@@ -15,7 +15,7 @@ class TypeScaleTest {
 
     // shortcut: this list is today's files with literal sp numbers. Each later slice (S1 to S6) removes its files.
     private val allowed = setOf(
-        "chat/ChatScreen.kt", "home/EditMode.kt", "ui/AllApps.kt", "ui/Deck.kt", "ui/HomeScreen.kt",
+        "chat/ChatScreen.kt", "ui/Deck.kt",
         "ui/Insight.kt", "ui/OnboardingScreen.kt", "ui/OnboardingScreens.kt", "ui/Pause.kt",
         "ui/PeekPanel.kt", "ui/PomoBubble.kt", "ui/UsageScreen.kt", "ui/WidgetSheets.kt",
     )

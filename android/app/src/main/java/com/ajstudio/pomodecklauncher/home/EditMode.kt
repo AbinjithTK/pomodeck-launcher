@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.ajstudio.pomodecklauncher.ui.PomoText
 import com.ajstudio.pomodecklauncher.HomeState
 import com.ajstudio.pomodecklauncher.data.AppEntry
 import com.ajstudio.pomodecklauncher.data.Essential
@@ -109,7 +110,7 @@ fun homeCaps(maxHeight: Dp, cols: Int): Reorder.Caps {
     return Reorder.Caps(firstRows * cols, rows * cols)
 }
 
-private fun label(id: String) = when (id) { Essential.SEARCH -> "Search"; Essential.ASK -> "Ask Pomo"; else -> "Deck" }
+private fun label(id: String) = when (id) { Essential.SEARCH -> "Search"; Essential.ASK -> "Ask Pomo"; else -> "Settings" }
 
 /** The quick buttons. In edit mode a tap shows or hides one, and a drag reorders them. */
 @Composable
@@ -134,7 +135,7 @@ fun EssentialsBar(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     com.ajstudio.pomodecklauncher.ui.QuickGlyph(e.id, if (off) TextMuted else Green, Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text(text, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = if (off) TextMuted else TextMain, maxLines = 1)
+                    Text(text, style = PomoText.Small, fontWeight = FontWeight.SemiBold, color = if (off) TextMuted else TextMain, maxLines = 1)
                 }
             }
         }
@@ -424,24 +425,24 @@ fun EditHome(
                 }
                 Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Bg.copy(alpha = 0.85f)), horizontalAlignment = Alignment.CenterHorizontally) {
                     PageDots(pagesNow.size + extraPages, pager.currentPage)
-                    if (bar != null) bar() else Row(Modifier.height(40.dp).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
+                    if (bar != null) bar() else Row(Modifier.height(52.dp).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
                         val can = state.undoAvailable || widgetUndo != null
                         Text(
-                            widgetUndo ?: if (can) state.undoLabel else com.ajstudio.pomodecklauncher.home.UndoLabel.GENERIC, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = if (can) TextMain else TextMuted,
+                            widgetUndo ?: if (can) state.undoLabel else com.ajstudio.pomodecklauncher.home.UndoLabel.GENERIC, style = PomoText.Body, color = if (can) TextMain else TextMuted,
                             maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                             modifier = Modifier.graphicsLayer { alpha = if (can) 1f else 0.5f }
                                 .background(Surface2, RoundedCornerShape(99.dp)).border(1.dp, Separator, RoundedCornerShape(99.dp))
                                 .then(if (can) Modifier.clickable { onUndo() } else Modifier)
-                                .padding(horizontal = 12.dp, vertical = 9.dp).weight(1f, fill = false),
+                                .padding(horizontal = 12.dp, vertical = 13.dp).weight(1f, fill = false),
                         )
                         if (addWidget != null) Text(
-                            "Add a widget", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Green, maxLines = 1,
+                            "Add a widget", style = PomoText.Body, color = Green, maxLines = 1,
                             modifier = Modifier.background(Surface2, RoundedCornerShape(99.dp)).border(1.dp, Green, RoundedCornerShape(99.dp))
-                                .clickable { addWidget() }.padding(horizontal = 12.dp, vertical = 9.dp),
+                                .clickable { addWidget() }.padding(horizontal = 12.dp, vertical = 13.dp),
                         )
                         Text(
-                            "Done", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Bg,
-                            modifier = Modifier.background(Green, RoundedCornerShape(99.dp)).clickable { onDone() }.padding(horizontal = 20.dp, vertical = 9.dp),
+                            "Done", style = PomoText.BodyStrong, color = Bg,
+                            modifier = Modifier.background(Green, RoundedCornerShape(99.dp)).clickable { onDone() }.padding(horizontal = 20.dp, vertical = 13.dp),
                         )
                     }
                 }
@@ -457,7 +458,7 @@ fun EditHome(
 
         // The first time edit mode opens: one short line, gone with a tap.
         if (coach != null) Text(
-            coach, fontSize = 14.sp, color = TextMain, modifier = Modifier.align(Alignment.TopCenter).padding(top = 12.dp, start = 24.dp, end = 24.dp)
+            coach, style = PomoText.Body, color = TextMain, modifier = Modifier.align(Alignment.TopCenter).padding(top = 12.dp, start = 24.dp, end = 24.dp)
                 .background(Surface2, RoundedCornerShape(16.dp)).border(1.dp, Separator, RoundedCornerShape(16.dp)).clickable { onCoach() }.padding(horizontal = 16.dp, vertical = 12.dp),
         )
 

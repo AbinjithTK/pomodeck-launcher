@@ -119,10 +119,10 @@ fun AllAppsSheet(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.weight(1f).background(Surface1, RoundedCornerShape(22.dp)).padding(horizontal = 16.dp, vertical = 13.dp)) {
-                    if (q.isEmpty()) Text("Search apps", color = TextMuted, fontSize = 15.sp)
+                    if (q.isEmpty()) Text("Search apps", color = TextMuted, style = PomoText.Body)
                     BasicTextField(
                         value = q, onValueChange = { q = it }, singleLine = true,
-                        textStyle = TextStyle(color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.Medium),
+                        textStyle = PomoText.Body.copy(color = TextMain),
                         cursorBrush = SolidColor(Green),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
                         keyboardActions = KeyboardActions(onGo = {
@@ -134,7 +134,7 @@ fun AllAppsSheet(
                         modifier = Modifier.fillMaxWidth().focusRequester(focus),
                     )
                 }
-                Text("Close", color = TextMuted, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                Text("Close", color = TextMuted, style = PomoText.BodyStrong,
                     modifier = Modifier.clickable { close() }.padding(start = 12.dp, top = 8.dp, bottom = 8.dp))
             }
 
@@ -143,15 +143,15 @@ fun AllAppsSheet(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                if (q.isBlank() || "deck".contains(q.trim().lowercase())) {
-                    item(span = { GridItemSpan(state.look.columns) }) { PomoRow("Deck", "Helpers, look, memory and privacy", "Open") { onOpenDeck() } }
+                if (q.isBlank() || "settings".contains(q.trim().lowercase()) || "deck".contains(q.trim().lowercase())) {
+                    item(span = { GridItemSpan(state.look.columns) }) { PomoRow("Settings", "Look, Pomo, limits and privacy", "Open") { onOpenDeck() } }
                 }
                 if (q.isNotBlank()) {
                     item(span = { GridItemSpan(state.look.columns) }) {
                         if (plan != null) PomoRow(plan.title, plan.detail, plan.button) { onRunPlan(plan); close() }
                     }
                 } else if (picks.isNotEmpty()) {
-                    item(span = { GridItemSpan(state.look.columns) }) { Label("Pomo picks for now", "From what you open around this time, on this phone") }
+                    item(span = { GridItemSpan(state.look.columns) }) { Label("Pomo picks for now", null) }
                     items(picks, key = { "pick" + it.key }) { Tile(it, state, still, it in onHome, ::open, longPress, onAddHome, onTapHaunted) }
                 }
                 item(span = { GridItemSpan(state.look.columns) }) {
@@ -181,15 +181,15 @@ private fun Tile(
                 .clickable { onAddHome(app) }
                 .semantics { contentDescription = "Add ${app.label} to home" },
             contentAlignment = Alignment.Center,
-        ) { Text("+", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Bg) }
+        ) { Text("+", style = PomoText.BodyStrong, color = Bg) }
     }
 }
 
 @Composable
 private fun Label(title: String, sub: String?) {
     Column(Modifier.padding(start = 4.dp, top = 8.dp)) {
-        Text(title, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = TextMain)
-        if (sub != null) Text(sub, fontSize = 11.5.sp, color = TextMuted, modifier = Modifier.padding(top = 2.dp))
+        Text(title, style = PomoText.BodyStrong, color = TextMain)
+        if (sub != null) Text(sub, style = PomoText.Small, color = TextMuted, modifier = Modifier.padding(top = 2.dp))
     }
 }
 
@@ -200,11 +200,11 @@ private fun PomoRow(title: String, detail: String, button: String, onClick: () -
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(title, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = TextMain, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (detail.isNotBlank()) Text(detail, fontSize = 13.sp, color = TextMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(title, style = PomoText.BodyStrong, color = TextMain, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (detail.isNotBlank()) Text(detail, style = PomoText.Small, color = TextMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.size(10.dp))
-        Text(button, fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = Bg,
+        Text(button, style = PomoText.BodyStrong, color = Bg,
             modifier = Modifier.background(Green, RoundedCornerShape(99.dp)).padding(horizontal = 14.dp, vertical = 8.dp))
     }
 }
