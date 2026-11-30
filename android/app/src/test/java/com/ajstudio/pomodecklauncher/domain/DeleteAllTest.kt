@@ -33,6 +33,17 @@ class DeleteAllTest {
         assertNull(layout.layoutGet(LayoutStore.HIDDEN))
     }
 
+    @Test fun `v9 widget chat meta keys are wiped and the widget tables list covers the v9 tables`() {
+        val u = InMemoryStore()
+        val keys = listOf("chat.wcloud.7", "w.changes.2026-11-30", "w.docs.2026-11-30", "w.bg.w_ab12cd")
+        keys.forEach { u.setMeta(it, "1") }
+        DeleteAll.run(InMemoryMemoryStore(), u, InMemoryHelperStore(), InMemoryTaskStore(), MapLayout())
+        keys.forEach { assertNull(it, u.meta(it)) }
+        // v9 adds columns and an index only, so the table list that wipe() clears is unchanged and still has both tables
+        assertTrue("widget" in Schema.WIDGET_TABLES && "widget_old" in Schema.WIDGET_TABLES)
+        assertTrue(Schema.upgrade(8, 9).none { it.startsWith("CREATE TABLE") })
+    }
+
     @Test fun `warning names widgets connections keys and tidy history`() {
         val w = PrivacyCopy.DELETE_WARNING
         assertTrue(w.contains("widgets") && w.contains("connections") && w.contains("keys") && w.contains("tidy history"))
