@@ -1,6 +1,6 @@
 # v1.6 S3 done: bubble, chat, side panel on the type scale
 
-Item it_8cdc9282. Commit: see `git log` ("v1.6 S3") on local main, not pushed.
+Item it_8cdc9282. Commit: 1704e67 on local main, not pushed.
 
 ## Changed
 - `ui/PomoBubble.kt`: no `.sp` literals left. Source chip is Small regular (was 10.5 mono bold). Pomo's line is Body, SemiBold only when it asks something (prompt or has buttons). Input, hint and follow-up hint are Body. Question echo is Small SemiBold, "Thinking..." is Body. Buttons are Body SemiBold. New `MAX_CHIPS = 3`: the ask view builds its suggestion chips from a list capped at 3 (What's next, 5 min break, Quick note). Close stays as the way out.
