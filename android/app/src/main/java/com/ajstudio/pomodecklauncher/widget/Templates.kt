@@ -5,7 +5,7 @@ import org.json.JSONObject
 
 /** The ready-made widgets. Each one builds a plain spec that goes through the same validator as any other. */
 enum class TemplateId(val title: String, val blurb: String, val w: Int, val h: Int) {
-    TRACKER("Tracker", "Add numbers through the day", 2, 2),
+    TRACKER("Tracker", "Add numbers through the day", 2, 3),
     COUNTER("Counter", "Plus, minus, reset", 2, 2),
     CHECKLIST("Checklist", "Tick things off", 2, 2),
     TIMER("Timer", "Count down a short stretch", 2, 1),
