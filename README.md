@@ -1,3 +1,5 @@
+<img src="docs/img/logo.png" alt="PomoDeck" width="240">
+
 # PomoDeck Launcher
 
 An Android home screen that looks and works like a normal one, with a small side agent called Pomo. It is for anyone who wants to open a few chosen apps less and stay in charge of their own phone.
