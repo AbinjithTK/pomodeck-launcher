@@ -22,8 +22,8 @@ android {
         applicationId = "com.ajstudio.pomodecklauncher"
         minSdk = 26
         targetSdk = 36
-        versionCode = 17
-        versionName = "1.6"
+        versionCode = 18
+        versionName = "1.7"
         buildConfigField("String", "FB_PROJECT_ID", prop("firebase.projectId"))
         buildConfigField("String", "FB_APP_ID", prop("firebase.appId"))
         buildConfigField("String", "FB_API_KEY", prop("firebase.apiKey"))
