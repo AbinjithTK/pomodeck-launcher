@@ -30,8 +30,6 @@ class V14S1aTest {
         u.setHaunted("b", true); u.setHaunted("f", true); spots.setSpot("b", 2); spots.setSpot("f", 6)
         HauntStop.one("b", u, spots)
         assertEquals(setOf("f"), u.haunted()); assertEquals(mapOf("f" to 6), spots.spots())
-        val page = listOf("a", "b", "c", "d", "e", "f", "g", "h")
-        assertEquals(mapOf("f" to 6), HauntSpots.valid(page, 0, 4, u.haunted(), spots.spots()))
     }
 
     @Test fun `privacy names the per chat switch and delete lists chats and limits`() {

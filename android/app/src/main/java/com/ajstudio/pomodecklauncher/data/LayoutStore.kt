@@ -109,6 +109,12 @@ class LayoutStore<T>(private val storage: LayoutStorage, private val key: (T) ->
         storage.layoutPut(CURRENT, encode(next))
     }
 
+    /**
+     * Save an arrangement the phone made for a haunted app. Unlike [commit] this leaves the person's own Undo
+     * (their last edit and its 24 h clock) exactly as it was.
+     */
+    fun replace(next: Resolved<T>) { storage.layoutPut(CURRENT, encode(next)) }
+
     fun undoAvailable(): Boolean = undoAt()?.let { isFresh(it, now()) } == true && storage.layoutGet(UNDO) != null
 
     /** Put the previous arrangement back. One level: a second call does nothing. */

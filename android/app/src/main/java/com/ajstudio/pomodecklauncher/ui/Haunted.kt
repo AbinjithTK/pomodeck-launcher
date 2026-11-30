@@ -38,19 +38,19 @@ import androidx.compose.ui.unit.dp
 import com.ajstudio.pomodecklauncher.data.AppEntry
 import com.ajstudio.pomodecklauncher.data.Apps
 import com.ajstudio.pomodecklauncher.domain.HauntTracker
-import com.ajstudio.pomodecklauncher.home.RunAway
+import com.ajstudio.pomodecklauncher.home.GhostTravel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** The one run an app makes when it first goes to its ghost spot. Cells are on the page; [to] is where the tile sits. */
-data class GhostTrip(val from: RunAway.Cell, val via: RunAway.Cell, val to: RunAway.Cell, val cellW: Dp, val cellH: Dp)
+/** The trip a haunted app makes after a real move: from its old cell to the one it now sits in (page cells). */
+data class GhostTrip(val id: Int, val fromCol: Int, val fromRow: Int, val toCol: Int, val toRow: Int, val cellW: Dp, val cellH: Dp, val fresh: Boolean)
 
 /**
  * A haunted app. With [avatar] on (the home grid) it is drawn as a small ghost that keeps the app's name; the
- * grid places it in its ghost spot and the neighbour in its real cell. When [trip] is set, the real icon first
- * runs past a few neighbours, turns into the ghost and settles in the spot (see home/RunAway.kt), once. With
- * animations off it simply appears as the ghost. With [avatar] off (All apps) the app keeps its icon and wears
+ * grid draws it in the cell it really lives in. When [trip] is set it travels there from its old cell over the other
+ * apps (see home/GhostTravel.kt), and a newly haunted app turns from its icon into the ghost on the way. With
+ * animations off the move still happened, it just appears in the new cell. With [avatar] off (All apps) the app keeps its icon and wears
  * a small ghost badge. The touch area is always the tile's own cell, so three quick taps still open the app,
  * and a long-press offers "Stop haunting" (through [onLongPress]). Nothing here changes the saved order.
  */
@@ -67,7 +67,7 @@ fun HauntedTile(
     }
     val dim = remember { Animatable(1f) }
     val bump = remember { Animatable(1f) }
-    val clock = remember { Animatable(RunAway.RUN_MS.toFloat()) }
+    val clock = remember { Animatable(GhostTravel.MS.toFloat()) }
     var started by remember { mutableStateOf(false) }
 
     LaunchedEffect(trip) {
@@ -75,14 +75,14 @@ fun HauntedTile(
         if (!still) {
             started = true
             clock.snapTo(0f)
-            clock.animateTo(RunAway.RUN_MS.toFloat(), tween(RunAway.RUN_MS, easing = LinearEasing))
+            clock.animateTo(GhostTravel.MS.toFloat(), tween(GhostTravel.MS, easing = LinearEasing))
             started = false
         }
         onRan()
     }
     val running = trip != null && !still
-    val ms = if (running) (if (started) clock.value.toInt() else 0) else RunAway.RUN_MS
-    val g = if (!avatar) 0f else if (running) RunAway.morph(ms) else 1f
+    val ms = if (running) (if (started) clock.value.toInt() else 0) else GhostTravel.MS
+    val g = if (!avatar) 0f else if (running) GhostTravel.morph(ms, trip?.fresh == true) else 1f
 
     // Tapping answers with a small hop, so a tap is always seen (also in All apps). Nothing travels.
     fun hop() = scope.launch {
@@ -114,7 +114,7 @@ fun HauntedTile(
                 Modifier
                     .graphicsLayer {
                         if (trip != null && running) {
-                            val (cx, cy) = RunAway.at(trip.from, trip.via, trip.to, ms)
+                            val (cx, cy) = GhostTravel.at(trip.fromCol, trip.fromRow, trip.toCol, trip.toRow, ms)
                             translationX = cx * trip.cellW.toPx(); translationY = cy * trip.cellH.toPx()
                         }
                         scaleX = bump.value; scaleY = bump.value; alpha = dim.value

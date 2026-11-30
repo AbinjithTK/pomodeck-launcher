@@ -74,6 +74,9 @@ import kotlinx.coroutines.withContext
 import java.time.ZoneId
 import java.util.Calendar
 
+/** A haunted app just moved from grid index [from] to [to]. [fresh]: its icon turns into the ghost on the way. */
+data class Hop(val id: Int, val pkg: String, val from: Int, val to: Int, val fresh: Boolean)
+
 data class HomeState(
     /** What the home grid shows: the favourites when [favMode] is on, else every app outside the dock. */
     val apps: List<AppEntry> = emptyList(),
@@ -92,8 +95,8 @@ data class HomeState(
     val ghosts: Map<String, Long> = emptyMap(),
     /** Apps the user chose to haunt: they slip away from the finger before opening. */
     val haunted: Set<String> = emptySet(),
-    /** Where each haunted app's ghost is drawn (grid index). Drawing only: the real order never reads it. */
-    val spots: Map<String, Int> = emptyMap(),
+    /** The haunt move that just happened, for the trip animation only. The grid already holds the new order. */
+    val hop: Hop? = null,
     /** Packages Pomo suggests at the top of search, from your own usage around this hour. */
     val picks: List<String> = emptyList(),
     /** How the home screen looks, from the Deck. */
@@ -152,14 +155,18 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     private val ctx get() = getApplication<Application>()
     private val store = SqliteUsageStore.get(app)
     private val tracker = HauntTracker()
-    private val spotStore = com.ajstudio.pomodecklauncher.data.SqliteHauntSpots(store)
+    private val spotStore = com.ajstudio.pomodecklauncher.data.SqliteHauntSpots(store).also { sp ->
+        // v1.3 kept a drawing cell here. From v1.5 the same table holds the cell an app had before it was haunted,
+        // so old rows mean something else: clear them once.
+        if (store.meta("haunt.v15") != "1") { sp.spots().keys.forEach(sp::clearSpot); store.setMeta("haunt.v15", "1") }
+    }
     private val layouts = com.ajstudio.pomodecklauncher.data.LayoutStore<AppEntry>(store, key = { it.component.flattenToString() })
     private val speech = SpeechQueue()
     private var plan: Plan? = null
     private var insight: Insight? = null
     /** Set while the "haunt it?" offer from a long-press is showing, so accept and dismiss can be learned. */
     private var hauntOffer = false
-    private val _state = MutableStateFlow(HomeState(goal = store.goal(), haunted = store.haunted(), spots = spotStore.spots(), look = LookPrefs.from(store::meta)))
+    private val _state = MutableStateFlow(HomeState(goal = store.goal(), haunted = store.haunted(), look = LookPrefs.from(store::meta)))
 
     /** What Pomo remembers that may go in a prompt which can reach the cloud: goal text only. */
     private suspend fun cloudMemory(prompt: String) =
@@ -548,6 +555,8 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     private var layoutIdea: com.ajstudio.pomodecklauncher.home.LayoutSuggest.Suggestion<AppEntry>? = null
     fun setCaps(c: com.ajstudio.pomodecklauncher.home.Reorder.Caps) {
         caps = c
+        // Kept so the background roam of haunted apps cuts pages the same way the screen does.
+        viewModelScope.launch(Dispatchers.IO) { store.setMeta(com.ajstudio.pomodecklauncher.data.HauntRoam.KEY_CAPS, "${c.first},${c.rest}") }
         // The favourites seed needs the final page size. The screen reports it a few times while it settles,
         // so wait until it has been the same for a moment, then seed once.
         if (seedReady) return
@@ -630,6 +639,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         when (r) {
             is HauntTracker.Result.Dodge -> {
                 say(HauntLines.dodge(r.n, dodgeSeed++), Kind.REACTION, mood = Mood.SPOOKY, ttlMs = 3_500)
+                hauntFlee(pkg, fresh = false)
                 // Check back after the tap window: if no third tap came, the user walked away.
                 viewModelScope.launch { delay(8_500); recordGiveUps(System.currentTimeMillis()) }
             }
@@ -659,10 +669,20 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun setHaunted(app: AppEntry, on: Boolean) {
         val pkg = app.component.packageName
-        if (on) store.setHaunted(pkg, true) else { com.ajstudio.pomodecklauncher.domain.HauntStop.one(pkg, store, spotStore); tracker.wake(pkg) }
+        if (on) {
+            val first = pkg !in store.haunted()
+            store.setHaunted(pkg, true)
+            // The cell it has now, kept so Stop haunting can put it back. Only the first time.
+            if (first) _state.value.apps.indexOfFirst { it.component.packageName == pkg }.takeIf { it >= 0 }?.let { spotStore.setSpot(pkg, it) }
+            _state.value = _state.value.copy(haunted = store.haunted())
+            if (first) hauntFlee(pkg, fresh = true)
+        } else {
+            restoreHome(pkg)
+            com.ajstudio.pomodecklauncher.domain.HauntStop.one(pkg, store, spotStore); tracker.wake(pkg)
+        }
         insight = null
         speech.dismiss(Kind.NOTICE)
-        _state.value = _state.value.copy(haunted = store.haunted(), spots = spotStore.spots())
+        _state.value = _state.value.copy(haunted = store.haunted())
         say(
             if (on) com.ajstudio.pomodecklauncher.ui.HauntCopy.on(app.label)
             else "${app.label} is back to normal.",
@@ -670,10 +690,36 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         )
     }
 
-    /** The home screen picked a cell for a haunted app's ghost. Saved once; only the drawing reads it. */
-    fun setHauntSpot(pkg: String, slot: Int) {
-        _state.value = _state.value.copy(spots = _state.value.spots + (pkg to slot))
-        viewModelScope.launch(Dispatchers.IO) { spotStore.setSpot(pkg, slot) }
+    private var hopId = 0
+
+    /** Show the new order and save it as the current layout. The person's own Undo is not touched. */
+    private fun saveHaunted(grid: List<AppEntry>) {
+        val s = _state.value
+        _state.value = s.copy(apps = grid)
+        val next = com.ajstudio.pomodecklauncher.data.Resolved(grid, s.dock, s.essentials, s.favMode)
+        viewModelScope.launch(Dispatchers.IO) { layouts.replace(next) }
+    }
+
+    /** A haunted app really moves: it swaps with another app on its page, and the swap is saved. */
+    private fun hauntFlee(pkg: String, fresh: Boolean) {
+        val s = _state.value
+        if (s.editing) return
+        val app = s.apps.firstOrNull { it.component.packageName == pkg } ?: return
+        val c = caps ?: com.ajstudio.pomodecklauncher.home.Reorder.Caps(s.look.columns * 3, s.look.columns * 5)
+        val f = com.ajstudio.pomodecklauncher.domain.HauntMove.flee(s.apps, app, c, s.look.columns, kotlin.random.Random.Default) ?: return
+        saveHaunted(f.grid)
+        _state.value = _state.value.copy(hop = Hop(++hopId, pkg, f.from, f.to, fresh))
+    }
+
+    /** The trip animation finished (or was skipped). */
+    fun hopDone(id: Int) { if (_state.value.hop?.id == id) _state.value = _state.value.copy(hop = null) }
+
+    /** Stop haunting: the app goes back to the cell it had before it was first haunted. */
+    private fun restoreHome(pkg: String) {
+        val origin = spotStore.spots()[pkg] ?: return
+        val s = _state.value
+        val app = s.apps.firstOrNull { it.component.packageName == pkg } ?: return
+        com.ajstudio.pomodecklauncher.domain.HauntMove.restore(s.apps, app, origin)?.let { saveHaunted(it) }
     }
 
     private fun logDodge(pkg: String, at: Long, opened: Boolean) {
@@ -700,9 +746,10 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     /** One tap: nothing haunted, no ghosts, no spooky style. Always available. */
     fun turnOffHaunting() {
         val was = _state.value.haunted
+        was.forEach { restoreHome(it) }
         viewModelScope.launch(Dispatchers.IO) { was.forEach { store.setHaunted(it, false); spotStore.clearSpot(it) } }
         was.forEach { tracker.wake(it) }
-        _state.value = _state.value.copy(haunted = emptySet(), spots = emptyMap())
+        _state.value = _state.value.copy(haunted = emptySet())
         setLook(_state.value.look.hauntingOff())
         say("Done. Nothing is haunted and no ghosts are showing.", Kind.REACTION, mood = Mood.CALM, ttlMs = 5_000)
     }

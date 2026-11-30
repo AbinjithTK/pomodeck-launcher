@@ -87,9 +87,7 @@ import com.ajstudio.pomodecklauncher.home.homeCaps
 import com.ajstudio.pomodecklauncher.data.AppEntry
 import com.ajstudio.pomodecklauncher.data.Apps
 import com.ajstudio.pomodecklauncher.domain.HauntTracker
-import com.ajstudio.pomodecklauncher.domain.HauntSpots
 import com.ajstudio.pomodecklauncher.domain.TileText
-import com.ajstudio.pomodecklauncher.home.RunAway
 import com.ajstudio.pomodecklauncher.home.HomeCell
 import com.ajstudio.pomodecklauncher.home.DockSlotW
 import com.ajstudio.pomodecklauncher.home.DockSlotH
@@ -121,11 +119,10 @@ fun HomeScreen(
     onRunPlan: (Plan) -> Unit,
     onOpenDeck: () -> Unit,
     edit: EditActions,
-    onHauntSpot: (String, Int) -> Unit = { _, _ -> },
+    onHopDone: (Int) -> Unit = {},
 ) {
     val still = reducedMotion()
     // Apps whose ghost has just been given a spot: they run there once.
-    val runNow = remember { androidx.compose.runtime.mutableStateListOf<String>() }
     var searching by remember { mutableStateOf(false) }
     var userPage by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
     // Press and hold an app, then drag: it lifts and edit mode opens under the same finger.
@@ -232,43 +229,26 @@ fun HomeScreen(
                             val items = pages[page]
                             val start = Reorder.pageStart(page, caps)
                             val pkgs = items.map { it.component.packageName }
-                            val rows = ((items.size + cols - 1) / cols).coerceAtLeast(1)
-                            // Haunted ghosts sit in a neighbour cell, and that neighbour is drawn in the ghost's real cell. Drawing only:
-                            // the saved order, Undo, All apps and edit mode never read this, and a spot that no longer fits falls back.
-                            val moves = HauntSpots.valid(pkgs, start, cols, state.haunted, state.spots)
-                            val shown = HauntSpots.arrange(items, moves.mapKeys { pkgs.indexOf(it.key) })
-                            fun pick(pkg: String, known: Map<String, Int>): Boolean {
-                                val slot = HauntSpots.choose(pkgs, start, cols, state.haunted, known, pkg) ?: return false
-                                if (known[pkg] == slot) return false
-                                runNow.add(pkg); onHauntSpot(pkg, slot); return true
-                            }
-                            // Haunting just started: choose the spot once.
-                            androidx.compose.runtime.LaunchedEffect(pkgs, state.haunted, state.spots) {
-                                val known = state.spots.toMutableMap()
-                                for (p in pkgs) if (p in state.haunted && p !in known) {
-                                    HauntSpots.choose(pkgs, start, cols, state.haunted, known, p)?.let { known[p] = it; runNow.add(p); onHauntSpot(p, it) }
-                                }
-                            }
-                            // Each icon sits at its slot and glides when the order changes (a drop, an ask, a neighbour taking a ghost's cell).
-                            shown.forEachIndexed { i, app ->
+                            // A haunt move is real: the saved order already changed. Each icon sits at its slot and glides when the
+                            // order changes; the haunted app that just moved also makes its trip from the old cell (see GhostTravel).
+                            items.forEachIndexed { i, app ->
                                 androidx.compose.runtime.key(app.component.flattenToString()) {
                                     val pkg = app.component.packageName
                                     val haunted = pkg in state.haunted
-                                    val running = pkg in runNow && pkg in moves
+                                    val hop = state.hop?.takeIf { it.pkg == pkg && it.from - start in pkgs.indices && it.to - start in pkgs.indices && !still }
+                                    val running = hop != null
                                     val target = with(density) { IntOffset((hopCell * (i % cols)).roundToPx(), (top + cell * (i / cols)).roundToPx()) }
                                     val at by animateIntOffsetAsState(target, if (still || running) snap() else spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessLow), label = "slot")
                                     // A ghost draws above the others, so its run shows over the neighbours.
                                     Box(Modifier.offset { at }.size(hopCell, cell).zIndex(if (haunted) 1f else 0f), contentAlignment = Alignment.TopCenter) {
                                         if (haunted) {
-                                            val real = pkgs.indexOf(pkg)
-                                            val trip = if (running) {
-                                                val v = RunAway.via(real % cols, real / cols, i % cols, i / cols, cols, rows)
-                                                GhostTrip(RunAway.Cell((real % cols).toFloat(), (real / cols).toFloat()), v,
-                                                    RunAway.Cell((i % cols).toFloat(), (i / cols).toFloat()), hopCell, cell)
-                                            } else null
+                                            val trip = hop?.let {
+                                                val f = it.from - start
+                                                GhostTrip(it.id, f % cols, f / cols, i % cols, i / cols, hopCell, cell, it.fresh)
+                                            }
                                             HauntedTile(app, avatar = true, original = state.look.icons == IconStyle.ORIGINAL, still = still,
-                                                onTap = { if (pkg !in moves) pick(pkg, state.spots); onTapHaunted(app) },
-                                                onLongPress = { onLongPress(app) }, trip = trip, onRan = { runNow.remove(pkg) })
+                                                onTap = { onTapHaunted(app) },
+                                                onLongPress = { onLongPress(app) }, trip = trip, onRan = { hop?.let { h -> onHopDone(h.id) } })
                                         } else {
                                             AppTile(app, showLabel = true, ghost = pkg in state.ghosts, still = still,
                                                 original = state.look.icons == IconStyle.ORIGINAL, halloween = state.look.halloween,

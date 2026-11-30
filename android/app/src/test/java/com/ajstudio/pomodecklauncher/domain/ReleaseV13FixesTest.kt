@@ -45,10 +45,6 @@ class ReleaseV13FixesTest {
         spots.setSpot("a", 1); spots.setSpot("b", 7)
         spots.clearSpot("a")
         assertEquals(mapOf("b" to 7), spots.spots())
-        // And with one app no longer haunted, the other still keeps its ghost spot.
-        val page = listOf("w", "a", "x", "y", "z", "q", "b", "r")
-        val kept = HauntSpots.valid(page, 0, 4, setOf("b"), spots.spots())
-        assertNotNull(kept["b"])
     }
 
     // m4

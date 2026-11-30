@@ -85,5 +85,8 @@ object CheckIns {
 
 class CheckInWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
     override suspend fun doWork(): Result =
-        runCatching { CheckIns.run(applicationContext) }.fold({ Result.success() }, { Result.retry() })
+        // Haunted apps roam first: it is separate from the check-in switch, and only moves apps the person haunted.
+        runCatching { HauntRoam.run(applicationContext) }.let {
+            runCatching { CheckIns.run(applicationContext) }.fold({ Result.success() }, { Result.retry() })
+        }
 }

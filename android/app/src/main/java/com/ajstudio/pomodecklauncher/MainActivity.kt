@@ -75,7 +75,7 @@ class MainActivity : ComponentActivity() {
                 preview = vm::preview,
                 onRunPlan = vm::runPlan,
                 onOpenDeck = { vm.refreshDeck(); deckOpen = true },
-                onHauntSpot = vm::setHauntSpot,
+                onHopDone = vm::hopDone,
                 edit = remember { com.ajstudio.pomodecklauncher.home.EditActions(start = { vm.setEditing(true) }, commit = vm::commitLayout, undo = vm::undoLayout, done = { vm.setEditing(false) }, caps = vm::setCaps) },
             )
             if (deckOpen) DeckScreen(vm, limitsVm, onOpenInsight = { insightOpen = true }, onClose = { deckOpen = false })
