@@ -30,6 +30,42 @@ import com.ajstudio.pomodecklauncher.domain.Warm
 import com.ajstudio.pomodecklauncher.domain.goal
 import com.ajstudio.pomodecklauncher.home.Reorder
 import com.ajstudio.pomodecklauncher.home.UndoLabel
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.ajstudio.pomodecklauncher.ai.AiConfig
+import com.ajstudio.pomodecklauncher.ai.CloudGuard
+import com.ajstudio.pomodecklauncher.domain.QuickChat
+import com.ajstudio.pomodecklauncher.ui.ChatWidgetHost
+import com.ajstudio.pomodecklauncher.ui.WidgetCardState
+import com.ajstudio.pomodecklauncher.widget.BuildCopy
+import com.ajstudio.pomodecklauncher.widget.BuildFail
+import com.ajstudio.pomodecklauncher.widget.Cells
+import com.ajstudio.pomodecklauncher.widget.ChangeCheck
+import com.ajstudio.pomodecklauncher.widget.DailyCap
+import com.ajstudio.pomodecklauncher.widget.Effect
+import com.ajstudio.pomodecklauncher.widget.ModelReply
+import com.ajstudio.pomodecklauncher.widget.RepairLoop
+import com.ajstudio.pomodecklauncher.widget.RunResult
+import com.ajstudio.pomodecklauncher.widget.TemplateId
+import com.ajstudio.pomodecklauncher.widget.TemplateMatch
+import com.ajstudio.pomodecklauncher.widget.TemplateParams
+import com.ajstudio.pomodecklauncher.widget.Templates
+import com.ajstudio.pomodecklauncher.widget.WState
+import com.ajstudio.pomodecklauncher.widget.WidgetChange
+import com.ajstudio.pomodecklauncher.widget.WidgetEngine
+import com.ajstudio.pomodecklauncher.widget.WidgetLimits
+import com.ajstudio.pomodecklauncher.widget.WidgetPatch
+import com.ajstudio.pomodecklauncher.widget.WidgetPrompts
+import com.ajstudio.pomodecklauncher.widget.WidgetRec
+import com.ajstudio.pomodecklauncher.widget.WidgetSchedule
+import com.ajstudio.pomodecklauncher.widget.WidgetValidator
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -38,6 +74,9 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.time.ZoneId
 import java.util.Calendar
+
+/** Cloud widget builds run here, so leaving the chat does not stop one while the app is open. */
+object ChatBuilds { val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO) }
 
 class UiMessage(val id: Long, val role: String, val text: String, val surface: Surface?)
 
@@ -57,7 +96,7 @@ data class ChatUi(
  * A thread is only for reading back. Every model call is built from the new message, at most two earlier typed lines
  * and goal text (ChatPrompts). Message text is never logged.
  */
-class ChatViewModel(app: Application) : AndroidViewModel(app) {
+class ChatViewModel(app: Application) : AndroidViewModel(app), ChatWidgetHost {
     private val ctx get() = getApplication<Application>()
     private val store = SqliteUsageStore.get(app)
     private val registry = ToolRegistry()
@@ -71,6 +110,19 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     var onOpenInsight: (() -> Unit)? = null
 
     private fun cloudKey(tid: Long) = "chat.cloud.$tid"
+
+    /** Drafts made in a deleted chat go with it. Saved widgets stay. */
+    private fun dropDrafts(tid: Long?) {
+        store.widgets().filter { it.state == WidgetRec.DRAFT && (tid == null || it.thread == tid) }.forEach { store.softDelete(it.id, 1) }
+        store.purgeDeleted(2)
+    }
+
+    /** A draft that was never saved is cleared after 7 days. */
+    private fun expireDrafts() {
+        val now = System.currentTimeMillis()
+        store.widgets().filter { it.state == WidgetRec.DRAFT && now - it.updated > WidgetLimits.DRAFT_MS }.forEach { store.softDelete(it.id, 1) }
+        store.purgeDeleted(2)
+    }
     private fun chipLocal() = LOCAL_CHIP
 
     /** Set by the side panel's activity: a cloud "search" is answered in place, never opened in a browser. */
@@ -82,7 +134,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     /** Called each time the chat opens. */
     fun open() {
         viewModelScope.launch {
-            val (apps, threads) = withContext(Dispatchers.IO) { store.dropEmptyThreads(); Apps.load(ctx) to store.threads() }
+            val (apps, threads) = withContext(Dispatchers.IO) { expireDrafts(); store.dropEmptyThreads(); Apps.load(ctx) to store.threads() }
             entries = apps
             _ui.value = ChatUi(threads = threads)
             val want = startThread?.also { startThread = null }
@@ -123,14 +175,14 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     fun deleteThread(id: Long) {
         viewModelScope.launch {
-            withContext(Dispatchers.IO) { store.deleteThread(id); store.setMeta(cloudKey(id), "0") }
+            withContext(Dispatchers.IO) { dropDrafts(id); store.deleteThread(id); store.setMeta(cloudKey(id), "0") }
             _ui.value = ChatUi(threads = withContext(Dispatchers.IO) { store.threads() })
         }
     }
 
     fun deleteAllThreads() {
         viewModelScope.launch {
-            withContext(Dispatchers.IO) { store.deleteAllThreads() }
+            withContext(Dispatchers.IO) { dropDrafts(null); store.deleteAllThreads() }
             _ui.value = ChatUi()
         }
     }
@@ -161,6 +213,321 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         reload()
     }
 
+    // --- Widgets in chat (v1.6 C1a) ---
+
+    override val cards = mutableStateMapOf<String, WidgetCardState>()
+    override var activeWid: String? by mutableStateOf(null)
+    private val viewing = HashMap<String, Int>()
+    private val wlock = Mutex()
+
+    override fun load(wid: String) { viewModelScope.launch { refresh(wid) } }
+
+    private suspend fun refresh(wid: String) {
+        val now = System.currentTimeMillis()
+        val keepInputs = cards[wid]?.inputs.orEmpty()
+        val c = withContext(Dispatchers.IO) {
+            val rec = store.widgets(includeDeleted = true).firstOrNull { it.id == wid }
+            if (rec == null) WidgetCardState(null, null, WState(), emptyList(), now = now) else {
+                val spec = if (rec.spec == "{}") null else WidgetValidator.validate(rec.spec).spec
+                val st = spec?.let { store.loadState(it, wid) } ?: WState()
+                val v = viewing[wid]
+                val vspec = v?.let { store.oldSpec(wid, it) }?.let { WidgetValidator.validate(it).spec }
+                WidgetCardState(rec, spec, st, store.versions(wid), if (vspec != null) v else null, vspec, keepInputs, now)
+            }
+        }
+        cards[wid] = c
+    }
+
+    override fun input(wid: String, id: String, v: String) {
+        activeWid = wid
+        cards[wid]?.let { cards[wid] = it.copy(inputs = it.inputs + (id to v)) }
+    }
+
+    override fun act(wid: String, action: String, rowId: Long?) {
+        activeWid = wid
+        viewModelScope.launch {
+            wlock.withLock {
+                val c = cards[wid] ?: return@withLock
+                val spec = c.spec ?: return@withLock
+                // shortcut: widgets that fetch from a connection run from the home page, not in chat.
+                if (WidgetSchedule.hasCall(spec, action)) return@withLock
+                val now = System.currentTimeMillis()
+                when (val r = WidgetEngine.run(spec, c.state, action, rowId, c.inputs, now)) {
+                    is RunResult.Ok -> {
+                        withContext(Dispatchers.IO) { if (r.changed && r.state != c.state) store.saveState(wid, r.state); store.logRun(wid, now, action, true, "") }
+                        if (r.clearInputs.isNotEmpty()) cards[wid] = c.copy(inputs = c.inputs - r.clearInputs.toSet())
+                        for (e in r.effects) if (e is Effect.OpenApp) openApp(e.label)
+                    }
+                    is RunResult.Failed -> withContext(Dispatchers.IO) { store.logRun(wid, now, action, false, r.code) }
+                }
+                refresh(wid)
+            }
+        }
+    }
+
+    override fun setVar(wid: String, varId: String, value: String, action: String?) {
+        activeWid = wid
+        viewModelScope.launch {
+            wlock.withLock {
+                val c = cards[wid] ?: return@withLock
+                val def = c.spec?.vars?.firstOrNull { it.id == varId } ?: return@withLock
+                withContext(Dispatchers.IO) { store.saveState(wid, c.state.copy(vars = c.state.vars + (varId to WidgetEngine.coerce(def.type, value)))) }
+                refresh(wid)
+            }
+            if (action != null) act(wid, action, null)
+        }
+    }
+
+    override fun timer(minutes: Int, label: String) { ActionRunner.run(ctx, Action.Timer(minutes.coerceIn(1, 180), label)) }
+
+    override fun openApp(label: String) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { Apps.load(ctx).firstOrNull { it.label.equals(label, ignoreCase = true) } }?.let { Apps.launch(ctx, it) }
+        }
+    }
+
+    override fun view(wid: String, rev: Int?) {
+        activeWid = wid
+        if (rev == null) viewing.remove(wid) else viewing[wid] = rev
+        viewModelScope.launch { refresh(wid) }
+    }
+
+    override fun save(wid: String) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { store.widgets().firstOrNull { it.id == wid }?.let { store.saveWidget(it.copy(state = WidgetRec.SAVED, updated = System.currentTimeMillis())) } }
+            refresh(wid)
+        }
+    }
+
+    override fun clearTest(wid: String) {
+        viewModelScope.launch {
+            wlock.withLock { cards[wid]?.spec?.let { s -> withContext(Dispatchers.IO) { store.saveState(wid, WidgetEngine.initial(s)) } } }
+            refresh(wid)
+        }
+    }
+
+    override fun remove(wid: String) {
+        viewModelScope.launch { withContext(Dispatchers.IO) { store.softDelete(wid, System.currentTimeMillis()) }; refresh(wid) }
+    }
+
+    override fun bringBack(wid: String) { viewModelScope.launch { withContext(Dispatchers.IO) { store.restore(wid) }; refresh(wid) } }
+
+    override fun suggest(wid: String, text: String) { activeWid = wid; send(text) }
+
+    override fun useVersion(wid: String, rev: Int) {
+        val tid = _ui.value.threadId ?: return
+        viewModelScope.launch { goTo(tid, wid, rev, ack = false) }
+    }
+
+    /** Back to an older version as a NEW version (history is never rewritten). Asks first when entries would be hidden. */
+    private suspend fun goTo(tid: Long, wid: String, rev: Int, ack: Boolean) {
+        val json = withContext(Dispatchers.IO) { store.oldSpec(wid, rev) } ?: return post(tid, "pomo", "I cannot find that version any more.", Cards.chipOnly(LOCAL_CHIP))
+        when (val r = commit(wid, json, "Went back to version $rev", "user", ack)) {
+            Commit.Done -> { viewing.remove(wid); refresh(wid); post(tid, "pomo", "Went back to version $rev. It is now the latest.", Cards.chipOnly(LOCAL_CHIP)) }
+            is Commit.NeedAck -> post(tid, "pomo", "Going back hides some entries.", Cards.widgetHides(wid, rev, r.what))
+            is Commit.Refused -> post(tid, "pomo", "I cannot go back to that one. Nothing was changed.", Cards.chipOnly(LOCAL_CHIP))
+            Commit.Stale -> post(tid, "pomo", STALE_LINE, Cards.chipOnly(LOCAL_CHIP))
+        }
+    }
+
+    private sealed class Commit {
+        data object Done : Commit()
+        class NeedAck(val what: String) : Commit()
+        class Refused(val errors: String) : Commit()
+        data object Stale : Commit()
+    }
+
+    /** One checked change in one transaction. A stale rev is retried once on the fresh row; a second miss is reported. */
+    private suspend fun commit(wid: String, newJson: String, note: String, src: String, ack: Boolean): Commit = withContext(Dispatchers.IO) {
+        wlock.withLock {
+            for (attempt in 0..1) {
+                val now = System.currentTimeMillis()
+                val rec = store.widgets().firstOrNull { it.id == wid && it.deletedAt == 0L } ?: return@withLock Commit.Refused("gone")
+                val old = WidgetValidator.validate(rec.spec).spec ?: return@withLock Commit.Refused("old")
+                val new = WidgetValidator.validate(newJson).spec ?: return@withLock Commit.Refused("new")
+                val check = ChangeCheck.check(old, new, store.loadState(old, wid), now)
+                if (!check.ok) return@withLock Commit.Refused(check.errors.joinToString { it.code })
+                if (check.drops.isNotEmpty() && !ack) return@withLock Commit.NeedAck(check.drops.joinToString { "${it.label} (${it.count})" })
+                if (store.applyChange(wid, rec.rev, newJson, new.name.take(30), note, src, now)) return@withLock Commit.Done
+            }
+            Commit.Stale
+        }
+    }
+
+    private suspend fun applyPatch(tid: Long, wid: String, patch: String, src: String, chip: String) {
+        val rec = withContext(Dispatchers.IO) { store.widgets().firstOrNull { it.id == wid && it.deletedAt == 0L } } ?: return
+        when (val r = WidgetPatch.apply(rec.spec, patch)) {
+            is WidgetPatch.Result.Refused -> post(tid, "pomo", "I could not make that change. Nothing was changed.", Cards.chipOnly(chip))
+            is WidgetPatch.Result.Ok -> when (val c = commit(wid, r.applied.json, r.applied.note, src, ack = false)) {
+                Commit.Done -> { viewing.remove(wid); refresh(wid); post(tid, "pomo", r.applied.note.ifBlank { "Done" } + ". It is version ${rec.rev + 1} now.", Cards.chipOnly(chip)) }
+                is Commit.NeedAck -> post(tid, "pomo", "That would hide some entries (${c.what}). I left it as it was.", Cards.chipOnly(chip))
+                is Commit.Refused -> post(tid, "pomo", "I could not make that change. Nothing was changed.", Cards.chipOnly(chip))
+                Commit.Stale -> post(tid, "pomo", STALE_LINE, Cards.chipOnly(chip))
+            }
+        }
+    }
+
+    private suspend fun activeRec(tid: Long): WidgetRec? = withContext(Dispatchers.IO) {
+        val mine = store.widgets().filter { it.thread == tid && (it.state == WidgetRec.DRAFT || it.state == WidgetRec.SAVED) && it.spec != "{}" && it.err.isBlank() }
+        mine.firstOrNull { it.id == activeWid } ?: mine.maxByOrNull { it.created }
+    }
+
+    /** Widget asks and changes, before the general lanes. True when the message was handled here. */
+    private suspend fun widgetLane(tid: Long, text: String): Boolean {
+        val active = activeRec(tid)
+        val spec = active?.let { WidgetValidator.validate(it.spec).spec }
+        if (active != null && spec != null) {
+            when (val plan = WidgetChange.parse(text, spec)) {
+                is WidgetChange.Plan.Patch -> { activeWid = active.id; applyPatch(tid, active.id, plan.json, "local", LOCAL_CHIP); return true }
+                WidgetChange.Plan.Back -> {
+                    val prev = withContext(Dispatchers.IO) { store.versions(active.id).lastOrNull() }
+                    if (prev == null) post(tid, "pomo", "There is nothing to go back to yet.", Cards.chipOnly(LOCAL_CHIP)) else goTo(tid, active.id, prev.rev, ack = false)
+                    return true
+                }
+                is WidgetChange.Plan.Say -> { post(tid, "pomo", plan.text, Cards.chipOnly(LOCAL_CHIP)); return true }
+                null -> {}
+            }
+        }
+        if (QuickChat.isWidgetAsk(text)) { newWidget(tid, text); return true }
+        if (active != null && spec != null && WidgetChange.looksLikeChange(text)) {
+            val local = withContext(Dispatchers.IO) { ToolMap.fromText(text) != null || LocalParser.parse(text, entries) != null }
+            if (!local) { askSendChange(tid, active, text); return true }
+        }
+        return false
+    }
+
+    private fun changeKey(now: Long) = DailyCap.key(now).replace("w.builds.", "w.changes.")
+
+    private suspend fun askSendChange(tid: Long, active: WidgetRec, text: String) {
+        val now = System.currentTimeMillis()
+        if ((store.meta(changeKey(now))?.toIntOrNull() ?: 0) >= CHANGE_CAP) return post(tid, "pomo", CHANGE_CAP_LINE, Cards.chipOnly(LOCAL_CHIP))
+        activeWid = active.id
+        val ask = WidgetPrompts.cleanAsk(text)
+        post(tid, "pomo", SEND_CHANGE, Cards.widgetSend("change", active.id, ask, SEND_CHANGE, "\"$ask\"\nYour widget's layout is included. Your entries are not."))
+    }
+
+    private suspend fun newWidget(tid: Long, text: String) {
+        val all = withContext(Dispatchers.IO) { store.widgets() }
+        if (!WidgetLimits.canKeep(all)) return post(tid, "pomo", "That is the most widgets for now. Remove one to make room.", Cards.chipOnly(LOCAL_CHIP))
+        if (!WidgetLimits.canDraft(all)) return post(tid, "pomo", "You have ${WidgetLimits.DRAFTS} widgets waiting in chats. Save one or remove one first.", Cards.chipOnly(LOCAL_CHIP))
+        val m = TemplateMatch.match(text)?.takeIf { it.id != TemplateId.API }
+        if (m != null) {
+            val wid = withContext(Dispatchers.IO) { createDraft(tid, text, Templates.build(m.id, m.params), "template", "Started from a template") }
+            if (wid == null) return post(tid, "pomo", HINT, Cards.chipOnly(LOCAL_CHIP))
+            activeWid = wid
+            return post(tid, "pomo", "Here is your ${m.id.title.lowercase()}.", Cards.widget(wid, LOCAL_CHIP))
+        }
+        val now = System.currentTimeMillis()
+        if (!DailyCap.allowed(DailyCap.used(store::meta, now), AiConfig.build.dailyCap)) return post(tid, "pomo", BuildCopy.line(BuildFail.DAILY), templatesCard(text, ""))
+        val ask = WidgetPrompts.cleanAsk(text)
+        post(tid, "pomo", SEND_BUILD, Cards.widgetSend("build", "", ask, SEND_BUILD, "\"$ask\"\nSends these words and the widget size. Nothing else."))
+    }
+
+    private fun templatesCard(ask: String, line: String) = Cards.widgetTemplates(line.ifBlank { "Pick one to start from." }, ask,
+        listOf(TemplateId.TRACKER, TemplateId.COUNTER, TemplateId.CHECKLIST, TemplateId.NOTES, TemplateId.TIMER).map { it.name to it.title })
+
+    /** Writes a draft widget row and its first state. Null when the spec does not pass the validator. */
+    private fun createDraft(tid: Long, ask: String, specJson: String, source: String, note: String): String? {
+        val spec = WidgetValidator.validate(specJson).spec ?: return null
+        val now = System.currentTimeMillis()
+        val id = "c" + UUID.randomUUID().toString().replace("-", "").take(10)
+        store.saveWidget(WidgetRec(id, spec.name.take(30), specJson, 1, WidgetRec.DRAFT, source, -1, Cells(0, 0, spec.w, spec.h), "card", ask.take(200), note, "", 0, now, now, tid))
+        store.saveState(id, WidgetEngine.initial(spec))
+        return id
+    }
+
+    private suspend fun msgOf(wid: String): ChatMessage? = withContext(Dispatchers.IO) {
+        val tid = store.widgets(includeDeleted = true).firstOrNull { it.id == wid }?.thread ?: return@withContext null
+        store.messages(tid).lastOrNull { it.cardJson?.contains("\"wid\":\"$wid\"") == true }
+    }
+
+    private suspend fun startBuild(msgId: Long, tid: Long, ask: String) {
+        val now = System.currentTimeMillis()
+        val wid = withContext(Dispatchers.IO) {
+            val id = "c" + UUID.randomUUID().toString().replace("-", "").take(10)
+            store.saveWidget(WidgetRec(id, "New widget", "{}", 1, WidgetRec.DRAFT, "cloud", -1, Cells(0, 0, 2, 2), "card", ask, BuildCopy.READING, "", 0, now, now, tid))
+            store.setMeta(DailyCap.key(now), (DailyCap.used(store::meta, now) + 1).toString())
+            id
+        }
+        activeWid = wid
+        replace(msgId, "Building your widget.", Cards.widget(wid, "cloud"))
+        runBuild(wid)
+    }
+
+    /** The cloud build runs in the app scope, so leaving this chat does not stop it while the app is open. A restart leaves the card to time out and offer Try again. */
+    private fun runBuild(wid: String) {
+        ChatBuilds.scope.launch {
+            val rec0 = store.widgets().firstOrNull { it.id == wid } ?: return@launch
+            fun live() = store.widgets().firstOrNull { it.id == wid }?.takeIf { it.deletedAt == 0L && it.spec == "{}" && it.err.isBlank() }
+            val step = { s: String -> live()?.let { store.saveWidget(it.copy(step = s, updated = System.currentTimeMillis())) }; Unit }
+            // Only the typed words and the size go. No connection shapes, no entries, nothing else.
+            val outcome = RepairLoop.run(rec0.ask, 2, 2, AiConfig.build, { HybridAi.buildWidget(it) }, step)
+            val now = System.currentTimeMillis()
+            val cur = live() ?: return@launch   // cancelled or removed while the model was answering
+            var chip = "cloud"
+            when (outcome) {
+                is RepairLoop.Outcome.Ready -> {
+                    chip = if (outcome.source == Source.CLOUD) "cloud" else "on phone"
+                    store.saveWidget(cur.copy(name = outcome.spec.name.take(30), spec = outcome.json, source = "cloud", step = "Built from your words", err = "", updated = now, cells = Cells(0, 0, outcome.spec.w, outcome.spec.h)))
+                    store.saveState(wid, WidgetEngine.initial(outcome.spec))
+                }
+                is RepairLoop.Outcome.Invalid -> store.saveWidget(cur.copy(step = "", err = BuildFail.INVALID.name, updated = now))
+                is RepairLoop.Outcome.Failed -> store.saveWidget(cur.copy(step = "", err = outcome.why.name, updated = now))
+            }
+            if (outcome is RepairLoop.Outcome.Ready) msgOf(wid)?.let { store.updateMessage(it.id, "Here is your widget.", Cards.widget(wid, chip)) }
+            withContext(Dispatchers.Main) { refresh(wid) }
+        }
+    }
+
+    override fun retry(wid: String) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { store.widgets().firstOrNull { it.id == wid }?.let { store.saveWidget(it.copy(spec = "{}", err = "", step = BuildCopy.READING, updated = System.currentTimeMillis())) } }
+            refresh(wid)
+            runBuild(wid)
+        }
+    }
+
+    override fun cancelBuild(wid: String) {
+        viewModelScope.launch {
+            val m = msgOf(wid)
+            withContext(Dispatchers.IO) { store.softDelete(wid, 1) }
+            if (m != null) replace(m.id, BuildCopy.line(BuildFail.CANCELLED), Cards.note(BuildCopy.line(BuildFail.CANCELLED)))
+        }
+    }
+
+    override fun useTemplate(wid: String) {
+        viewModelScope.launch {
+            val m = msgOf(wid)
+            val ask = withContext(Dispatchers.IO) { store.widgets().firstOrNull { it.id == wid }?.ask.orEmpty().also { store.softDelete(wid, 1) } }
+            if (m != null) replace(m.id, BuildCopy.KEPT, templatesCard(ask, BuildCopy.KEPT))
+        }
+    }
+
+    private suspend fun startChange(msgId: Long, tid: Long, wid: String, text: String) {
+        val now = System.currentTimeMillis()
+        withContext(Dispatchers.IO) { store.setMeta(changeKey(now), ((store.meta(changeKey(now))?.toIntOrNull() ?: 0) + 1).toString()) }
+        replace(msgId, "Working on it.", Cards.note("Working on it.", "cloud"))
+        val rec = withContext(Dispatchers.IO) { store.widgets().firstOrNull { it.id == wid && it.deletedAt == 0L } }
+            ?: return replace(msgId, "That widget is gone.", Cards.note("That widget is gone."))
+        val cfg = AiConfig.build.copy(maxOutputTokens = 1024, repairMax = 1)
+        val out = WidgetChange.run(text, rec.spec, { p -> CloudGuard.run(30_000L, { ModelReply("", BuildFail.TIMEOUT) }) { HybridAi.buildWidget(p, cfg) } }, repairs = 1)
+        val ask = WidgetPrompts.cleanAsk(text)
+        val rebuild = Cards.widgetSend("build", "", ask, SEND_BUILD, "\"$ask\"\nSends these words and the widget size. Nothing else.")
+        when (out) {
+            is WidgetChange.Out.Ok -> when (val c = commit(wid, out.applied.json, out.applied.note, "cloud", ack = false)) {
+                Commit.Done -> { viewing.remove(wid); refresh(wid); replace(msgId, "Done.", Cards.note(out.applied.note.ifBlank { "Done" } + ". It is version ${rec.rev + 1} now.", "cloud")) }
+                is Commit.NeedAck -> replace(msgId, "Left it as it was.", Cards.note("That would hide some entries (${c.what}). I left it as it was.", "cloud"))
+                is Commit.Refused -> replace(msgId, "Left it as it was.", Cards.note("I could not make that change. Nothing was changed.", "cloud"))
+                Commit.Stale -> replace(msgId, STALE_LINE, Cards.note(STALE_LINE, "cloud"))
+            }
+            WidgetChange.Out.Cannot, WidgetChange.Out.Invalid -> {
+                replace(msgId, "Not this way.", Cards.note("I could not do that as a change. Try other words, or build a new widget from your words.", "cloud"))
+                post(tid, "pomo", SEND_BUILD, rebuild)
+            }
+            is WidgetChange.Out.Failed -> replace(msgId, "Not now.", Cards.note(BuildCopy.line(out.why), LOCAL_CHIP))
+        }
+    }
+
     // --- Sending ---
 
     fun send(text: String) {
@@ -186,6 +553,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun respond(tid: Long, text: String, prev: List<String>) {
+        // Widgets first: a change to the widget in this chat, or a new widget ask.
+        if (widgetLane(tid, text)) return
         // Lane 1: the offline parser. Instant, no model.
         val plan = withContext(Dispatchers.IO) { if (ToolMap.fromText(text) != null) null else LocalParser.parse(text, entries) }
         val local = ToolMap.fromText(text) ?: plan?.let { ToolMap.fromAction(it.action) }
@@ -304,7 +673,26 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
                 Cards.CANCEL -> replace(msgId, "Okay, I left it as it was.", Cards.note("Okay, I left it as it was.", chip))
-                Cards.KEEP_HERE -> replace(msgId, Warm.KEPT_LOCAL, Cards.note(Warm.KEPT_LOCAL, chip))
+                Cards.KEEP_HERE -> when (a.context["kind"]) {
+                    "build" -> replace(msgId, BuildCopy.KEPT, templatesCard(a.context["text"].orEmpty(), BuildCopy.KEPT))
+                    "change" -> replace(msgId, "Okay. Nothing was sent.", Cards.note("Okay. Nothing was sent. That stayed on your phone.", chip))
+                    else -> replace(msgId, Warm.KEPT_LOCAL, Cards.note(Warm.KEPT_LOCAL, chip))
+                }
+                Cards.WIDGET_SEND -> when (a.context["kind"]) {
+                    "build" -> startBuild(msgId, tid, a.context["text"].orEmpty())
+                    "change" -> startChange(msgId, tid, a.context["wid"].orEmpty(), a.context["text"].orEmpty())
+                }
+                Cards.WIDGET_TEMPLATE -> {
+                    val id = runCatching { TemplateId.valueOf(a.context["id"].orEmpty()) }.getOrNull()
+                    val ask = a.context["ask"].orEmpty()
+                    val params = TemplateMatch.match(ask)?.takeIf { it.id == id }?.params ?: TemplateParams()
+                    val wid = if (id == null) null else withContext(Dispatchers.IO) { createDraft(tid, ask, Templates.build(id, params), "template", "Started from a template") }
+                    if (wid == null || id == null) replace(msgId, HINT, Cards.note(HINT, chip)) else { activeWid = wid; replace(msgId, "Here is your ${id.title.lowercase()}.", Cards.widget(wid, LOCAL_CHIP)) }
+                }
+                Cards.WIDGET_USE -> {
+                    replace(msgId, "Going back.", Cards.note("Going back.", LOCAL_CHIP))
+                    goTo(tid, a.context["wid"].orEmpty(), a.context["rev"]?.toIntOrNull() ?: return@launch, ack = a.context["ack"] == "1")
+                }
                 Cards.OPEN_APP -> entries.firstOrNull { it.component.packageName == a.context["pkg"] }?.let { Apps.launch(ctx, it) }
                 Cards.OPEN_ACCESS -> ctx.startActivity(Ghosts.accessIntent(ctx))
                 Cards.OPEN_INSIGHT -> onOpenInsight?.invoke()
@@ -404,6 +792,11 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     companion object {
         const val LOCAL_CHIP = "on phone"
+        const val SEND_BUILD = "Send this idea to Pomo?"
+        const val SEND_CHANGE = "Send this change to Pomo?"
+        const val STALE_LINE = "This widget changed while I was working. Say it again."
+        const val CHANGE_CAP = 20
+        const val CHANGE_CAP_LINE = "That is today's limit for changes Pomo works out. Quick ones like bigger or call it still work."
         const val HINT = "I didn't quite get that. Try: open Clock, limit an app to 30 min, or how much did I use my phone today."
         private fun Source.chip() = when (this) { Source.ON_DEVICE, Source.LOCAL -> "on phone"; Source.CLOUD -> "cloud"; Source.NONE -> "" }
     }

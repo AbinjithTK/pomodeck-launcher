@@ -25,7 +25,9 @@ class Surface(val root: String?, val nodes: Map<String, CardNode>, val chip: Str
 object CardJson {
     const val TEXT = "Text"; const val BUTTON = "Button"; const val ROW = "Row"; const val COLUMN = "Column"
     const val LIST = "List"; const val CARD = "Card"; const val APP_CHIP = "AppChip"; const val TOGGLE = "Toggle"; const val CONFIRM = "Confirm"
-    val KNOWN = setOf(TEXT, BUTTON, ROW, COLUMN, LIST, CARD, APP_CHIP, TOGGLE, CONFIRM)
+    /** A live widget: only the widget id is stored, so a message never holds a stale spec. */
+    const val WIDGET = "Widget"
+    val KNOWN = setOf(TEXT, BUTTON, ROW, COLUMN, LIST, CARD, APP_CHIP, TOGGLE, CONFIRM, WIDGET)
     private val CONTAINERS = setOf(ROW, COLUMN, LIST, CARD)
 
     /** Null when the text is not JSON at all. A surface with no root is valid: it only carries the chip. */
@@ -59,6 +61,7 @@ object CardJson {
         TOGGLE -> c.opt("label") is String && c.opt("on") is Boolean && c.optJSONObject("action")?.optString("name", "")?.isNotEmpty() == true
         CONFIRM -> c.opt("title") is String && c.optJSONObject("confirm")?.optString("name", "")?.isNotEmpty() == true &&
             c.optJSONObject("cancel")?.optString("name", "")?.isNotEmpty() == true
+        WIDGET -> c.opt("wid") is String && c.optString("wid", "").isNotEmpty()
         else -> true
     }
 
@@ -100,6 +103,7 @@ class CardBuilder {
             put("title", title); put("detail", detail)
             put("confirm", CardJson.encode(yesAction).put("label", yes)); put("cancel", CardJson.encode(noAction).put("label", no))
         })
+    fun widget(wid: String) = add(CardJson.WIDGET, { put("wid", wid) })
     fun row(vararg kids: String) = add(CardJson.ROW, children = kids.toList())
     fun column(vararg kids: String) = add(CardJson.COLUMN, children = kids.toList())
     fun list(kids: List<String>) = add(CardJson.LIST, children = kids)
@@ -120,6 +124,34 @@ object Cards {
     const val KEEP_HERE = "keep_here"
     const val OPEN_ACCESS = "open_access"
     const val OPEN_INSIGHT = "open_insight"
+    const val WIDGET_SEND = "widget_send"
+    const val WIDGET_TEMPLATE = "widget_template"
+    const val WIDGET_USE = "widget_use"
+
+    /** A live widget card. [chip] is where it came from (on phone or cloud). */
+    fun widget(wid: String, chip: String?): String { val b = CardBuilder(); return b.build(b.widget(wid), chip) }
+
+    /** "Send this to Pomo?": the exact words that go, and what else goes. [kind] is build or change. */
+    fun widgetSend(kind: String, wid: String, text: String, title: String, detail: String): String {
+        val b = CardBuilder()
+        val c = b.confirm(title, detail, "Send", CardAction(WIDGET_SEND, mapOf("kind" to kind, "wid" to wid, "text" to text)), "Keep it here", CardAction(KEEP_HERE, mapOf("kind" to kind, "text" to text.take(200))))
+        return b.build(c)
+    }
+
+    /** The templates as buttons, for when the idea stays on the phone. */
+    fun widgetTemplates(line: String, ask: String, ids: List<Pair<String, String>>): String {
+        val b = CardBuilder()
+        val buttons = ids.map { (id, title) -> b.button(title, CardAction(WIDGET_TEMPLATE, mapOf("id" to id, "ask" to ask.take(120)))) }
+        return b.build(b.card(b.text(line), b.column(*buttons.toTypedArray())))
+    }
+
+    /** Going back to a version would hide entries: ask first. */
+    fun widgetHides(wid: String, rev: Int, what: String): String {
+        val b = CardBuilder()
+        val ctx = mapOf("wid" to wid, "rev" to rev.toString(), "ack" to "1")
+        val c = b.confirm("This hides your entries for $what.", "They stay on this phone. Going forward to a version that has them shows them again.", "Hide them", CardAction(WIDGET_USE, ctx), "Keep it as it was", CardAction(CANCEL))
+        return b.build(c)
+    }
 
     fun chipOnly(chip: String): String = JSONObject().put("chip", chip).toString()
 

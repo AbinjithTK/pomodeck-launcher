@@ -39,7 +39,9 @@ import com.ajstudio.pomodecklauncher.widget.Cells
 import com.ajstudio.pomodecklauncher.widget.WRow
 import com.ajstudio.pomodecklauncher.widget.WState
 import com.ajstudio.pomodecklauncher.widget.WidgetRec
+import com.ajstudio.pomodecklauncher.widget.WidgetLimits
 import com.ajstudio.pomodecklauncher.widget.WidgetSpec
+import com.ajstudio.pomodecklauncher.widget.WidgetVersion
 import com.ajstudio.pomodecklauncher.widget.WidgetStore
 import com.ajstudio.pomodecklauncher.widget.connector.Connection
 import com.ajstudio.pomodecklauncher.widget.connector.ConnectorStore
@@ -329,11 +331,11 @@ class SqliteUsageStore private constructor(context: Context) :
 
     // --- WidgetStore ---
     override fun widgets(includeDeleted: Boolean): List<WidgetRec> =
-        readableDatabase.rawQuery("SELECT id, name, spec, rev, state, step, ask, err, source, page, gx, gy, gw, gh, frame, deleted_at, created, updated FROM widget" +
+        readableDatabase.rawQuery("SELECT id, name, spec, rev, state, step, ask, err, source, page, gx, gy, gw, gh, frame, deleted_at, created, updated, thread FROM widget" +
             (if (includeDeleted) "" else " WHERE deleted_at = 0") + " ORDER BY page, gy, gx, created", null).use { c ->
             buildList {
                 while (c.moveToNext()) add(WidgetRec(c.getString(0), c.getString(1), c.getString(2), c.getInt(3), c.getString(4), c.getString(8), c.getInt(9),
-                    Cells(c.getInt(10), c.getInt(11), c.getInt(12), c.getInt(13)), c.getString(14), c.getString(6), c.getString(5), c.getString(7), c.getLong(15), c.getLong(16), c.getLong(17)))
+                    Cells(c.getInt(10), c.getInt(11), c.getInt(12), c.getInt(13)), c.getString(14), c.getString(6), c.getString(5), c.getString(7), c.getLong(15), c.getLong(16), c.getLong(17), c.getLong(18)))
             }
         }
 
@@ -341,7 +343,7 @@ class SqliteUsageStore private constructor(context: Context) :
         writableDatabase.insertWithOnConflict("widget", null, ContentValues().apply {
             put("id", w.id); put("name", w.name); put("spec", w.spec); put("rev", w.rev); put("state", w.state); put("step", w.step); put("ask", w.ask)
             put("err", w.err); put("source", w.source); put("page", w.page); put("gx", w.cells.x); put("gy", w.cells.y); put("gw", w.cells.w); put("gh", w.cells.h)
-            put("frame", w.frame); put("deleted_at", w.deletedAt); put("created", w.created); put("updated", w.updated)
+            put("frame", w.frame); put("deleted_at", w.deletedAt); put("created", w.created); put("updated", w.updated); put("thread", w.thread)
         }, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
@@ -396,7 +398,9 @@ class SqliteUsageStore private constructor(context: Context) :
         val db = writableDatabase
         db.beginTransaction()
         try {
-            db.delete("widget_var", "widget_id = ?", arrayOf(id)); db.delete("widget_row", "widget_id = ?", arrayOf(id))
+            // Only what the state holds is replaced. Entries of a table the current spec no longer has stay (a change that hid them can be undone).
+            for (k in state.vars.keys) db.delete("widget_var", "widget_id = ? AND k = ?", arrayOf(id, k))
+            for (t in state.tables.keys) db.delete("widget_row", "widget_id = ? AND tbl = ?", arrayOf(id, t))
             for ((k, v) in state.vars) db.insert("widget_var", null, ContentValues().apply { put("widget_id", id); put("k", k); put("v", v) })
             for ((t, rows) in state.tables) for (r in rows.sortedBy { it.id }) db.insert("widget_row", null, ContentValues().apply {
                 put("widget_id", id); put("tbl", t); put("data", JSONObject(r.data as Map<*, *>).toString()); put("at", r.at)
@@ -409,6 +413,35 @@ class SqliteUsageStore private constructor(context: Context) :
         val db = writableDatabase
         db.insert("widget_run", null, ContentValues().apply { put("widget_id", id); put("at", at); put("action", action); put("ok", if (ok) 1 else 0); put("code", code) })
         db.execSQL("DELETE FROM widget_run WHERE widget_id = ? AND rowid NOT IN (SELECT rowid FROM widget_run WHERE widget_id = ? ORDER BY at DESC LIMIT 20)", arrayOf<Any>(id, id))
+    }
+
+    override fun versions(id: String): List<WidgetVersion> =
+        readableDatabase.rawQuery("SELECT rev, note, src, at FROM widget_old WHERE widget_id = ? ORDER BY rev", arrayOf(id)).use { c ->
+            buildList { while (c.moveToNext()) add(WidgetVersion(c.getInt(0), c.getString(1), c.getString(2), c.getLong(3))) }
+        }
+
+    override fun oldSpec(id: String, rev: Int): String? =
+        readableDatabase.rawQuery("SELECT spec FROM widget_old WHERE widget_id = ? AND rev = ?", arrayOf(id, rev.toString())).use { c -> if (c.moveToFirst()) c.getString(0) else null }
+
+    override fun applyChange(id: String, expectRev: Int, spec: String, name: String, note: String, src: String, now: Long, keep: Int): Boolean {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val cur = db.rawQuery("SELECT spec, step, source FROM widget WHERE id = ? AND rev = ?", arrayOf(id, expectRev.toString())).use { c ->
+                if (c.moveToFirst()) Triple(c.getString(0), c.getString(1), c.getString(2)) else null
+            } ?: return false
+            db.insertWithOnConflict("widget_old", null, ContentValues().apply {
+                put("widget_id", id); put("rev", expectRev); put("spec", cur.first); put("at", now); put("note", cur.second); put("src", cur.third)
+            }, SQLiteDatabase.CONFLICT_REPLACE)
+            val n = db.update("widget", ContentValues().apply {
+                put("spec", spec); put("name", name); put("rev", expectRev + 1); put("step", note); put("source", src); put("updated", now)
+            }, "id = ? AND rev = ?", arrayOf(id, expectRev.toString()))
+            if (n != 1) return false
+            // keep counts the current version too, so keep - 1 older ones stay.
+            db.execSQL("DELETE FROM widget_old WHERE widget_id = ? AND rev NOT IN (SELECT rev FROM widget_old WHERE widget_id = ? ORDER BY rev DESC LIMIT ?)", arrayOf<Any>(id, id, (keep - 1).coerceAtLeast(1)))
+            db.setTransactionSuccessful()
+            return true
+        } finally { db.endTransaction() }
     }
 
     // --- ConnectorStore ---

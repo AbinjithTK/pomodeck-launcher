@@ -60,7 +60,9 @@ fun ChatScreen(vm: ChatViewModel, onClose: () -> Unit) {
     LaunchedEffect(Unit) { vm.open() }
     BackHandler { if (ui.threadId != null) vm.backToList() else onClose() }
     Box(Modifier.fillMaxSize().background(Bg).statusBarsPadding().navigationBarsPadding().imePadding()) {
-        if (ui.threadId == null) ThreadList(ui, vm, onClose) else Thread(ui, vm)
+        androidx.compose.runtime.CompositionLocalProvider(com.ajstudio.pomodecklauncher.ui.LocalWidgetHost provides vm) {
+            if (ui.threadId == null) ThreadList(ui, vm, onClose) else Thread(ui, vm)
+        }
     }
 }
 
@@ -205,6 +207,11 @@ private fun Node(s: Surface, id: String, depth: Int, onAction: (CardAction) -> U
                     colors = SwitchDefaults.colors(checkedTrackColor = Green, checkedThumbColor = Bg, uncheckedTrackColor = Surface2, uncheckedThumbColor = TextMuted),
                 )
             }
+        }
+        CardJson.WIDGET -> {
+            val host = com.ajstudio.pomodecklauncher.ui.LocalWidgetHost.current
+            if (host == null) Text("Open the full chat to see your widget.", style = Small)
+            else com.ajstudio.pomodecklauncher.ui.ChatWidgetCard(p.optString("wid"), host)
         }
         CardJson.CONFIRM -> {
             val yes = CardJson.action(p.optJSONObject("confirm")); val no = CardJson.action(p.optJSONObject("cancel"))
