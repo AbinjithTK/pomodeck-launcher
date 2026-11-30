@@ -1293,7 +1293,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             withContext(Dispatchers.IO) { DeleteAll.run(store, store, store, store, store); LiveAi.forget(ctx); _state.value = _state.value.copy(hidden = emptySet(), launches = emptyMap()); Ghosts.forgetKept(ctx)
             // Widget builds: stop the jobs and clear the day's build count (the widget tables are wiped with the rest).
-            com.ajstudio.pomodecklauncher.data.WidgetBuilds.cancelAll(ctx); store.clearMeta("w.")
+            com.ajstudio.pomodecklauncher.data.WidgetBuilds.cancelAll(ctx)
             // Connections: stop the refresh jobs and forget every saved key (the connector rows went with the widget tables).
             com.ajstudio.pomodecklauncher.widget.connector.WidgetRefresh.purge(ctx) }
             onDataCleared?.invoke()

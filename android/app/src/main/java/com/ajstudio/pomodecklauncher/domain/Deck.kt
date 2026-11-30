@@ -82,7 +82,7 @@ object PrivacyCopy {
         "Keys you paste are kept on this phone and are never put in a backup file or sent to the cloud.",
         "A tool server you connect can see what a widget asks it for. A tool that might change things asks you first.",
     )
-    const val DELETE_WARNING = "This removes memories, usage history, insights, dodges, haunted apps, helpers, tasks, chats, app limits, hidden apps, launch counts and side panel settings from this phone. It cannot be undone."
+    const val DELETE_WARNING = "This removes memories, usage history, insights, dodges, haunted apps, helpers, tasks, chats, app limits, hidden apps, launch counts, side panel settings, widgets, connections and keys, and tidy history from this phone. It cannot be undone."
 
     fun countLines(c: DataCounts): List<Pair<String, Int>> = listOf(
         "Memories" to c.memories, "Usage events" to c.events, "Insights" to c.insights,
@@ -97,14 +97,14 @@ object HauntStop {
 
 /** "Delete everything on this phone". */
 object DeleteAll {
+    /** Every meta prefix wiped by Delete everything. A slice that adds a meta family adds its prefix here. */
+    val META_PREFIXES = listOf("launch.", "peek.", "live.", "ob.", "w.", "chat.", "tidy.", "haunt.")
+
     fun run(mem: MemoryStore, usage: UsageStore, helpers: HelperStore, tasks: TaskStore, layout: com.ajstudio.pomodecklauncher.data.LayoutStorage? = null) {
         mem.clearAll()
-        usage.clearMeta("launch.")
+        META_PREFIXES.forEach { usage.clearMeta(it) }
         layout?.layoutRemove(com.ajstudio.pomodecklauncher.data.LayoutStore.HIDDEN)
         usage.wipe()
-        usage.clearMeta("peek.")
-        usage.clearMeta("live.")
-        usage.clearMeta("ob.")
         helpers.clearHelpers()
         tasks.clearTasks()
     }
