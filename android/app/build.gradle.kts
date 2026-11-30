@@ -23,7 +23,10 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = 18
-        versionName = "1.7"
+        // -Plite builds the lite APK: no notification listener, so Play Protect is less likely to block a sideload.
+        val lite = project.hasProperty("lite")
+        versionName = if (lite) "1.7-lite" else "1.7"
+        buildConfigField("boolean", "LITE", lite.toString())
         buildConfigField("String", "FB_PROJECT_ID", prop("firebase.projectId"))
         buildConfigField("String", "FB_APP_ID", prop("firebase.appId"))
         buildConfigField("String", "FB_API_KEY", prop("firebase.apiKey"))
@@ -44,6 +47,8 @@ android {
             }
         }
     }
+
+    if (project.hasProperty("lite")) sourceSets.getByName("release").manifest.srcFile("src/lite/AndroidManifest.xml")
 
     buildTypes {
         release {

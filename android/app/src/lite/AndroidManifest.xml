@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Lite build (-Plite): drops the notification listener, a permission Play Protect blocks on sideloaded apps. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <application>
+        <service android:name=".data.DigestListener" tools:node="remove" />
+    </application>
+</manifest>

@@ -624,6 +624,11 @@ internal fun VersionPage() {
 
 @Composable
 internal fun NotifPage(digest: com.ajstudio.pomodecklauncher.ui.DigestViewModel, apps: List<AppEntry>) {
+    // The lite build has no notification listener, so this page only says where to get it.
+    if (com.ajstudio.pomodecklauncher.BuildConfig.LITE) {
+        Page { Card { Spacer(Modifier.height(16.dp)); Small("Notification summary needs the full build. This build leaves it out so it installs more easily."); Spacer(Modifier.height(16.dp)) } }
+        return
+    }
     val ui by digest.ui.collectAsStateWithLifecycle()
     var primer by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf(false) }

@@ -49,7 +49,7 @@ class DigestViewModel(app: Application) : AndroidViewModel(app) {
         known[pkg] ?: runCatching { val pm = ctx.packageManager; pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString() }.getOrNull()
             ?: pkg.substringAfterLast('.').replaceFirstChar { it.uppercase() }
 
-    private fun accessGranted(): Boolean =
+    private fun accessGranted(): Boolean = !com.ajstudio.pomodecklauncher.BuildConfig.LITE &&
         NotifRules.listenerEnabled(Settings.Secure.getString(ctx.contentResolver, "enabled_notification_listeners"), ctx.packageName)
 
     /** Re-read settings and rows, and write the summary when the rows changed. [apps] gives the real app names. */
