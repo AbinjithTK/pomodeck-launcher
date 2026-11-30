@@ -43,16 +43,15 @@ class V14S1bTest {
         assertTrue(PeekCards.pick("g", null, 5, emptySet()).size <= 3)
     }
 
-    @Test fun `pomo line follows the cards`() {
-        assertEquals("Ready when you are.", PeekCards.line(PeekCards.pick("g", null, 5, emptySet()), 5))
-        assertEquals("Nothing needs you. 12 min on the phone so far.", PeekCards.line(emptyList(), 12))
-        assertEquals("All quiet. What do you need?", PeekCards.line(emptyList(), null))
-        assertEquals("I'm here if you need me.", PeekCards.line(PeekCards.pick(null, null, 12, emptySet()), 12))
+    @Test fun `header facts follow the cards and never hold a canned sentence`() {
+        assertEquals("a goal is ready to start", PeekCards.headerFacts(PeekCards.pick("g", null, 5, emptySet()), 5)["cards"])
+        assertEquals("12", PeekCards.headerFacts(emptyList(), 12)["today"])
+        assertNull(PeekCards.headerFacts(emptyList(), null)["today"])
+        assertEquals("nothing is waiting", PeekCards.headerFacts(PeekCards.pick(null, null, 12, emptySet()), 12)["cards"])
     }
 
     @Test fun `copy has no em dash or arrow`() {
-        val text = all(PeekCards.pick("Finish", "step", 90, emptySet()) + PeekCards.pick(null, null, null, emptySet())) +
-            PeekCards.line(emptyList(), 5) + PeekCards.line(emptyList(), null)
+        val text = all(PeekCards.pick("Finish", "step", 90, emptySet()) + PeekCards.pick(null, null, null, emptySet()))
         text.forEach { assertFalse(it, it.contains('\u2014') || it.contains('\u2192') || it.contains("->")) }
     }
 

@@ -54,7 +54,7 @@ class PeekActivity : ComponentActivity() {
     private val store by lazy { SqliteUsageStore.get(this) }
 
     private var ui by mutableStateOf(PeekUi())
-    private var line by mutableStateOf("I'm here.")
+    private var line by mutableStateOf("")
     private var epoch by mutableIntStateOf(0)
     private var todayMin: Int? = null
     private var goal: String? = null
@@ -129,11 +129,20 @@ class PeekActivity : ComponentActivity() {
             }
             if (mine != epoch) return@launch
             goal = r.first; todayMin = r.second
-            line = PeekCards.line(r.third, r.second)
+            liveHeader(r.third, r.second, mine)
             ui = ui.copy(cards = r.third)
         }
     }
 
+    /** The header is Pomo's own line, written live on the phone. Nothing shows until it arrives; a late one is dropped. */
+    private fun liveHeader(cards: List<PeekCard>, min: Int?, mine: Int) {
+        lifecycleScope.launch {
+            val l = com.ajstudio.pomodecklauncher.ai.LiveAi.line(
+                this@PeekActivity, com.ajstudio.pomodecklauncher.domain.LineKind.PEEK, PeekCards.headerFacts(cards, min), valid = { mine == epoch },
+            ) ?: return@launch
+            if (mine == epoch) line = l.text
+        }
+    }
     private fun onCard(c: PeekCard, primary: Boolean) {
         if (!primary) { dismiss(c.kind); return }
         if (c.needsAccess) { runCatching { startActivity(Ghosts.accessIntent(this)) }; return }
@@ -144,7 +153,7 @@ class PeekActivity : ComponentActivity() {
 
     private fun dismiss(kind: PeekKind) {
         ui = ui.dismiss(kind)
-        ui.cards?.let { line = PeekCards.line(it, todayMin) }   // the header follows the cards that are left
+        ui.cards?.let { line = ""; liveHeader(it, todayMin, epoch) }   // the header follows the cards that are left
         lifecycleScope.launch(Dispatchers.IO) {
             store.setMeta(PeekSettings.dismissKey(kind), PeekThreads.dayKey(System.currentTimeMillis(), ZoneId.systemDefault()))
         }

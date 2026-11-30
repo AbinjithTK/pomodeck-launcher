@@ -71,6 +71,8 @@ class LiveRequest(
     val target: String = "",
     /** The person asked for this, so power saving does not stop it. */
     val asked: Boolean = false,
+    /** What the person named Pomo in setup (empty for the default). It goes only into the on-phone prompt. */
+    val pomoName: String = "",
     /** The routing setting for the line job (Remote Config). */
     val cloudAllowed: Boolean = true,
     /** False once the line is no longer wanted (the bubble was dismissed, home was left). */
@@ -135,7 +137,7 @@ class LiveEngine(
     private suspend fun deviceLane(r: LiveRequest, c: LiveCfg, current: () -> Boolean): LiveLine? {
         if (count(Lane.DEVICE) >= c.deviceDailyCap) return null
         if (powerSave() && !r.asked) return null
-        val prompt = DevicePromptBuilder.build(r.kind, r.partOfDay, r.dayType, r.digestText, factsText(r), r.remembered, recent())
+        val prompt = DevicePromptBuilder.build(r.kind, r.partOfDay, r.dayType, r.digestText, factsText(r), r.remembered, recent(), r.pomoName)
         val out = ask(c.deviceTimeoutMs, current) { model.device(prompt, r.kind.outTokens) }.also { bump(Lane.DEVICE) } ?: return null
         val allowed = LineChecks.numbersIn(r.digestText + " " + r.facts.values.joinToString(" "))
         val ok = LineChecks.accept(out, allowed, r.allowedLabels, r.knownLabels, maxChars = if (r.kind == LineKind.PAGE_READING) 320 else 160)

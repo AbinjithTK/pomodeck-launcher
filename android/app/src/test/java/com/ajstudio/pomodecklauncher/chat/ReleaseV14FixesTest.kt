@@ -44,14 +44,14 @@ class ReleaseV14FixesTest {
         val c = PeekCards.pick("Finish report", null, 10, emptySet(), roundRunning = true)
         assertNull(c.first().primary)
         assertTrue(c.first().body.contains("running"))
-        assertEquals("A round is running. I'm here if you need me.", PeekCards.line(c, 10))
+        assertEquals("a quiet round is running", PeekCards.headerFacts(c, 10)["cards"])
     }
 
     @Test fun `header matches the cards left after Not now`() {
         val all = PeekCards.pick("Finish report", null, 10, emptySet())
-        assertEquals("Ready when you are.", PeekCards.line(all, 10))
+        assertEquals("a goal is ready to start", PeekCards.headerFacts(all, 10)["cards"])
         val left = all.filter { it.kind != PeekKind.FOCUS }
-        assertEquals("I'm here if you need me.", PeekCards.line(left, 10))
+        assertEquals("nothing is waiting", PeekCards.headerFacts(left, 10)["cards"])
     }
 
     @Test fun `delete everything text names the side panel settings`() {

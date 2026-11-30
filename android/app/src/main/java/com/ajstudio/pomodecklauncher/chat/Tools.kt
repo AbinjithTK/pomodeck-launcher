@@ -95,6 +95,9 @@ object Where {
 private fun Map<String, String>.minutes(key: String, max: Int = 720): Int? = this[key]?.trim()?.toIntOrNull()?.takeIf { it in 1..max }
 private fun Map<String, String>.text(key: String, max: Int = 200): String? = this[key]?.trim()?.takeIf { it.isNotEmpty() && it.length <= max }
 
+/** The plain heading of the usage reply. Pomo's own sentence over it is written live (ChatViewModel.liveUsage). */
+const val USAGE_HEAD = "Screen time today"
+
 object Tools {
     private const val APP_P = "Name of the app, as the person says it"
 
@@ -159,7 +162,7 @@ object Tools {
             val u = env.usage()
             if (!u.hasAccess) return ToolResult("I can only see screen time with Usage access. You can turn it on in the Deck.",
                 Cards.note("Usage access is off, so I can't see screen time. You can turn it on in the Deck.", chip))
-            return ToolResult("Here is today.", Cards.usage(u.top.map { (it.first to it.second) to it.third }, u.notes, chip))
+            return ToolResult(USAGE_HEAD, Cards.usage(u.top.map { (it.first to it.second) to it.third }, u.notes, chip))
         }
     }
 

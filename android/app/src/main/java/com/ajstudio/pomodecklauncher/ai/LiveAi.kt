@@ -114,6 +114,7 @@ object LiveAi {
             cloudGoal = Recall.pick(store.all(), PartOfDay.of(hour), Route.CLOUD_POSSIBLE),
             tapWord = tapWord, allowedLabels = allowed, knownLabels = knownLabels(c), fills = fills, target = target, asked = asked,
             cloudAllowed = AiConfig.routing.allows(Job.LINE), valid = valid,
+            pomoName = store.meta(com.ajstudio.pomodecklauncher.domain.Onboarding.NAME).orEmpty(),
         )
         // A failure here means no line, never a crash: the buttons and numbers around it already work without it.
         val line = try { engine(c).request(r) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Throwable) { null }

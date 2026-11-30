@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -158,6 +159,20 @@ private fun PillButton(label: String, primary: Boolean = true, onClick: () -> Un
             .clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 11.dp))
 
 /** A row: words on the left, the value on the right. */
+/** The name Pomo answers to. Saved when the keyboard's Done is pressed; stays on this phone. */
+@Composable
+private fun PomoNameField(vm: HomeViewModel) {
+    var text by remember { mutableStateOf(vm.pomoName()) }
+    BasicTextField(
+        value = text, onValueChange = { text = it.take(com.ajstudio.pomodecklauncher.domain.Onboarding.MAX_NAME) }, singleLine = true,
+        textStyle = androidx.compose.ui.text.TextStyle(color = TextMain, fontSize = 15.sp, fontFamily = Sans),
+        cursorBrush = androidx.compose.ui.graphics.SolidColor(Green),
+        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { vm.setPomoName(text); text = com.ajstudio.pomodecklauncher.domain.Onboarding.cleanName(text) }),
+        modifier = Modifier.width(140.dp).height(40.dp).clip(RoundedCornerShape(12.dp)).background(Surface2).padding(horizontal = 12.dp).wrapContentHeight(Alignment.CenterVertically),
+    )
+}
+
 @Composable
 private fun ValueRow(label: String, onClick: (() -> Unit)? = null, right: @Composable () -> Unit) {
     Row(
@@ -339,6 +354,12 @@ private fun LookPage(look: LookPrefs, hauntedCount: Int, hidden: List<AppEntry>,
                 ValueRow("Home app") { PillButton("Make it home") { vm.requestHome() } }
                 Body("PomoDeck is not your home app yet. Android asks you first, and you can change it back in its settings.", TextMuted, 13)
             }
+        }
+        Card(Modifier.padding(bottom = 12.dp)) {
+            ValueRow(com.ajstudio.pomodecklauncher.domain.OnboardingCopy.NAME_ROW) { PomoNameField(vm) }
+            Rule()
+            ValueRow(com.ajstudio.pomodecklauncher.domain.OnboardingCopy.REPLAY_TITLE) { PillButton("Replay", primary = false) { vm.onReplayIntro?.invoke() } }
+            Body(com.ajstudio.pomodecklauncher.domain.OnboardingCopy.REPLAY_SUB, TextMuted, 13)
         }
         Card {
             ValueRow("Icon style") {

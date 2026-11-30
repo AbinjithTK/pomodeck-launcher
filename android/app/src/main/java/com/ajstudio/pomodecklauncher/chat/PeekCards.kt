@@ -89,14 +89,19 @@ object PeekCards {
         return out.take(MAX)
     }
 
-    fun line(cards: List<PeekCard>, todayMin: Int?): String = when {
-        cards.any { it.kind == PeekKind.FOCUS && it.primary == null } -> "A round is running. I'm here if you need me."
-        cards.any { it.kind == PeekKind.FOCUS } -> "Ready when you are."
-        cards.any { it.kind == PeekKind.CALM && !it.needsAccess } -> "I'm here if you need me."   // the calm card already says the time
-        todayMin != null -> "Nothing needs you. ${time(todayMin)} on the phone so far."
-        else -> "All quiet. What do you need?"
+    /**
+     * What the panel's header line may be written from: today's minutes (only with Usage access) and what the cards show.
+     * The words are Pomo's, written live on the phone (LineKind.PEEK); with no model the plain "Today N min." stands in,
+     * and with no Usage access and no model the header stays empty. No canned sentence.
+     */
+    fun headerFacts(cards: List<PeekCard>, todayMin: Int?): Map<String, String> = buildMap {
+        todayMin?.let { put("today", it.toString()) }
+        put("cards", when {
+            cards.any { it.kind == PeekKind.FOCUS && it.primary == null } -> "a quiet round is running"
+            cards.any { it.kind == PeekKind.FOCUS } -> "a goal is ready to start"
+            else -> "nothing is waiting"
+        })
     }
-
     /** The timer tool asks for Confirm before the clock app opens, so nothing starts on the first tap. */
     fun startCall(goal: String) = ToolCall("timer", mapOf("minutes" to "25", "label" to goal.take(40)))
 }

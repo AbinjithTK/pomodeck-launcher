@@ -6,7 +6,11 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.ProvideTextStyle
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -24,6 +28,7 @@ class MainActivity : ComponentActivity() {
     private val limitsVm: com.ajstudio.pomodecklauncher.ui.LimitsViewModel by viewModels()
     private val widgetsVm: com.ajstudio.pomodecklauncher.ui.WidgetsViewModel by viewModels()
     private val usageVm: com.ajstudio.pomodecklauncher.ui.UsageViewModel by viewModels()
+    private val obVm: com.ajstudio.pomodecklauncher.ui.OnboardingViewModel by viewModels()
 
     private var openChatRoute: ((com.ajstudio.pomodecklauncher.overlay.ChatRoute) -> Unit)? = null
     private var pendingRoute: com.ajstudio.pomodecklauncher.overlay.ChatRoute? = null
@@ -49,6 +54,7 @@ class MainActivity : ComponentActivity() {
             runCatching { homeResult.launch(com.ajstudio.pomodecklauncher.data.HomeRole.requestIntent(this)) }
                 .onFailure { runCatching { startActivity(com.ajstudio.pomodecklauncher.data.HomeRole.settingsIntent()) } }
         }
+        obVm.bind(vm)
         vm.onPickExport = { exportFile.launch("pomodeck-layout.json") }
         vm.onPickImport = { importFile.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }
         vm.onDataCleared = { widgetsVm.dataCleared() }
@@ -75,12 +81,13 @@ class MainActivity : ComponentActivity() {
                 openDeck = { vm.refreshDeck(); deckOpen = true }
                 if (pendingDeck) { pendingDeck = false; openDeck?.invoke() }
                 vm.onPause = { app, r -> pause = app to r }
+                vm.onReplayIntro = { deckOpen = false; obVm.replay() }
                 chatVm.onOpenInsight = { insightOpen = true }
                 vm.onOpenThread = { tid -> chatVm.startThread = tid; chatOpen = true }
                 vm.onStartWidget = { words -> widgetsVm.startAddWith(words) }
                 // The bubble's quick chat uses the chat's lanes. A web search is answered in place, never opened in a browser.
                 vm.quickAsker = { q, done -> chatVm.panelMode = true; chatVm.panelAsk(q) { tid, last -> chatVm.panelMode = false; done(tid, last) } }
-                onDispose { openDeck = null; vm.onOpenThread = null; vm.onStartWidget = null; vm.quickAsker = null; openChatRoute = null; vm.onOpenChat = null; vm.onPause = null; chatVm.onOpenInsight = null }
+                onDispose { vm.onReplayIntro = null; openDeck = null; vm.onOpenThread = null; vm.onStartWidget = null; vm.quickAsker = null; openChatRoute = null; vm.onOpenChat = null; vm.onPause = null; chatVm.onOpenInsight = null }
             }
             // A launcher has nowhere to go "back" to; Back just closes Pomo's bubble.
             BackHandler(enabled = !deckOpen && !chatOpen && !insightOpen && pause == null) {
@@ -115,6 +122,31 @@ class MainActivity : ComponentActivity() {
                 widgets = widgetsVm,
                 edit = remember { com.ajstudio.pomodecklauncher.home.EditActions(start = { vm.setEditing(true) }, commit = vm::commitLayout, undo = vm::undoLayout, done = { vm.setEditing(false) }, caps = vm::setCaps) },
             )
+            com.ajstudio.pomodecklauncher.ui.OnboardingScreen(obVm, vm)
+            val obUi by obVm.ui.collectAsStateWithLifecycle()
+            val checklist by obVm.checklist.collectAsStateWithLifecycle()
+            androidx.compose.runtime.LaunchedEffect(state.haunted.size, deckOpen, chatOpen, obUi.visible) { obVm.refreshChecklist(state.haunted.size) }
+            // The setup checklist sits on the real home until it is done or hidden. Items tick from real state.
+            val items = checklist
+            if (!obUi.visible && obUi.decided && !deckOpen && !chatOpen && !insightOpen && !state.editing && items != null) {
+                androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
+                    com.ajstudio.pomodecklauncher.ui.ObChecklist(
+                        items,
+                        onItem = { id ->
+                            when (id) {
+                                "apps" -> vm.setEditing(true)
+                                "name", "limit" -> { vm.refreshDeck(); deckOpen = true }
+                                "ask" -> vm.openAsk()
+                                "haunt" -> vm.onboardingSay("Long-press an app, then choose Haunt.")
+                                "home" -> vm.requestHome()
+                            }
+                        },
+                        onHide = obVm::hideChecklist,
+                        modifier = androidx.compose.ui.Modifier.align(androidx.compose.ui.Alignment.BottomStart)
+                            .padding(start = 16.dp, bottom = 200.dp).width(264.dp),
+                    )
+                }
+            }
             if (deckOpen) DeckScreen(vm, limitsVm, onOpenInsight = { insightOpen = true }, onClose = { deckOpen = false })
             if (chatOpen) com.ajstudio.pomodecklauncher.chat.ChatScreen(chatVm, onClose = {
                 chatOpen = false
@@ -169,6 +201,7 @@ class MainActivity : ComponentActivity() {
         // On-device inference only runs while the app is in the foreground, which is
         // exactly when a launcher is showing. Prepare Pomo's line here.
         vm.onHomeShown()
+        obVm.onResumed()
         vm.refreshApps()
         com.ajstudio.pomodecklauncher.data.LimitNotifier.runAsync(this)
         takeChatRoute(intent)

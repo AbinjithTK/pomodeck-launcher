@@ -43,9 +43,11 @@ object DevicePromptBuilder {
 
     fun build(
         kind: LineKind, partOfDay: String, dayType: String, digestText: String, factsText: String,
-        remembered: String, recent: List<String>,
+        remembered: String, recent: List<String>, pomoName: String = "",
     ): DevicePrompt {
         val sb = StringBuilder(Persona.TEXT)
+        // The name the person gave Pomo in setup. Only the name, never anything else from setup.
+        if (pomoName.isNotBlank() && pomoName != "Pomo") sb.append("\nThe person calls you ").append(pomoName.take(16)).append(".")
         sb.append("\nIt is $partOfDay. $dayType.\n")
         if (digestText.isNotBlank() || factsText.isNotBlank()) {
             sb.append("Use only these facts. They stay on this phone.\n")

@@ -67,6 +67,7 @@ object PrivacyCopy {
         "What you type into the ask box, unless you tap Send on a question or turn on cloud for a chat",
         "Your chats with Pomo and your app limits",
         "Your helpers, your look settings and your haunted apps",
+        "Your Pomo name and your answers in setup",
     )
     const val CLOUD = "Your goal text, when Pomo writes a line for the home screen. A typed question only when you tap Send on that one question. " +
         "In a chat with the cloud switch on, each message you type and up to two of your earlier typed lines go too. That switch is per chat and starts off. " +
@@ -100,6 +101,7 @@ object DeleteAll {
         usage.wipe()
         usage.clearMeta("peek.")
         usage.clearMeta("live.")
+        usage.clearMeta("ob.")
         helpers.clearHelpers()
         tasks.clearTasks()
     }

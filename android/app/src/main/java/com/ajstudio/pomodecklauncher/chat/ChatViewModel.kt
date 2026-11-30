@@ -231,9 +231,18 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             runCatching { core.handle(call, chip) }.getOrElse { ChatCore.Step.Reply(Warm.CANT_REACH, Cards.chipOnly(chip)) }
         }
         when (s) {
-            is ChatCore.Step.Reply -> post(tid, "pomo", s.text, s.cardJson)
+            is ChatCore.Step.Reply -> post(tid, "pomo", liveUsage(call, s.text), s.cardJson)
             is ChatCore.Step.Ask -> post(tid, "pomo", s.text, s.cardJson)
         }
+    }
+
+    /**
+     * The usage reply: the numbers are on the card, and Pomo's sentence over it is written live on this phone from the digest
+     * (or stated as plain facts). No line means the plain heading stays. Never the cloud: usage lines never leave the phone.
+     */
+    private suspend fun liveUsage(call: ToolCall, text: String): String {
+        if (call.tool != "usage_summary" || text != USAGE_HEAD) return text
+        return com.ajstudio.pomodecklauncher.ai.LiveAi.line(ctx, com.ajstudio.pomodecklauncher.domain.LineKind.USAGE_REPLY, asked = true)?.text ?: text
     }
 
     /**

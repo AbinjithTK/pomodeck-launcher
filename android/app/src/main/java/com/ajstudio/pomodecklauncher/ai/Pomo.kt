@@ -6,7 +6,7 @@ object Pomo {
 
     fun partOfDay(hour: Int) = com.ajstudio.pomodecklauncher.domain.PartOfDay.of(hour)
 
-    fun askPrompt(userText: String, remembered: String): String =
-        CHARACTER + (if (remembered.isBlank()) "" else "\n$remembered") +
+    fun askPrompt(userText: String, remembered: String, name: String = ""): String =
+        CHARACTER + (if (name.isNotBlank() && name != "Pomo") "\nThe person calls you $name." else "") + (if (remembered.isBlank()) "" else "\n$remembered") +
             "\nThe user typed: \"$userText\"\nReply in at most 2 short sentences."
 }

@@ -309,7 +309,8 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 // First run after the update: favourites are page 1 and the dock exactly as they are. Once, never again.
                 // shortcut: needs the page size, which the screen reports after it is laid out; until then the old pages show.
                 val c = caps
-                if (!res.favs && c != null && seedReady && store.meta(FAV_SEEDED_KEY) != "1") {
+                // A new phone waits for first-run setup, which chooses the favourites itself.
+                if (!res.favs && c != null && seedReady && store.meta(FAV_SEEDED_KEY) != "1" && !com.ajstudio.pomodecklauncher.data.ObGate.pending(store)) {
                     val next = com.ajstudio.pomodecklauncher.data.Resolved(Reorder.pages(res.grid, c)[0], res.dock, res.essentials, favs = true)
                     layouts.commit(res, next)
                     store.setMeta(UNDO_LABEL_KEY, "Undo favourites home")
@@ -329,7 +330,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             maybeRoam()
             refreshPicks()
             // Not over the grid on the very first visit: the offer waits for the second time home is shown.
-            if (!seeded && com.ajstudio.pomodecklauncher.domain.HomePrompt.shouldAsk(com.ajstudio.pomodecklauncher.data.HomeRole.isHome(ctx), store.meta(com.ajstudio.pomodecklauncher.domain.HomePrompt.ASKED_KEY) == "1", homeVisits)) {
+            if (onboarding) { publish() } else if (!seeded && com.ajstudio.pomodecklauncher.domain.HomePrompt.shouldAsk(com.ajstudio.pomodecklauncher.data.HomeRole.isHome(ctx), store.meta(com.ajstudio.pomodecklauncher.domain.HomePrompt.ASKED_KEY) == "1", homeVisits)) {
                 store.setMeta(com.ajstudio.pomodecklauncher.domain.HomePrompt.ASKED_KEY, "1")
                 say(
                     com.ajstudio.pomodecklauncher.domain.HomePrompt.LINE, Kind.NOTICE,
@@ -406,6 +407,52 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     private var lastLineAt = 0L
     private var homeVisits = 0
 
+    /** Deck: Replay intro. Set by the activity. */
+    var onReplayIntro: (() -> Unit)? = null
+
+    /** First-run setup is on screen: no offers or greeting land under it. Set by the activity. */
+    @Volatile var onboarding = false
+
+    /**
+     * Setup screen 9: put exactly [pkgs] (package names) on home as the favourites, keeping the dock. One Undo for the day.
+     * Returns true when the home changed. Nothing is written when the choice equals what home already shows.
+     */
+    suspend fun applyOnboardingHome(pkgs: List<String>): Boolean {
+        val s = _state.value
+        val byPkg = s.all.filter { it.work == null }.associateBy { it.component.packageName }
+        val dockPk = s.dock.map { it.component.packageName }.toSet()
+        val grid = pkgs.distinct().filter { it !in dockPk }.mapNotNull { byPkg[it] }
+        if (s.favMode && grid == s.apps) return false
+        val before = com.ajstudio.pomodecklauncher.data.Resolved(s.apps, s.dock, s.essentials, s.favMode)
+        withContext(Dispatchers.IO) {
+            layouts.commit(before, com.ajstudio.pomodecklauncher.data.Resolved(grid, s.dock, s.essentials, true))
+            store.setMeta(UNDO_LABEL_KEY, com.ajstudio.pomodecklauncher.domain.OnboardingCopy.UNDO_LABEL)
+            store.setMeta(FAV_SEEDED_KEY, "1")
+        }
+        _state.value = _state.value.copy(apps = grid, favMode = true, undoAvailable = true, undoLabel = com.ajstudio.pomodecklauncher.domain.OnboardingCopy.UNDO_LABEL)
+        return true
+    }
+
+    /** Pomo's first line on the new home, with Undo when the favourites changed. [text] is null when no line was written. */
+    fun onboardingHomeLine(text: String?, undo: Boolean, chip: String?) {
+        val line = text ?: return
+        say(line, Kind.REACTION, if (undo) listOf(SayButton("Undo", SayAction.UndoLayout)) else emptyList(), mood = Mood.HAPPY, chip = chip, ttlMs = UNDO_LINE_MS)
+    }
+
+    /** A short Pomo line from setup (the checklist is done, or a nudge). */
+    fun onboardingSay(text: String) = say(text, Kind.REACTION, mood = Mood.HAPPY, ttlMs = 6_000)
+
+    /** Setup finished or was skipped: the home reloads so a phone that skipped it gets the usual favourites seed. */
+    fun onboardingEnded() { refreshApps() }
+
+    /** The Pomo name from setup, or the default. */
+    fun pomoName(): String = store.meta(com.ajstudio.pomodecklauncher.domain.Onboarding.NAME) ?: com.ajstudio.pomodecklauncher.domain.Onboarding.DEFAULT_NAME
+
+    fun setPomoName(raw: String) {
+        val n = com.ajstudio.pomodecklauncher.domain.Onboarding.cleanName(raw)
+        viewModelScope.launch(Dispatchers.IO) { store.setMeta(com.ajstudio.pomodecklauncher.domain.Onboarding.NAME, n) }
+    }
+
     fun onHomeShown() {
         homeVisits++
         refreshUsage()
@@ -414,6 +461,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { checkHelpers() }
         runTasks()
         runAgents() // AgentRunner throttles itself
+        if (onboarding) return
         sayQueuedCheckin()
         if (now - lastLineAt < 30 * 60_000) return
         lastLineAt = now
@@ -537,7 +585,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             // First only the phone: the typed words stay here (notes and facts may be used, they never leave).
             val local = withContext(Dispatchers.IO) { Recall.pick(store.all(), t, Route.ON_DEVICE_ONLY) }
-            val reply = HybridAi.askOnDevice(Pomo.askPrompt(t, local))
+            val reply = HybridAi.askOnDevice(Pomo.askPrompt(t, local, pomoName()))
             _state.value = _state.value.copy(asking = false)
             when (AskConsent.decide(onDeviceAvailable = reply.error == null, choice = null)) {
                 AskConsent.Decision.ANSWER_ON_DEVICE ->
