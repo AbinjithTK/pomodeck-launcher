@@ -69,14 +69,24 @@ fun PomoFace(mood: Mood?, size: Dp, modifier: Modifier = Modifier, asking: Boole
         if (view == null) {
             Box(Modifier.requiredSize(size * 0.7f).background(PomoRed, CircleShape))
         } else {
-            // The original face file has no mouth or talking input, so while Pomo speaks the whole face swells a little with each letter.
-            // shortcut: this is a gentle pulse, not mouth shapes. True mouth shapes need a face file that has a mouth property.
-            val calm = reducedMotion()
-            val pulse by animateFloatAsState(
-                if (newRes == 0 && !calm) SpeakCue.scale(mouth) else 1f, tween(70), label = "speakCue",
-            )
-            AndroidView(factory = { view }, modifier = Modifier.requiredSize(if (newRes != 0) size else size * 1.3f).graphicsLayer { scaleX = pulse; scaleY = pulse })
+            // The original face file has no mouth input. Speaking is shown by the bubble layer's slow word-paced sway, never per letter.
+            AndroidView(factory = { view }, modifier = Modifier.requiredSize(if (newRes != 0) size else size * 1.3f))
         }
+    }
+    // The looping clip must not run while the launcher is in the background.
+    val life = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    androidx.compose.runtime.DisposableEffect(view, life, look, newRes) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            val v = view ?: return@LifecycleEventObserver
+            if (newRes != 0) return@LifecycleEventObserver
+            when (e) {
+                androidx.lifecycle.Lifecycle.Event.ON_PAUSE -> runCatching { v.pause() }
+                androidx.lifecycle.Lifecycle.Event.ON_RESUME -> runCatching { v.stop(); v.play(FaceMoods.oldClip(look), Loop.LOOP) }
+                else -> {}
+            }
+        }
+        life.addObserver(obs)
+        onDispose { life.removeObserver(obs) }
     }
     LaunchedEffect(view, look, newRes) {
         val v = view ?: return@LaunchedEffect
@@ -89,16 +99,6 @@ fun PomoFace(mood: Mood?, size: Dp, modifier: Modifier = Modifier, asking: Boole
     LaunchedEffect(view, mouth, talking, newRes) {
         val v = view ?: return@LaunchedEffect
         if (newRes != 0) applyNew(v, look, mouth, talking)
-    }
-}
-
-/** How far the original face swells for each mouth shape: open vowels most, rest not at all. */
-object SpeakCue {
-    fun scale(mouth: Int): Float = when (mouth) {
-        Visemes.AAH, Visemes.OOO -> 1.07f
-        Visemes.EEE, Visemes.SSS, Visemes.THH -> 1.045f
-        Visemes.FFF, Visemes.LLL -> 1.03f
-        else -> 1f
     }
 }
 

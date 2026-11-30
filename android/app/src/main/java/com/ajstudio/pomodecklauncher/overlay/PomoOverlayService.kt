@@ -224,7 +224,7 @@ class PomoOverlayService : Service() {
         val lp = bubbleLp ?: return
         val to = OverlayMath.tuckedLeft(side, sizePx.toFloat(), screenW.toFloat())
         anim?.cancel()
-        anim = animateEase(lp.x.toFloat(), to, 200, onUpdate = { setBubbleX(it) }, onEnd = {
+        anim = animateEase(lp.x.toFloat(), to, 260, interpolator = android.view.animation.AccelerateInterpolator(1.4f), onUpdate = { setBubbleX(it) }, onEnd = {
             saveSpot()
             removeBubble()   // stops the Rive view too
             tucked = true
@@ -268,7 +268,7 @@ class PomoOverlayService : Service() {
         val from = lp.x.toFloat()
         val to = OverlayMath.restLeft(side, sizePx.toFloat(), screenW.toFloat())
         anim?.cancel()
-        anim = animateEase(from, to, 520, interpolator = android.view.animation.Interpolator { OverlayMath.spring(it) },
+        anim = animateEase(from, to, 420, interpolator = android.view.animation.Interpolator { OverlayMath.pullOut(it) },
             onUpdate = { setBubbleX(it) }, onEnd = { saveSpot() })
     }
 

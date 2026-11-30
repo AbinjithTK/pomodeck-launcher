@@ -99,15 +99,13 @@ class HomeFavTest {
     }
 
     @Test fun `pomo's idle motion stays small and smooth`() {
-        var prev = PomoMotion.dy(0f)
+        var prev = PomoMotion.breath(0f)
         var t = 0f
         while (t < 60f) {
             t += 0.016f
-            val d = PomoMotion.dy(t)
-            assertTrue(kotlin.math.abs(d) <= PomoMotion.MAX_DY + 0.01f)
-            assertTrue("no jumps", kotlin.math.abs(d - prev) < 0.2f)
-            assertTrue(kotlin.math.abs(PomoMotion.dx(t)) <= PomoMotion.MAX_DX + 0.01f)
-            assertTrue(PomoMotion.breath(t) in 0.98f..1.02f)
+            val d = PomoMotion.breath(t)
+            assertTrue(d in 1f..1.0121f)
+            assertTrue("no jumps", kotlin.math.abs(d - prev) < 0.001f)
             prev = d
         }
     }

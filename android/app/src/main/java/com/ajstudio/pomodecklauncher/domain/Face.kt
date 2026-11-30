@@ -85,6 +85,8 @@ object FaceSignal {
     val listening = MutableStateFlow(false)
     /** The phone's voice is reading a reply: it owns [mouth], so typed text does not drive it. */
     val voiceOn = MutableStateFlow(false)
+    /** A reply is being shown. The original face has no mouth, so it only sways gently while this is true. */
+    val speaking = MutableStateFlow(false)
 
     fun reset() { mouth.value = Visemes.REST; talking.value = false }
 }

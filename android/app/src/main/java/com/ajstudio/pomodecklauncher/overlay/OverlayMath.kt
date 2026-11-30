@@ -45,11 +45,10 @@ object OverlayMath {
         return towardNearest >= flingPxPerSec
     }
 
-    /** Damped spring from 0 to 1 with a little overshoot. t in 0..1. Used to pull Pomo out of the line. */
-    fun spring(t: Float): Float {
-        val x = t.coerceIn(0f, 1f)
-        if (x >= 1f) return 1f
-        return 1f - exp(-7.0 * x).toFloat() * cos(2.0 * PI * 1.3 * x).toFloat()
+    /** Ease out from 0 to 1 with no overshoot (quartic). t in 0..1. Used to pull Pomo out of the line. */
+    fun pullOut(t: Float): Float {
+        val x = 1f - t.coerceIn(0f, 1f)
+        return 1f - x * x * x * x
     }
 
     const val LINE_DRAWN_DP = 3f

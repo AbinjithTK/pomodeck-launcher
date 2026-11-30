@@ -456,9 +456,19 @@ internal fun TileLabel(name: String, modifier: Modifier = Modifier) {
 @Composable
 internal fun reducedMotion(): Boolean {
     val context = LocalContext.current
-    return remember {
-        android.provider.Settings.Global.getFloat(
-            context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f,
-        ) == 0f
+    fun read() = com.ajstudio.pomodecklauncher.home.PomoPoseRules.isReduced(
+        android.provider.Settings.Global.getFloat(context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f),
+    )
+    var off by remember { androidx.compose.runtime.mutableStateOf(read()) }
+    // Live: turning animations off or on in Developer options takes effect without a restart.
+    androidx.compose.runtime.DisposableEffect(context) {
+        val uri = android.provider.Settings.Global.getUriFor(android.provider.Settings.Global.ANIMATOR_DURATION_SCALE)
+        val obs = object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) { off = read() }
+        }
+        context.contentResolver.registerContentObserver(uri, false, obs)
+        off = read()
+        onDispose { context.contentResolver.unregisterContentObserver(obs) }
     }
+    return off
 }

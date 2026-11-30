@@ -84,10 +84,20 @@ import com.ajstudio.pomodecklauncher.domain.Kind
 import com.ajstudio.pomodecklauncher.domain.Say
 import com.ajstudio.pomodecklauncher.domain.SayAction
 import com.ajstudio.pomodecklauncher.domain.Visemes
+import com.ajstudio.pomodecklauncher.home.PomoCause
 import com.ajstudio.pomodecklauncher.home.PomoMotion
+import com.ajstudio.pomodecklauncher.home.PomoPoseRules
+import com.ajstudio.pomodecklauncher.domain.Mood
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+
+// Pomo easing: arrive with ease out (quint), leave with ease in. No overshoot anywhere.
+private val EaseOutQuint = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
+private val EaseInLeave = CubicBezierEasing(0.4f, 0f, 1f, 1f)
 
 // Speech bubble colours: light bubble, dark words, like a comic. Easy to read over any wallpaper.
 private val BubbleBg = Color(0xFFE8EAED)
@@ -137,31 +147,98 @@ fun PomoLayer(
         LaunchedEffect(askOpen) { if (!askOpen) askText = "" }
 
         // Pomo slides out of the edge to talk, and tucks back in when done: one smooth ease.
-        val peek by animateFloatAsState(if (showing) 1f else 0f, if (still) snap() else tween(420, easing = FastOutSlowInEasing), label = "peek")
+        val peek by animateFloatAsState(if (showing) 1f else 0f, if (still) snap() else tween(420, easing = if (showing) EaseOutQuint else EaseInLeave), label = "peek")
         val edgeX = if (onRight) (maxX + tuck) - peek * (tuck + margin) else -tuck + peek * (tuck + margin)
         // After a drag Pomo eases to the edge instead of jumping there.
         val release = remember { Animatable(1f) }
         var releaseX by remember { mutableFloatStateOf(0f) }
         val x = dragX ?: (releaseX + (edgeX - releaseX) * release.value)
 
-        // Idle motion: drift, breath and a faint tilt, read in the draw phase only. Paused while dragged or off screen.
+        // Why Pomo moves. With no cause it only breathes, and after 30 s of that the frame clock stops.
+        val life = LocalLifecycleOwner.current.lifecycle
+        var resumed by remember { mutableStateOf(life.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
+        DisposableEffect(life) {
+            val o = LifecycleEventObserver { _, _ -> resumed = life.currentState.isAtLeast(Lifecycle.State.RESUMED) }
+            life.addObserver(o)
+            onDispose { life.removeObserver(o) }
+        }
+        var pressed by remember { mutableStateOf(false) }
+        var longHeld by remember { mutableStateOf(false) }
+        var typing by remember { mutableStateOf(false) }
+        var noticing by remember { mutableStateOf(false) }
+        var typeTick by remember { mutableIntStateOf(0) }
+        val speaking by FaceSignal.speaking.collectAsState()
+        val asleep = say?.mood == Mood.SLEEPY
+        val cause = PomoPoseRules.cause(pressed, dragX != null, typing, speaking, if (noticing) 0L else 99_999L, asleep, longHeld)
+        LaunchedEffect(typeTick) { if (typeTick > 0) { typing = true; delay(1200); typing = false } }
+        LaunchedEffect(askText) { if (askText.isNotEmpty()) typeTick++ }
+        // A new line gets one small look toward the bubble, held 1.5 s. Not repeated for the same line.
+        LaunchedEffect(say?.at) { if (say != null) { noticing = true; delay(PomoPoseRules.NOTICE_MS); noticing = false } }
+
         var clock by remember { mutableFloatStateOf(0f) }
-        val amp by animateFloatAsState(if (dragX != null || still) 0f else 1f, tween(350, easing = FastOutSlowInEasing), label = "amp")
-        if (!still) {
-            val life = LocalLifecycleOwner.current.lifecycle
-            LaunchedEffect(Unit) {
-                life.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                    while (true) withFrameNanos { clock = it / 1_000_000_000f }
+        LaunchedEffect(resumed, cause, still) {
+            if (still || !resumed) return@LaunchedEffect
+            var last = 0L; var idleMs = 0L
+            while (true) {
+                val go = withFrameNanos { n ->
+                    val dt = if (last == 0L) 0L else ((n - last) / 1_000_000L).coerceAtMost(50L)
+                    last = n
+                    clock += dt / 1000f
+                    idleMs = if (cause != PomoCause.IDLE) 0L else idleMs + dt
+                    PomoPoseRules.clockShouldRun(true, true, cause, idleMs)
+                }
+                if (!go) break
+            }
+        }
+
+        val pressAnim = animateFloatAsState(
+            if (pressed && dragX == null && !still) PomoPoseRules.PRESS_SCALE else 1f,
+            if (still) snap() else tween(if (pressed) 90 else 220, easing = EaseOutQuint), label = "press",
+        )
+        val liftAnim = animateFloatAsState(if (longHeld && !still) -2f else 0f, if (still) snap() else tween(240, easing = EaseOutQuint), label = "lift")
+        val rampAnim = animateFloatAsState(if (speaking && !still) 1f else 0f, if (still) snap() else tween(if (speaking) 200 else 300, easing = FastOutSlowInEasing), label = "speakRamp")
+        val lookOn = (typing || noticing) && !still
+        val lookAnim = animateFloatAsState(if (lookOn) 1f else 0f, if (still) snap() else tween(if (lookOn) 180 else 400, easing = FastOutSlowInEasing), label = "look")
+        // A mood change: a tiny dip and back, no bounce.
+        val moodDip = remember { Animatable(1f) }
+        var firstMood by remember { mutableStateOf(true) }
+        LaunchedEffect(say?.mood) {
+            if (firstMood) { firstMood = false; return@LaunchedEffect }
+            if (!still) { moodDip.animateTo(0.985f, tween(60, easing = FastOutSlowInEasing)); moodDip.animateTo(1f, tween(60, easing = FastOutSlowInEasing)) }
+        }
+        // Drag: the face follows the finger with a soft lag and leans a little with its speed, then settles. No overshoot.
+        val lean = remember { Animatable(0f) }
+        var tx by remember { mutableFloatStateOf(0f) }
+        var ty by remember { mutableFloatStateOf(0f) }
+        val dragging = dragX != null
+        LaunchedEffect(dragging, still) {
+            if (!dragging) return@LaunchedEffect
+            var last = 0L
+            while (true) {
+                withFrameNanos { n ->
+                    val dt = if (last == 0L) 0f else ((n - last) / 1_000_000_000f).coerceAtMost(0.05f)
+                    last = n
+                    val px = dragX
+                    if (dt > 0f && px != null) {
+                        val tau = if (still) 0f else 0.055f
+                        val nx = PomoPoseRules.follow(px, tx, dt, tau)
+                        y = PomoPoseRules.follow(y, ty, dt, tau)
+                        dragX = nx
+                        if (!still) {
+                            val goal = PomoPoseRules.leanDeg((nx - px) / dt, density.density)
+                            scope.launch { lean.snapTo(lean.value + (goal - lean.value) * 0.25f) }
+                        }
+                    }
                 }
             }
         }
 
-        // A soft settle each time a new line arrives: a small swell and a slow return, no bounce.
+        // A soft settle when a line arrives, unless Pomo is already speaking (streamed lines would pump it).
         val swell = remember { Animatable(1f) }
         LaunchedEffect(say?.at) {
-            if (say != null && !still) {
-                swell.animateTo(1.06f, tween(180, easing = FastOutSlowInEasing))
-                swell.animateTo(1f, tween(450, easing = FastOutSlowInEasing))
+            if (say != null && !still && !FaceSignal.speaking.value) {
+                swell.animateTo(1.02f, tween(160, easing = FastOutSlowInEasing))
+                swell.animateTo(1f, tween(320, easing = FastOutSlowInEasing))
             }
         }
 
@@ -179,7 +256,7 @@ fun PomoLayer(
         }
 
         // The bubble opens from Pomo (scale and fade) and closes the same way. It keeps its last content while fading out.
-        val open by animateFloatAsState(if (showing) 1f else 0f, if (still) snap() else tween(240, easing = FastOutSlowInEasing), label = "bubble")
+        val open by animateFloatAsState(if (showing) 1f else 0f, if (still) snap() else tween(240, delayMillis = if (showing) 80 else 0, easing = EaseOutQuint), label = "bubble")
         var lastSay by remember { mutableStateOf<Say?>(null) }
         var lastAsk by remember { mutableStateOf(false) }
         var lastQuick by remember { mutableStateOf(false) }
@@ -204,7 +281,7 @@ fun PomoLayer(
                     .width(with(density) { bubbleW.toDp() })
                     .onSizeChanged { bubbleH = it.height }
                     .graphicsLayer {
-                        val s = 0.86f + 0.14f * open
+                        val s = 0.92f + 0.08f * open
                         scaleX = s; scaleY = s; alpha = open
                         transformOrigin = TransformOrigin(if (onRight) 1f else 0f, if (bubbleH > 0) tailY / bubbleH else 0.5f)
                     },
@@ -220,7 +297,7 @@ fun PomoLayer(
                     Modifier.fillMaxWidth().shadow(14.dp, RoundedCornerShape(22.dp))
                         .background(BubbleBg, RoundedCornerShape(22.dp)).padding(horizontal = 16.dp, vertical = 14.dp),
                 ) {
-                    if (shownQuick && quick != null) QuickInside(quick, listMax, still)
+                    if (shownQuick && quick != null) QuickInside(quick, listMax, still) { typeTick++ }
                     else if (shownAsk) AskInside(askText, { askText = it }, onSubmit, onDismiss)
                     else if (shownSay != null) SayInside(shownSay, onAction, still)
                 }
@@ -232,7 +309,7 @@ fun PomoLayer(
             Modifier
                 .offset { IntOffset((x + facePx * 0.17f).roundToInt(), (y + facePx * 0.98f).roundToInt()) }
                 .graphicsLayer {
-                    val k = 1f + (PomoMotion.shadow(clock) - 1f) * amp
+                    val k = PomoMotion.breath(clock, asleep)
                     scaleX = k; scaleY = k; alpha = 0.55f * (1f - peek * 0.5f)
                 }
                 .size(face * 0.66f, 9.dp)
@@ -245,11 +322,13 @@ fun PomoLayer(
             Modifier
                 .offset { IntOffset(x.roundToInt(), y.roundToInt()) }
                 .graphicsLayer {
-                    val s = swell.value * (1f + (PomoMotion.breath(clock) - 1f) * amp)
+                    val sp = PomoPoseRules.speakPose(clock, PomoPoseRules.WORDS_PER_SEC, rampAnim.value)
+                    val lk = PomoPoseRules.lookPose(if (onRight) -1f else 1f, lookAnim.value)
+                    val s = swell.value * PomoMotion.breath(clock, asleep) * pressAnim.value * moodDip.value * sp.scale
                     scaleX = s; scaleY = s
-                    translationY = PomoMotion.dy(clock) * amp * density.density
-                    translationX = PomoMotion.dx(clock) * amp * density.density
-                    rotationZ = PomoMotion.tilt(clock) * amp
+                    translationX = (sp.dx + lk.dx) * density.density
+                    translationY = (sp.dy + lk.dy + liftAnim.value) * density.density
+                    rotationZ = sp.rot + lk.rot + lean.value
                 }
                 .shadow(10.dp, CircleShape)
                 .border(2.dp, if (showing) Green.copy(alpha = 0.7f) else Separator, CircleShape),
@@ -261,22 +340,27 @@ fun PomoLayer(
                     onClick { if (showing) onDismiss() else onFaceTap(); true }
                 }
                 .pointerInput(showing) {
-                    detectTapGestures(onLongPress = { onFaceLong() }, onTap = { if (showing) onDismiss() else onFaceTap() })
+                    detectTapGestures(
+                        onPress = { pressed = true; longHeld = false; tryAwaitRelease(); pressed = false; longHeld = false },
+                        onLongPress = { longHeld = true; onFaceLong() },
+                        onTap = { if (showing) onDismiss() else onFaceTap() },
+                    )
                 }
                 .pointerInput(maxX, maxY) {
                     detectDragGestures(
-                        onDragStart = { dragX = x },
+                        onDragStart = { tx = x; ty = y; dragX = x },
                         onDragEnd = {
                             val from = dragX ?: x
                             onRight = from > maxX / 2
                             releaseX = from; dragX = null
+                            scope.launch { lean.animateTo(0f, if (still) snap() else tween(260, easing = FastOutSlowInEasing)) }
                             scope.launch { release.snapTo(0f); release.animateTo(1f, tween(if (still) 1 else 420, easing = FastOutSlowInEasing)) }
                         },
-                        onDragCancel = { dragX = null },
+                        onDragCancel = { dragX = null; scope.launch { lean.animateTo(0f, tween(260, easing = FastOutSlowInEasing)) } },
                     ) { change, drag ->
                         change.consume()
-                        dragX = ((dragX ?: x) + drag.x).coerceIn(-tuck, maxX + tuck)
-                        y = (y + drag.y).coerceIn(0f, maxY)
+                        tx = (tx + drag.x).coerceIn(-tuck, maxX + tuck)
+                        ty = (ty + drag.y).coerceIn(0f, maxY)
                     }
                 })
         }
@@ -291,18 +375,22 @@ private fun SayInside(say: Say, onAction: (SayAction) -> Unit, still: Boolean) {
     var shown by remember(say.at, say.text) { mutableIntStateOf(if (still) say.text.length else 0) }
     // A placeholder ("Let me think...") has no words to mouth; the face already looks thoughtful.
     val mouthed = !still && !say.text.startsWith("Let me think")
+    // The original face has no mouth: only a face file that has one gets per-letter shapes. The old face sways slowly instead.
+    val hasMouth = FaceBackend.hasNewFace(androidx.compose.ui.platform.LocalContext.current)
     LaunchedEffect(say.at, say.text) {
+        if (mouthed) FaceSignal.speaking.value = true
         while (shown < say.text.length) {
             shown++
             // One owner for the mouth: the phone's voice or the live voice when they run, else the typing.
-            if (mouthed && !FaceSignal.voiceOn.value && !FaceSignal.listening.value) FaceSignal.mouth.value = Visemes.at(say.text, shown - 1)
+            if (hasMouth && mouthed && !FaceSignal.voiceOn.value && !FaceSignal.listening.value) FaceSignal.mouth.value = Visemes.at(say.text, shown - 1)
             delay(TYPE_MS)
         }
+        FaceSignal.speaking.value = false
         if (!FaceSignal.voiceOn.value) FaceSignal.mouth.value = Visemes.REST
     }
-    // A dismissed or replaced bubble never leaves the mouth open.
+    // A dismissed or replaced bubble never leaves the mouth open or the sway running.
     DisposableEffect(say.at, say.text) {
-        onDispose { if (!FaceSignal.voiceOn.value) FaceSignal.mouth.value = Visemes.REST }
+        onDispose { FaceSignal.speaking.value = false; if (!FaceSignal.voiceOn.value) FaceSignal.mouth.value = Visemes.REST }
     }
     if (!say.chip.isNullOrBlank()) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 4.dp)) {
@@ -365,13 +453,14 @@ class QuickBridge(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun QuickInside(q: QuickBridge, listMax: androidx.compose.ui.unit.Dp, still: Boolean) {
+private fun QuickInside(q: QuickBridge, listMax: androidx.compose.ui.unit.Dp, still: Boolean, onTyping: () -> Unit) {
     val s = q.state
     var text by remember { mutableStateOf("") }
     val scroll = androidx.compose.foundation.rememberScrollState()
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { delay(150); runCatching { focus.requestFocus() } }
     LaunchedEffect(s.turns.size, s.busy) { delay(60); scroll.animateScrollTo(scroll.maxValue) }
+    LaunchedEffect(text) { if (text.isNotEmpty()) onTyping() }
     fun go(t: String) { val v = t.trim(); if (v.isNotEmpty() && !s.busy) { text = ""; q.send(v) } }
 
     if (s.turns.isEmpty()) Text("What do you need?", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = BubbleText)

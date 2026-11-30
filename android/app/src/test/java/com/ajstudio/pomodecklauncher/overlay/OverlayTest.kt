@@ -41,10 +41,10 @@ class OverlayTest {
         assertFalse(OverlayMath.shouldTuck(20f, s, w, -500f, 2000f))         // slow
     }
 
-    @Test fun springStartsAtZeroEndsAtOneWithOvershoot() {
-        assertEquals(0f, OverlayMath.spring(0f), 0.001f)
-        assertEquals(1f, OverlayMath.spring(1f), 0f)
-        assertTrue((1..99).any { OverlayMath.spring(it / 100f) > 1.0f })
+    @Test fun pullOutStartsAtZeroEndsAtOneWithoutOvershoot() {
+        assertEquals(0f, OverlayMath.pullOut(0f), 0.001f)
+        assertEquals(1f, OverlayMath.pullOut(1f), 0f)
+        assertTrue((1..99).none { OverlayMath.pullOut(it / 100f) > 1.0f })
     }
 
     @Test fun lineTouchZoneIsAtLeast32dp() {
