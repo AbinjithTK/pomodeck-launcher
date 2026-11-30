@@ -60,12 +60,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -398,13 +396,13 @@ private fun SayInside(say: Say, onAction: (SayAction) -> Unit, still: Boolean) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 4.dp)) {
             Box(Modifier.size(6.dp).background(if (say.chip == "cloud") Color(0xFF3C82E6) else Color(0xFF02A964), CircleShape))
             Spacer(Modifier.width(5.dp))
-            Text(say.chip, fontSize = 10.5.sp, fontFamily = Mono, fontWeight = FontWeight.Bold, color = BubbleMuted)
+            Text(say.chip, style = PomoText.Small, color = BubbleMuted)
         }
     }
     Box {
         // The full text is laid out invisibly first so the bubble does not grow while typing.
-        Text(say.text, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, color = Color.Transparent)
-        Text(say.text.take(shown), fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, color = BubbleText)
+        Text(say.text, style = sayStyle(say), color = Color.Transparent)
+        Text(say.text.take(shown), style = sayStyle(say), color = BubbleText)
     }
     if (say.buttons.isNotEmpty()) {
         FlowRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -413,20 +411,26 @@ private fun SayInside(say: Say, onAction: (SayAction) -> Unit, still: Boolean) {
     }
 }
 
+/** Most suggestion chips the bubble shows at once. */
+private const val MAX_CHIPS = 3
+
+/** Pomo's line is heavy only when it asks something; a plain answer is regular weight. */
+private fun sayStyle(say: Say) = if (say.kind == Kind.PROMPT || say.buttons.isNotEmpty()) PomoText.BodyStrong else PomoText.Body
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AskInside(text: String, onText: (String) -> Unit, onSend: (String) -> Unit, onClose: () -> Unit) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { delay(150); runCatching { focus.requestFocus() } }
-    Text("What do you need?", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = BubbleText)
+    Text("What do you need?", style = PomoText.BodyStrong, color = BubbleText)
     Box(
         Modifier.fillMaxWidth().padding(top = 10.dp).background(Color.White, RoundedCornerShape(14.dp))
             .border(1.dp, Color(0xFFD3D7DD), RoundedCornerShape(14.dp)).padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
-        if (text.isEmpty()) Text("Open an app, set a timer, ask...", fontSize = 14.sp, color = BubbleMuted)
+        if (text.isEmpty()) Text("Open an app, set a timer, ask...", style = PomoText.Body, color = BubbleMuted)
         BasicTextField(
             value = text, onValueChange = onText, singleLine = true,
-            textStyle = TextStyle(color = BubbleText, fontSize = 14.sp, fontWeight = FontWeight.Medium),
+            textStyle = PomoText.Body.copy(color = BubbleText),
             cursorBrush = SolidColor(BubbleText),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
             keyboardActions = KeyboardActions(onSend = { if (text.isNotBlank()) onSend(text) }),
@@ -434,9 +438,12 @@ private fun AskInside(text: String, onText: (String) -> Unit, onSend: (String) -
         )
     }
     FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        BubblePill("What's next?", false) { onSend("What should I do next for my goal?") }
-        BubblePill("5 min break", false) { onSend("set a break for 5 min") }
-        BubblePill("Quick note", false) { onText("note: ") }
+        // Spec 1.2: at most three suggestion chips. Close is the way out, not a suggestion.
+        listOf<Pair<String, () -> Unit>>(
+            "What's next?" to { onSend("What should I do next for my goal?") },
+            "5 min break" to { onSend("set a break for 5 min") },
+            "Quick note" to { onText("note: ") },
+        ).take(MAX_CHIPS).forEach { (l, f) -> BubblePill(l, false, f) }
         BubblePill("Close", false) { onClose() }
     }
 }
@@ -465,18 +472,18 @@ private fun QuickInside(q: QuickBridge, listMax: androidx.compose.ui.unit.Dp, st
     LaunchedEffect(text) { if (text.isNotEmpty()) onTyping() }
     fun go(t: String) { val v = t.trim(); if (v.isNotEmpty() && !s.busy) { text = ""; q.send(v) } }
 
-    if (s.turns.isEmpty()) Text("What do you need?", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = BubbleText)
+    if (s.turns.isEmpty()) Text("What do you need?", style = PomoText.BodyStrong, color = BubbleText)
     else Column(
         Modifier.fillMaxWidth().heightIn(max = listMax).verticalScroll(scroll),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         s.turns.forEachIndexed { i, t ->
             Text(
-                t.question, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = BubbleMuted, maxLines = 2,
+                t.question, style = PomoText.Small.copy(fontWeight = FontWeight.SemiBold), color = BubbleMuted, maxLines = 2,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             )
             val a = t.answer
-            if (a == null) Text("Thinking...", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = BubbleMuted)
+            if (a == null) Text("Thinking...", style = PomoText.Body, color = BubbleMuted)
             else QuickAnswerView(t.id, a, q, latest = i == s.turns.lastIndex, still = still)
         }
     }
@@ -484,10 +491,10 @@ private fun QuickInside(q: QuickBridge, listMax: androidx.compose.ui.unit.Dp, st
         Modifier.fillMaxWidth().padding(top = 10.dp).background(Color.White, RoundedCornerShape(14.dp))
             .border(1.dp, Color(0xFFD3D7DD), RoundedCornerShape(14.dp)).padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
-        if (text.isEmpty()) Text(if (s.turns.isEmpty()) "Open an app, set a timer, ask..." else "Ask a follow up", fontSize = 14.sp, color = BubbleMuted)
+        if (text.isEmpty()) Text(if (s.turns.isEmpty()) "Open an app, set a timer, ask..." else "Ask a follow up", style = PomoText.Body, color = BubbleMuted)
         BasicTextField(
             value = text, onValueChange = { text = it }, singleLine = true,
-            textStyle = TextStyle(color = BubbleText, fontSize = 14.sp, fontWeight = FontWeight.Medium),
+            textStyle = PomoText.Body.copy(color = BubbleText),
             cursorBrush = SolidColor(BubbleText),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
             keyboardActions = KeyboardActions(onSend = { go(text) }),
@@ -516,7 +523,7 @@ private fun QuickAnswerView(turnId: Long, a: QuickAnswer, q: QuickBridge, latest
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(6.dp).background(if (chip == "cloud") Color(0xFF3C82E6) else Color(0xFF02A964), CircleShape))
             Spacer(Modifier.width(5.dp))
-            Text(chip, fontSize = 10.5.sp, fontFamily = Mono, fontWeight = FontWeight.Bold, color = BubbleMuted)
+            Text(chip, style = PomoText.Small, color = BubbleMuted)
         }
     }
     if (surface != null && !surface.isEmpty && a.msgId != null) {
@@ -534,7 +541,7 @@ private fun QuickAnswerView(turnId: Long, a: QuickAnswer, q: QuickBridge, latest
 @Composable
 private fun BubblePill(label: String, primary: Boolean, onClick: () -> Unit) {
     Text(
-        label, fontSize = 13.5.sp, fontWeight = FontWeight.Bold,
+        label, style = PomoText.BodyStrong,
         color = if (primary) Color(0xFF02140B) else BubbleText,
         modifier = Modifier
             .then(if (primary) Modifier.background(Green, RoundedCornerShape(99.dp))

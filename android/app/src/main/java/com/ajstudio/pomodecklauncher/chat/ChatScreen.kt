@@ -39,22 +39,20 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ajstudio.pomodecklauncher.ui.Bg
 import com.ajstudio.pomodecklauncher.ui.Green
-import com.ajstudio.pomodecklauncher.ui.Sans
+import com.ajstudio.pomodecklauncher.ui.PomoText
 import com.ajstudio.pomodecklauncher.ui.Surface1
 import com.ajstudio.pomodecklauncher.ui.Surface2
 import com.ajstudio.pomodecklauncher.ui.TextMain
 import com.ajstudio.pomodecklauncher.ui.TextMuted
 
-private val Body = TextStyle(fontFamily = Sans, fontSize = 15.sp, color = TextMain, lineHeight = 21.sp)
-private val Small = TextStyle(fontFamily = Sans, fontSize = 13.sp, color = TextMuted, lineHeight = 18.sp)
+private val Body = PomoText.Body.copy(color = TextMain)
+private val Small = PomoText.Small.copy(color = TextMuted)
 
 @Composable
 fun ChatScreen(vm: ChatViewModel, onClose: () -> Unit) {
@@ -80,7 +78,7 @@ private fun ThreadList(ui: ChatUi, vm: ChatViewModel, onClose: () -> Unit) {
     var confirmAll by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().padding(16.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Chats with Pomo", style = Body.copy(fontSize = 20.sp, fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
+            Text("Chats with Pomo", style = PomoText.Title.copy(color = TextMain), modifier = Modifier.weight(1f))
             TextButton("Close", "chat_close", onClick = onClose)
         }
         Spacer(Modifier.height(12.dp))
@@ -164,7 +162,7 @@ private fun Bubble(m: UiMessage, onAction: (CardAction) -> Unit) {
         }
         if (hasCard) Box(Modifier.widthIn(max = 320.dp)) { CardView(m.surface!!, onAction) }
         val chip = m.surface?.chip
-        if (!mine && !chip.isNullOrBlank()) Text(chip, style = Small.copy(fontSize = 11.sp), modifier = Modifier.padding(start = 6.dp, top = 3.dp).testTag("chip"))
+        if (!mine && !chip.isNullOrBlank()) Text(chip, style = Small, modifier = Modifier.padding(start = 6.dp, top = 3.dp).testTag("chip"))
     }
 }
 
@@ -196,7 +194,7 @@ private fun Node(s: Surface, id: String, depth: Int, onAction: (CardAction) -> U
         }
         CardJson.APP_CHIP -> CardJson.action(p.optJSONObject("action"))?.let { a ->
             Box(Modifier.clip(RoundedCornerShape(12.dp)).background(Surface2).clickable { onAction(a) }.padding(horizontal = 12.dp, vertical = 6.dp)) {
-                Text(p.optString("label"), style = Body.copy(fontSize = 14.sp))
+                Text(p.optString("label"), style = Body)
             }
         }
         CardJson.TOGGLE -> CardJson.action(p.optJSONObject("action"))?.let { a ->

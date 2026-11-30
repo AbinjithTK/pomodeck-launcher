@@ -15,9 +15,9 @@ class TypeScaleTest {
 
     // shortcut: this list is today's files with literal sp numbers. Each later slice (S1 to S6) removes its files.
     private val allowed = setOf(
-        "chat/ChatScreen.kt", "ui/Deck.kt",
+        "ui/Deck.kt",
         "ui/Insight.kt", "ui/OnboardingScreen.kt", "ui/OnboardingScreens.kt", "ui/Pause.kt",
-        "ui/PeekPanel.kt", "ui/PomoBubble.kt", "ui/UsageScreen.kt", "ui/WidgetSheets.kt",
+        "ui/UsageScreen.kt", "ui/WidgetSheets.kt",
     )
     private val always = setOf("ui/Tokens.kt", "ui/Type.kt", "ui/Theme.kt")
     private val literal = Regex("""\d\s*\.sp\b""")

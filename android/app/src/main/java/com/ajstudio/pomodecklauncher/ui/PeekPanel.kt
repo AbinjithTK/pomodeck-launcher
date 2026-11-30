@@ -59,12 +59,10 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.ajstudio.pomodecklauncher.chat.CardAction
 import com.ajstudio.pomodecklauncher.chat.CardView
 import com.ajstudio.pomodecklauncher.chat.PeekCard
@@ -84,14 +82,16 @@ object PeekMotion {
     fun ease(c: FloatArray) = CubicBezierEasing(c[0], c[1], c[2], c[3])
 }
 
-private val CardTitle = TextStyle(fontFamily = Sans, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = TextMain)
-private val Body14 = TextStyle(fontFamily = Sans, fontSize = 14.sp, color = TextMuted)
-private val Label14 = TextStyle(fontFamily = Sans, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = TextMain)
-private val Chip12 = TextStyle(fontFamily = Sans, fontSize = 12.sp, color = TextMuted)
+private val CardTitle = PomoText.BodyStrong.copy(color = TextMain)
+private val Body14 = PomoText.Body.copy(color = TextMuted)
+private val Label14 = PomoText.BodyStrong.copy(color = TextMain)
+/** Spec 1.2: the panel shows one card, then the ask field. The rest of the cards are one ask away. */
+private const val PanelCards = 1
+private val Chip12 = PomoText.Small.copy(color = TextMuted)
 
 /**
  * The side panel. Stateless: [ui] is what to show. The panel slides in from its edge, shows the Pomo line, at most
- * three cards, one ask line and "Open full chat". An answer replaces the cards. [onClose] runs after the slide out.
+ * one card, one ask line and "Open full chat". An answer replaces the cards. [onClose] runs after the slide out.
  */
 @Composable
 fun PeekPanel(
@@ -190,14 +190,14 @@ private fun Body(ui: PeekUi, d: PeekMotion.Durations, onCard: (PeekCard, Boolean
     when {
         ui.asking && a == null -> Text("Thinking...", style = Body14, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(Tokens.Radius.L)).background(Surface2).padding(Tokens.Space.S4))
         a != null -> Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(Tokens.Radius.L)).background(Surface2).padding(Tokens.Space.S4), verticalArrangement = Arrangement.spacedBy(Tokens.Space.S2)) {
-            if (a.showText) Text(a.text, style = TextStyle(fontFamily = Sans, fontSize = 14.sp, color = TextMain))
+            if (a.showText) Text(a.text, style = PomoText.Body.copy(color = TextMain))
             val s = a.surface
             if (s != null && !s.isEmpty) CardView(s, onAnswerAction)
             val chip = s?.chip
             if (!chip.isNullOrBlank()) Text(chip, style = Chip12.copy(color = if (chip == "cloud") Color(0xFF3C82E6) else Green))
         }
         else -> Column(verticalArrangement = Arrangement.spacedBy(Tokens.Space.S2)) {
-            ui.cards.orEmpty().forEachIndexed { i, c -> StaggerIn(i, d) { CardRow(c, i == 0 && c.primary != null, onCard) } }
+            ui.cards.orEmpty().take(PanelCards).forEachIndexed { i, c -> StaggerIn(i, d) { CardRow(c, i == 0 && c.primary != null, onCard) } }
         }
     }
 }
@@ -250,7 +250,7 @@ private fun AskLine(focusIt: Boolean, busy: Boolean, onAsk: (String) -> Unit) {
     ) {
         BasicTextField(
             value = text, onValueChange = { text = it }, singleLine = true,
-            textStyle = TextStyle(fontFamily = Sans, fontSize = 14.sp, color = TextMain), cursorBrush = SolidColor(Green),
+            textStyle = PomoText.Body.copy(color = TextMain), cursorBrush = SolidColor(Green),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send), keyboardActions = KeyboardActions(onSend = { send() }),
             modifier = Modifier.weight(1f).focusRequester(focus).semantics { contentDescription = "Ask Pomo" },
             decorationBox = { inner -> Box(contentAlignment = Alignment.CenterStart) { if (text.isEmpty()) Text("Ask Pomo", style = Body14); inner() } },
