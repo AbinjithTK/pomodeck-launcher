@@ -19,6 +19,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -44,7 +48,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** The trip a haunted app makes: from its old cell over one or two spots to the gap it slips into (page cells, col to row). */
-data class GhostTrip(val id: Int, val path: List<Pair<Int, Int>>, val cellW: Dp, val cellH: Dp, val fresh: Boolean, val peeks: Int)
+data class GhostTrip(val id: Int, val path: List<Pair<Int, Int>>, val cellW: Dp, val cellH: Dp, val fresh: Boolean, val peeks: Int, val cols: Int = Int.MAX_VALUE)
 
 /**
  * A haunted app. With [avatar] on (the home grid) it is drawn as a small ghost that keeps the app's name; the
@@ -58,7 +62,7 @@ data class GhostTrip(val id: Int, val path: List<Pair<Int, Int>>, val cellW: Dp,
 fun HauntedTile(
     app: AppEntry, onTap: () -> HauntTracker.Result, onLongPress: () -> Unit, still: Boolean,
     avatar: Boolean = false, original: Boolean = false, trip: GhostTrip? = null, slotCol: Int = 0, slotRow: Int = 0,
-    onFlip: () -> Unit = {}, onRan: () -> Unit = {},
+    onFlip: () -> Unit = {}, onRan: () -> Unit = {}, field: GhostField? = null, page: Int = 0,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -68,18 +72,28 @@ fun HauntedTile(
     }
     val dim = remember { Animatable(1f) }
     val bump = remember { Animatable(1f) }
-    val clock = remember { Animatable(GhostTravel.MS.toFloat()) }
+    val clock = remember { androidx.compose.runtime.mutableFloatStateOf(GhostTravel.TOTAL_MS.toFloat()) }
     var started by remember { mutableStateOf(false) }
 
     LaunchedEffect(trip?.id) {
         if (trip == null) return@LaunchedEffect
         if (!still) {
             started = true
-            clock.snapTo(0f)
+            clock.floatValue = 0f
             // The others shift along when the last leg starts, so the gap is open when the ghost slips in.
             val flipAt = GhostTravel.flipAt(trip.peeks)
             val flip = launch { kotlinx.coroutines.delay(flipAt.toLong()); onFlip() }
-            clock.animateTo(GhostTravel.MS.toFloat(), tween(GhostTravel.MS, easing = LinearEasing))
+            // One frame loop that runs only during the flight. It also tells the neighbours where the ghost is.
+            try {
+                val t0 = androidx.compose.runtime.withFrameNanos { it }
+                while (true) {
+                    val t = ((androidx.compose.runtime.withFrameNanos { it } - t0) / 1_000_000L).toInt().coerceAtMost(GhostTravel.TOTAL_MS)
+                    clock.floatValue = t.toFloat()
+                    val pose = GhostTravel.pose(trip.path, t, trip.cols)
+                    field?.set(page, pose.x, pose.y)
+                    if (t >= GhostTravel.TOTAL_MS) break
+                }
+            } finally { field?.clear() }
             flip.join()
             started = false
         } else {
@@ -93,7 +107,7 @@ fun HauntedTile(
         onRan()
     }
     val running = trip != null && !still
-    val ms = if (running) (if (started) clock.value.toInt() else 0) else GhostTravel.MS
+    val ms = if (running) (if (started) clock.floatValue.toInt() else 0) else GhostTravel.MS
     val g = if (!avatar) 0f else if (running) GhostTravel.morph(ms, trip.fresh) else 1f
 
     // Tapping answers with a small hop, so a tap is always seen (also in All apps). Nothing travels.
@@ -126,10 +140,11 @@ fun HauntedTile(
                 Modifier
                     .graphicsLayer {
                         if (trip != null && running) {
-                            val (cx, cy) = GhostTravel.at(trip.path, ms)
-                            translationX = (cx - slotCol) * trip.cellW.toPx(); translationY = (cy - slotRow) * trip.cellH.toPx()
+                            val po = GhostTravel.pose(trip.path, ms, trip.cols)
+                            translationX = (po.x - slotCol) * trip.cellW.toPx(); translationY = (po.y + po.bobCells - slotRow) * trip.cellH.toPx()
+                            rotationZ = po.bankDeg; scaleX = po.scaleX; scaleY = po.scaleY
                         }
-                        scaleX = bump.value; scaleY = bump.value; alpha = dim.value
+                        scaleX = scaleX * bump.value; scaleY = scaleY * bump.value; alpha = dim.value
                     }
                     .size(PlateSize)
                     .background(Surface2.copy(alpha = 1f - g), RoundedCornerShape(PlateRadius))
@@ -145,6 +160,31 @@ fun HauntedTile(
     }
 }
 
+
+/** Where the flying ghost is (page cells), read by the other icons so they step aside. Page -1 means nobody is flying. */
+class GhostField {
+    var page by mutableIntStateOf(-1); private set
+    var x by mutableFloatStateOf(0f); private set
+    var y by mutableFloatStateOf(0f); private set
+    fun set(p: Int, gx: Float, gy: Float) { page = p; x = gx; y = gy }
+    fun clear() { page = -1 }
+}
+
+/** Steps this icon aside, with a spring, while the ghost is close, and settles back to rest after. Visual only. */
+@Composable
+fun Modifier.ghostNudge(field: GhostField, page: Int, col: Int, row: Int, cellW: Dp, cellH: Dp): Modifier {
+    val nx = remember { Animatable(0f) }
+    val ny = remember { Animatable(0f) }
+    LaunchedEffect(page, col, row, cellW, cellH) {
+        androidx.compose.runtime.snapshotFlow {
+            if (field.page == page) com.ajstudio.pomodecklauncher.home.GhostNudge.vector((col - field.x) * cellW.value, (row - field.y) * cellH.value) else 0f to 0f
+        }.distinctUntilChanged().collectLatest { (vx, vy) ->
+            val spec = spring<Float>(dampingRatio = 0.8f, stiffness = Spring.StiffnessMedium)
+            kotlinx.coroutines.coroutineScope { launch { nx.animateTo(vx, spec) }; launch { ny.animateTo(vy, spec) } }
+        }
+    }
+    return this.graphicsLayer { translationX = nx.value * density; translationY = ny.value * density }
+}
 
 /** Words Pomo says about haunting. */
 object HauntCopy {

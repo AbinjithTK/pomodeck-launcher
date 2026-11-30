@@ -22,8 +22,35 @@ object GhostTravel {
     /** 0 while it is the icon, 1 once it is the ghost. Without [fresh] it is already the ghost. */
     fun morph(t: Int, fresh: Boolean): Float = if (!fresh) 1f else smooth(t.toFloat() / (MS * TURN_END))
 
-    /** Absolute cell position (col, row) at [t] ms along [path] (start, peeks, end). At or after [MS] it is the end. */
-    fun at(path: List<Pair<Int, Int>>, t: Int): Pair<Float, Float> {
+    /** The ghost settles for this long after it arrives (a small squash), so the clock runs to [TOTAL_MS]. */
+    const val LAND_MS = 200
+    const val TOTAL_MS = MS + LAND_MS
+    private const val BULGE = 0.28f
+    private const val BANK_MAX = 12f
+    private const val BOB_CELLS = 0.045f
+
+    /** How the ghost is drawn at a time: position, bank (degrees, leans into travel), bob (cells, only while flying), landing squash. */
+    data class Pose(val x: Float, val y: Float, val bankDeg: Float, val bobCells: Float, val scaleX: Float, val scaleY: Float)
+
+    fun pose(path: List<Pair<Int, Int>>, t: Int, cols: Int = Int.MAX_VALUE): Pose {
+        val (x, y) = at(path, t, cols)
+        val a = at(path, t - 20, cols); val b = at(path, t + 20, cols)
+        val vx = b.first - a.first
+        val speed = kotlin.math.sqrt(vx * vx + (b.second - a.second) * (b.second - a.second))
+        val fly = (speed / 0.08f).coerceIn(0f, 1f)
+        val bank = (vx * 40f).coerceIn(-BANK_MAX, BANK_MAX)
+        val bob = kotlin.math.sin(t / 95.0).toFloat() * BOB_CELLS * fly
+        val u = ((t - MS).toFloat() / LAND_MS).coerceIn(0f, 1f)
+        val squash = if (t < MS) 0f else kotlin.math.sin(Math.PI * u).toFloat() * 0.1f
+        return Pose(x, y, bank, bob, 1f + squash * 0.8f, 1f - squash)
+    }
+
+    /**
+     * Absolute cell position (col, row) at [t] ms along [path] (start, peeks, end). Each leg is a gentle arc (sideways
+     * bulge, zero at both ends, side alternates per leg) eased in and out. At or after [MS] it is the end.
+     * [cols] keeps the arc inside the page's columns.
+     */
+    fun at(path: List<Pair<Int, Int>>, t: Int, cols: Int = Int.MAX_VALUE): Pair<Float, Float> {
         val end = path.last()
         if (path.size < 2 || t >= MS) return end.first.toFloat() to end.second.toFloat()
         val leg = legMs(path.size - 2)
@@ -32,7 +59,13 @@ object GhostTravel {
             if (rest < leg) {
                 val p = smooth(rest.toFloat() / leg)
                 val a = path[k]; val b = path[k + 1]
-                return (a.first + (b.first - a.first) * p) to (a.second + (b.second - a.second) * p)
+                val dx = (b.first - a.first).toFloat(); val dy = (b.second - a.second).toFloat()
+                val len = kotlin.math.sqrt(dx * dx + dy * dy)
+                val arc = if (len == 0f) 0f else BULGE * kotlin.math.sin(Math.PI * p).toFloat() * (if (k % 2 == 0) 1f else -1f)
+                // arc is a fraction of the leg length, applied along the leg's perpendicular
+                val x = a.first + dx * p - dy * arc
+                val y = a.second + dy * p + dx * arc
+                return x.coerceIn(0f, (cols - 1).coerceAtLeast(0).toFloat()) to y.coerceAtLeast(0f)
             }
             rest -= leg
             if (k < path.size - 2) {
