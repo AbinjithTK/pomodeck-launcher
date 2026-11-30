@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -58,6 +59,7 @@ import com.ajstudio.pomodecklauncher.domain.IconStyle
 import com.ajstudio.pomodecklauncher.domain.LookPrefs
 import com.ajstudio.pomodecklauncher.domain.MemRow
 import com.ajstudio.pomodecklauncher.domain.CloudSummary
+import com.ajstudio.pomodecklauncher.domain.NotifCopy
 import com.ajstudio.pomodecklauncher.domain.PrivacyCopy
 import com.ajstudio.pomodecklauncher.domain.VoiceCopy
 import com.ajstudio.pomodecklauncher.domain.Side
@@ -74,7 +76,7 @@ private enum class DeckTab(val label: String, val title: String) {
 
 /** The Deck: one calm page at a time. Back closes it. */
 @Composable
-fun DeckScreen(vm: HomeViewModel, limits: LimitsViewModel, onOpenInsight: () -> Unit, onClose: () -> Unit) {
+fun DeckScreen(vm: HomeViewModel, limits: LimitsViewModel, digest: DigestViewModel, onOpenInsight: () -> Unit, onClose: () -> Unit) {
     val state by vm.state.collectAsStateWithLifecycle()
     val deck by vm.deck.collectAsStateWithLifecycle()
     var tab by remember { mutableStateOf(DeckTab.HELPERS) }
@@ -92,7 +94,7 @@ fun DeckScreen(vm: HomeViewModel, limits: LimitsViewModel, onOpenInsight: () -> 
                 modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 16.dp))
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when (tab) {
-                    DeckTab.HELPERS -> HelpersPage(deck, state.all, vm, limits, onOpenInsight)
+                    DeckTab.HELPERS -> HelpersPage(deck, state.all, vm, limits, digest, onOpenInsight)
                     DeckTab.LOOK -> LookPage(state.look, state.haunted.size, state.all.filter { it.key in state.hidden }, deck.isHome, vm)
                     DeckTab.MEMORY -> MemoryPage(deck, vm)
                     DeckTab.PRIVACY -> PrivacyPage(deck, vm)
@@ -191,7 +193,7 @@ private fun Rule() = Box(Modifier.fillMaxWidth().height(1.dp).background(Separat
 // --- Helpers ---
 
 @Composable
-private fun HelpersPage(deck: DeckState, apps: List<AppEntry>, vm: HomeViewModel, limits: LimitsViewModel, onOpenInsight: () -> Unit) {
+private fun HelpersPage(deck: DeckState, apps: List<AppEntry>, vm: HomeViewModel, limits: LimitsViewModel, digest: DigestViewModel, onOpenInsight: () -> Unit) {
     var building by remember { mutableStateOf(false) }
     Page {
         if (building) {
@@ -217,6 +219,7 @@ private fun HelpersPage(deck: DeckState, apps: List<AppEntry>, vm: HomeViewModel
             Spacer(Modifier.height(16.dp))
             PillButton("New helper") { building = true }
             LimitsSection(limits, onOpenInsight)
+            NotifSection(digest, apps)
         }
     }
 }
@@ -407,9 +410,13 @@ private fun LookPage(look: LookPrefs, hauntedCount: Int, hidden: List<AppEntry>,
             }
             Rule()
             ValueRow("Halloween ghost style") { Toggle(look.halloween) { vm.setLook(look.copy(halloween = it)) } }
+            Rule()
+            ValueRow("Show clock") { Toggle(look.showClock) { vm.setLook(look.copy(showClock = it)) } }
+            Rule()
+            ValueRow("Show date") { Toggle(look.showDate) { vm.setLook(look.copy(showDate = it)) } }
         }
         Spacer(Modifier.height(8.dp))
-        Body("Ghost style makes faded apps drift and show an outline. Off keeps them plain.", TextMuted, 13)
+        Body("Ghost style makes faded apps drift and show an outline. Off keeps them plain. Hold the clock on home to hide it. With both off, your apps move up.", TextMuted, 13)
         Label("Haunting")
         Body(if (hauntedCount == 0) "Nothing is haunted right now." else "$hauntedCount haunted ${if (hauntedCount == 1) "app" else "apps"}. You can always open them with Open anyway.", TextMuted)
         Spacer(Modifier.height(12.dp))
@@ -616,6 +623,79 @@ private fun PrivacyPage(deck: DeckState, vm: HomeViewModel) {
                     PillButton("Delete", primary = false) { vm.deleteAll(); confirm = false }
                     PillButton("Keep it") { confirm = false }
                 }
+            }
+        }
+    }
+}
+
+// --- Notification note (opt in) ---
+
+@Composable
+private fun NotifSection(digest: DigestViewModel, apps: List<AppEntry>) {
+    val ui by digest.ui.collectAsStateWithLifecycle()
+    var primer by remember { mutableStateOf(false) }
+    var picking by remember { mutableStateOf(false) }
+    var saved by remember { mutableStateOf(0) }
+    androidx.compose.runtime.LaunchedEffect(Unit) { digest.refresh(apps) }
+    androidx.compose.runtime.LaunchedEffect(ui.view, ui.on, ui.selected) { saved = digest.savedCount() }
+    Label(NotifCopy.ROW_TITLE)
+    Card {
+        ValueRow(NotifCopy.ROW_TITLE) { Toggle(ui.on) { if (it) primer = true else digest.setOn(false, apps) } }
+        Body(when { !ui.on -> NotifCopy.ROW_OFF; !ui.access -> NotifCopy.ROW_WAITING; else -> NotifCopy.ROW_ON }, TextMuted, 13)
+        if (ui.on && !ui.access) { Spacer(Modifier.height(10.dp)); PillButton(NotifCopy.OPEN_SETTINGS) { digest.openAccessSettings() } }
+        if (ui.on) {
+            Spacer(Modifier.height(10.dp)); Rule()
+            ValueRow(NotifCopy.APPS_TITLE, onClick = { picking = true }) { Text(NotifCopy.CHOOSE, fontFamily = Mono, fontSize = 12.sp, color = Green) }
+            val names = apps.filter { it.component.packageName in ui.selected }.map { it.label }.sorted()
+            Body(if (names.isEmpty()) NotifCopy.APPS_NONE else names.joinToString(", "), TextMuted, 13)
+            Spacer(Modifier.height(10.dp)); Rule()
+            ValueRow("$saved saved on this phone, kept 48 hours") { PillButton(NotifCopy.DELETE, primary = false) { digest.deleteSaved(apps) } }
+            Body(NotifCopy.SEEN_NOTE, TextMuted, 12)
+        }
+    }
+    if (primer) {
+        Dialog(onDismissRequest = { primer = false }) {
+            Column(Modifier.fillMaxWidth().background(Surface1, RoundedCornerShape(24.dp)).padding(20.dp)) {
+                Text(NotifCopy.PRIMER_TITLE, fontFamily = Serif, fontSize = 26.sp, lineHeight = 30.sp, color = TextMain)
+                Spacer(Modifier.height(10.dp))
+                Body(NotifCopy.PRIMER_BODY, TextMuted, 14)
+                Spacer(Modifier.height(18.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    PillButton(NotifCopy.PRIMER_NO, primary = false) { primer = false }
+                    PillButton(NotifCopy.PRIMER_YES) {
+                        primer = false
+                        digest.setOn(true, apps)
+                        if (!ui.access) digest.openAccessSettings()
+                    }
+                }
+            }
+        }
+    }
+    if (picking) {
+        var chosen by remember { mutableStateOf(ui.selected) }
+        val sorted = remember(apps) { apps.sortedBy { it.label.lowercase() } }
+        val byPkg = remember(apps) { apps.associateBy { it.component.packageName } }
+        val suggested = ui.suggest.mapNotNull { byPkg[it] }
+        Dialog(onDismissRequest = { picking = false }) {
+            Column(Modifier.fillMaxWidth().background(Surface1, RoundedCornerShape(24.dp)).padding(20.dp)) {
+                Text(NotifCopy.APPS_TITLE, fontFamily = Serif, fontSize = 26.sp, color = TextMain)
+                Spacer(Modifier.height(8.dp))
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
+                    if (suggested.isNotEmpty()) {
+                        item { Label(NotifCopy.APPS_SUGGEST) }
+                        items(suggested, key = { "s" + it.key }) { a ->
+                            val pkg = a.component.packageName
+                            ValueRow(a.label) { Toggle(pkg in chosen) { on -> chosen = if (on) chosen + pkg else chosen - pkg } }
+                        }
+                    }
+                    item { Label(NotifCopy.APPS_ALL) }
+                    items(sorted, key = { it.key }) { a ->
+                        val pkg = a.component.packageName
+                        ValueRow(a.label) { Toggle(pkg in chosen) { on -> chosen = if (on) chosen + pkg else chosen - pkg } }
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                PillButton(NotifCopy.APPS_DONE) { digest.setApps(chosen, apps); picking = false }
             }
         }
     }

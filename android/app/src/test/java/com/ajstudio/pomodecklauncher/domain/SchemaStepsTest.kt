@@ -52,13 +52,13 @@ class SchemaStepsTest {
         assertFalse("docs columns wait for the docs reader", sql.joinToString().contains("docs_"))
     }
 
-    @Test fun `every older version reaches v9 through the same steps in order, and fresh equals the full chain`() {
-        val chain = (1..8).flatMap { Schema.upgrade(it, it + 1) }
+    @Test fun `every older version reaches v10 through the same steps in order, and fresh equals the full chain`() {
+        val chain = (1..9).flatMap { Schema.upgrade(it, it + 1) }
         assertEquals(chain, Schema.fresh())
-        for (old in 1..8) assertEquals(Schema.upgrade(old, 9), Schema.upgrade(old, 8) + Schema.upgrade(maxOf(old, 8), 9))
-        // a database already at v8 runs only the v9 step, never the earlier creates again
-        assertEquals(Schema.upgrade(8, 9), Schema.upgrade(8))
-        assertTrue(Schema.upgrade(9).isEmpty())
+        for (old in 1..9) assertEquals(Schema.upgrade(old, 10), Schema.upgrade(old, 9) + Schema.upgrade(maxOf(old, 9), 10))
+        // a database already at v9 runs only the v10 step, never the earlier creates again
+        assertEquals(Schema.upgrade(9, 10), Schema.upgrade(9))
+        assertTrue(Schema.upgrade(10).isEmpty())
     }
 
     @Test fun `every table the upgrades create for the person is cleared by Delete everything`() {
@@ -71,6 +71,6 @@ class SchemaStepsTest {
         assertTrue(Schema.fresh().joinToString().contains("widget_row"))
         assertTrue(Schema.upgrade(8, 8).isEmpty())
         assertTrue(Schema.upgrade(5, 6).none { it.contains("widget") })
-        assertEquals(9, Schema.VERSION)
+        assertEquals(10, Schema.VERSION)
     }
 }

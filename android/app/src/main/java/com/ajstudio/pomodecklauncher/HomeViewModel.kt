@@ -269,6 +269,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             SayAction.SectionsUndo -> { dismiss(); setLook(com.ajstudio.pomodecklauncher.domain.Sections.undoIntro(_state.value.look)) }
             is SayAction.MoveSection -> showSectionChoices(a.pkg)
             is SayAction.MoveTo -> { dismiss(); moveToSection(a.pkg, a.section) }
+            SayAction.ShowClock -> { dismiss(); setLook(_state.value.look.copy(showClock = true)) }
             is SayAction.AddHome -> { dismiss(); app(a.pkg)?.let { addToHome(it) } }
             is SayAction.RemoveHome -> { dismiss(); app(a.pkg)?.let { removeFromHome(it) } }
             SayAction.ApplyLayout -> applyLayout()
@@ -595,6 +596,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         val t = text.trim()
         if (t.isEmpty()) return
         _state.value = _state.value.copy(askOpen = false)
+        if (digestText != null && com.ajstudio.pomodecklauncher.domain.NotifCopy.asksForDigest(t) && store.meta(com.ajstudio.pomodecklauncher.domain.NotifRules.KEY_ON) == "1") { sayDigest(); return }
         LocalParser.parse(t, _state.value.all)?.let { p ->
             plan = p
             val words = if (p.detail.isBlank()) p.title else "${p.title}. ${p.detail}"
@@ -623,6 +625,28 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                     mood = if (reply.device == com.ajstudio.pomodecklauncher.ai.OnDevice.Downloading || reply.device == com.ajstudio.pomodecklauncher.ai.OnDevice.Busy) Mood.CALM else Mood.CONCERNED)
             }
         }
+    }
+
+    /** Set by the activity: the notification note as plain words, written on the phone. Null until it is wired. */
+    var digestText: (suspend (List<AppEntry>) -> String)? = null
+
+    /** Pomo tells the person what came in. The text comes from the on-phone digest and never touches the cloud. */
+    fun sayDigest() {
+        val make = digestText ?: return
+        say(THINKING, Kind.REPLY, mood = Mood.TALK)
+        viewModelScope.launch {
+            val words = make(_state.value.all)
+            say(words, Kind.REPLY, listOf(SayButton("Thanks", SayAction.Dismiss)), mood = Mood.CALM, ttlMs = 30_000)
+        }
+    }
+
+    /** The clock was long-pressed. It is hidden, and the bubble offers Undo for a few seconds. */
+    fun hideClock(clock: Boolean = true) {
+        val look = _state.value.look
+        if (clock) setLook(look.copy(showClock = false)) else setLook(look.copy(showDate = false))
+        if (clock) say(com.ajstudio.pomodecklauncher.domain.ClockBlock.HIDE_LINE, Kind.REACTION,
+            listOf(SayButton(com.ajstudio.pomodecklauncher.domain.ClockBlock.UNDO, SayAction.ShowClock, primary = true), SayButton("OK", SayAction.Dismiss)),
+            mood = Mood.CALM, ttlMs = UNDO_LINE_MS)
     }
 
     /** The person tapped Send: this one question goes to the model with the goal text and nothing else. */

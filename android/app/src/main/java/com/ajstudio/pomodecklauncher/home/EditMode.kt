@@ -107,10 +107,10 @@ val DockSlotW = 64.dp
 val DockSlotH = 88.dp
 
 /** How many icons fit on the first page (with the clock) and on later pages. Same in both modes, so entering edit mode moves nothing. */
-fun homeCaps(maxHeight: Dp, cols: Int): Reorder.Caps {
+fun homeCaps(maxHeight: Dp, cols: Int, clock: Dp = ClockHeight): Reorder.Caps {
     val h = maxHeight - HomeReserve
     val rows = (h / HomeCell).toInt().coerceAtLeast(1)
-    val firstRows = ((h - ClockHeight) / HomeCell).toInt().coerceAtLeast(1)
+    val firstRows = ((h - clock) / HomeCell).toInt().coerceAtLeast(1)
     return Reorder.Caps(firstRows * cols, rows * cols)
 }
 
@@ -120,9 +120,10 @@ fun sectionsOn(look: com.ajstudio.pomodecklauncher.domain.LookPrefs, favMode: Bo
 
 /** Same as [homeCaps], but in Sections page one holds the Deck's number of apps, cut to the sections that fit. */
 fun homeCaps(maxHeight: Dp, cols: Int, look: com.ajstudio.pomodecklauncher.domain.LookPrefs, favMode: Boolean): Reorder.Caps {
-    val base = homeCaps(maxHeight, cols)
+    val clock = com.ajstudio.pomodecklauncher.domain.ClockBlock.heightDp(look.showClock, look.showDate).dp
+    val base = homeCaps(maxHeight, cols, clock)
     if (!sectionsOn(look, favMode)) return base
-    val avail = (maxHeight - HomeReserve - ClockHeight).value
+    val avail = (maxHeight - HomeReserve - clock).value
     val fit = com.ajstudio.pomodecklauncher.domain.Sections.fitting(avail, SectionHeaderH.value, HomeCell.value, SectionGap.value, SectionFooterH.value)
     return base.copy(first = com.ajstudio.pomodecklauncher.domain.Sections.cap(look.sectionCap, fit))
 }
@@ -242,6 +243,7 @@ fun EditHome(
     val dockRects = remember { HashMap<Int, Rect>() }
     val chipRects = remember { HashMap<String, Rect>() }
     val cols = state.look.columns
+    val clockH = com.ajstudio.pomodecklauncher.domain.ClockBlock.heightDp(state.look.showClock, state.look.showDate).dp
     val sectionsMode = sectionsOn(state.look, state.favMode)
     val caps = remember(pagerRect, cols, state.look, state.favMode) { homeCaps(with(density) { pagerRect.height.toDp() }, cols, state.look, state.favMode) }
     val pagesNow = Reorder.pages(grid, caps)
@@ -274,12 +276,12 @@ fun EditHome(
         val hPad = with(density) { 16.dp.toPx() }
         if (page == 0 && sectionsMode) {
             val cw = (r.width - 2 * hPad) / com.ajstudio.pomodecklauncher.domain.Sections.ROW
-            val sl = com.ajstudio.pomodecklauncher.domain.Sections.slotAt(secsRef, p.x - r.left - hPad, p.y - r.top - with(density) { ClockHeight.toPx() }, cw,
+            val sl = com.ajstudio.pomodecklauncher.domain.Sections.slotAt(secsRef, p.x - r.left - hPad, p.y - r.top - with(density) { clockH.toPx() }, cw,
                 with(density) { SectionHeaderH.toPx() }, with(density) { HomeCell.toPx() }, with(density) { SectionGap.toPx() }, strict) ?: return null
             return 0 to sl
         }
         val cellW = (r.width - 2 * hPad) / cols
-        val top = if (page == 0) with(density) { ClockHeight.toPx() } else 0f
+        val top = if (page == 0) with(density) { clockH.toPx() } else 0f
         val rows = if (page == 0) capsNow.first / cols else capsNow.rest / cols
         val s = Reorder.slotAt(p.x - r.left - hPad, p.y - r.top, cols, cellW, with(density) { HomeCell.toPx() }, top, rows) ?: return null
         return page to s
@@ -329,11 +331,11 @@ fun EditHome(
         val hPad = with(density) { 16.dp.toPx() }
         if (pageNow == 0 && sectionsMode) com.ajstudio.pomodecklauncher.domain.Sections.placeOf(secsRef, s)?.let { (k, c) ->
             val cw = (r.width - 2 * hPad) / com.ajstudio.pomodecklauncher.domain.Sections.ROW
-            val rowTop = with(density) { (ClockHeight + (SectionHeaderH + HomeCell + SectionGap) * k + SectionHeaderH).toPx() }
+            val rowTop = with(density) { (clockH + (SectionHeaderH + HomeCell + SectionGap) * k + SectionHeaderH).toPx() }
             return Offset(r.left + hPad + cw * c + cw / 2, r.top + rowTop + drop)
         }
         val cellW = (r.width - 2 * hPad) / cols
-        val top = if (pageNow == 0) with(density) { ClockHeight.toPx() } else 0f
+        val top = if (pageNow == 0) with(density) { clockH.toPx() } else 0f
         return Offset(r.left + hPad + cellW * (s % cols) + cellW / 2, r.top + top + with(density) { HomeCell.toPx() } * (s / cols) + drop)
     }
 
@@ -438,8 +440,8 @@ fun EditHome(
                   if (page >= pagesNow.size) extraPage(page - pagesNow.size) else {
                     val items = pagesNow.getOrElse(page) { emptyList() }
                     Box(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-                        if (page == 0) Clock()
-                        val top = if (page == 0) ClockHeight else 0.dp
+                        if (page == 0) Clock(state.look)
+                        val top = if (page == 0) clockH else 0.dp
                         val secs = if (page == 0 && sectionsMode) secsNow else null
                         val cellP = if (secs != null) sectionCellW else cellW
                         val stride = SectionHeaderH + HomeCell + SectionGap
