@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import com.ajstudio.pomodecklauncher.widget.BuildCopy
 import com.ajstudio.pomodecklauncher.widget.BuildFail
 import com.ajstudio.pomodecklauncher.widget.WState
+import com.ajstudio.pomodecklauncher.widget.WidgetPlace
 import com.ajstudio.pomodecklauncher.widget.WidgetRec
 import com.ajstudio.pomodecklauncher.widget.WidgetSpec
 import com.ajstudio.pomodecklauncher.widget.WidgetVersion
@@ -141,6 +142,11 @@ private fun Ready(wid: String, c: WidgetCardState, host: ChatWidgetHost) {
     val viewing = c.viewing != null
     var chips by remember(wid) { mutableStateOf(false) }
     var more by remember(wid) { mutableStateOf(false) }
+    val vm = WidgetsViewModel.current
+    val home = vm?.items?.firstOrNull { it.rec.id == wid }?.rec
+    var seenHome by remember(wid) { mutableStateOf(home != null) }
+    // The chat's own copy of the card is read again when the widget goes onto or off the home pages.
+    LaunchedEffect(wid, home != null) { if ((home != null) != seenHome) { seenHome = home != null; host.load(wid) } }
     Row(Modifier.fillMaxWidth().semantics { contentDescription = "Widget: ${rec.name}, version ${rec.rev}" }, verticalAlignment = Alignment.CenterVertically) {
         Text(rec.name, style = Body.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f), maxLines = 1)
         if (c.versions.isNotEmpty()) Pill("v${rec.rev}", "wc_versions", selected = chips) { chips = !chips }
@@ -172,9 +178,24 @@ private fun Ready(wid: String, c: WidgetCardState, host: ChatWidgetHost) {
     }
     if (!viewing) {
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Tokens.Space.S2)) {
-            if (rec.state == WidgetRec.DRAFT) Pill("Save", "wc_save", primary = true) { host.save(wid) } else Text("Saved", style = Small, modifier = Modifier.padding(Tokens.Space.S3))
+            if (home != null) Text("On home, widget page ${home.page + 1}", style = Small, modifier = Modifier.padding(Tokens.Space.S3).testTag("wc_onhome"))
+            else {
+                if (rec.state == WidgetRec.DRAFT) Pill("Save", "wc_save", primary = true) { host.save(wid) } else Text("Saved", style = Small, modifier = Modifier.padding(Tokens.Space.S3))
+                if (vm != null) Pill("Put on home", "wc_home", primary = rec.state != WidgetRec.DRAFT) { vm.putOnHome(wid) }
+            }
+            if (home != null && vm != null && vm.undos.lastOrNull()?.let { it.verb == "put" && it.id == wid } == true) Pill("Undo", "wc_undo_home") { vm.undoLast() }
             Pill(if (more) "Less" else "More", "wc_more") { more = !more }
         }
+        val offer = vm?.offer?.takeIf { it.wid == wid }
+        if (vm != null && offer != null) {
+            Text("There is no free spot for the full size.", style = Body, modifier = Modifier.testTag("wc_offer"))
+            if (offer.options.any { it.smaller }) Text(WidgetPlace.MAY_CUT, style = Small)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Tokens.Space.S2)) {
+                offer.options.forEachIndexed { i, o -> Pill(o.label, "wc_offer$i", primary = i == 0) { vm.putChoose(wid, o) } }
+                Pill("Not now", "wc_offer_no") { vm.putCancel() }
+            }
+        }
+        vm?.putNote?.takeIf { it.first == wid }?.let { Text(it.second, style = Body, modifier = Modifier.testTag("wc_putnote")) }
         if (more) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Tokens.Space.S2)) {
             Pill("Clear test entries", "wc_clear") { host.clearTest(wid); more = false }
             Pill("Remove", "wc_remove") { host.remove(wid) }

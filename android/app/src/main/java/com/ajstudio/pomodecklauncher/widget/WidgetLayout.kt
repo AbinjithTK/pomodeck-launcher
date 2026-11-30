@@ -5,7 +5,7 @@ import kotlin.math.max
 import kotlin.math.min
 
 /** Something to take back: a widget put back where it was before a move or a resize. */
-data class WidgetMove(val id: String, val name: String, val page: Int, val cells: Cells, val verb: String)
+data class WidgetMove(val id: String, val name: String, val page: Int, val cells: Cells, val verb: String, val prev: String = "")
 
 /**
  * Pure rules for placing, moving and resizing widgets on a widget page. Widgets sit on their own pages after
@@ -52,6 +52,7 @@ object WidgetLayout {
 
     /** The label the Undo button shows. */
     fun undoLabel(m: WidgetMove): String {
+        if (m.verb == "put") return "Undo put on home"
         val n = if (m.name.length > 18) m.name.take(17).trimEnd() + "..." else m.name
         return "Undo ${m.verb} $n"
     }

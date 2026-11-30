@@ -32,6 +32,7 @@ import com.ajstudio.pomodecklauncher.widget.WState
 import com.ajstudio.pomodecklauncher.widget.WidgetEngine
 import com.ajstudio.pomodecklauncher.widget.WidgetGrid
 import com.ajstudio.pomodecklauncher.widget.WidgetLayout
+import com.ajstudio.pomodecklauncher.widget.WidgetPlace
 import com.ajstudio.pomodecklauncher.widget.WidgetMove
 import com.ajstudio.pomodecklauncher.widget.WidgetRec
 import com.ajstudio.pomodecklauncher.widget.WidgetSpec
@@ -140,6 +141,7 @@ class WidgetsViewModel(app: Application) : AndroidViewModel(app) {
     private fun io(block: suspend () -> Unit) = viewModelScope.launch { lock.withLock { block() } }
 
     init {
+        current = this
         // While a build runs (it may be on another thread or in a job), look at it every couple of seconds. Nothing else is polled.
         viewModelScope.launch {
             while (true) {
@@ -436,6 +438,57 @@ class WidgetsViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // --- Put on home from a chat card (v1.6 C2a) ---
+
+    /** Choices shown on the chat card when the full size has no free spot. */
+    class PutOffer(val wid: String, val options: List<WidgetPlace.Option>)
+    var offer by mutableStateOf<PutOffer?>(null)
+    /** One plain line for the card of widget [first]: no room, the most for now. */
+    var putNote by mutableStateOf<Pair<String, String>?>(null)
+
+    /**
+     * "Put on home" on a chat card: the first widget page with a free spot of the widget's size. If there is none the card gets
+     * choices (a smaller size or a new widget page) and nothing is placed until one is picked. Apps never move to make room.
+     */
+    fun putOnHome(wid: String) {
+        offer = null; putNote = null
+        io {
+            if (!loaded) reload()
+            val rec = withContext(Dispatchers.IO) { store.widgets().firstOrNull { it.id == wid && it.deletedAt == 0L } } ?: return@io
+            if (rec.state != WidgetRec.DRAFT && rec.state != WidgetRec.SAVED) return@io
+            val spec = WidgetValidator.validate(rec.spec).spec ?: run { putNote = wid to "I could not read this widget."; return@io }
+            if (items.size + builds.size >= MAX_WIDGETS) { putNote = wid to WidgetPlace.TOO_MANY; return@io }
+            val taken = (0 until widgetPages).map { cellsOn(it) }
+            when (val p = WidgetPlace.plan(spec.w, spec.h, taken, rows, MAX_PAGES)) {
+                is WidgetPlace.Plan.Placed -> putAt(rec, p.page, p.cells)
+                is WidgetPlace.Plan.Offer -> offer = PutOffer(wid, p.options)
+                WidgetPlace.Plan.NoRoom -> putNote = wid to WidgetPlace.NO_ROOM
+            }
+        }
+    }
+
+    /** One of the card's choices was picked. The spot is checked again, because home may have changed since. */
+    fun putChoose(wid: String, o: WidgetPlace.Option) {
+        offer = null
+        io {
+            val rec = withContext(Dispatchers.IO) { store.widgets().firstOrNull { it.id == wid && it.deletedAt == 0L } } ?: return@io
+            if (rec.state != WidgetRec.DRAFT && rec.state != WidgetRec.SAVED) return@io
+            if (o.page >= MAX_PAGES || !WidgetGrid.fits(o.cells, cellsOn(o.page), rows)) { putNote = wid to "That spot is taken now. Try Put on home again."; return@io }
+            putAt(rec, o.page, o.cells)
+        }
+    }
+
+    fun putCancel() { offer = null; putNote = null }
+
+    private suspend fun putAt(rec: WidgetRec, page: Int, cells: Cells) {
+        withContext(Dispatchers.IO) { store.placeWidget(rec.id, page, cells, System.currentTimeMillis()) }
+        undos = WidgetLayout.push(undos, WidgetMove(rec.id, rec.name, page, cells, "put", prev = rec.state))
+        offer = null; putNote = null
+        settle = rec.id
+        reload()
+        say("Put on home.", "Undo" to { undoLast() })
+    }
+
     /** The first free spot for a size, across the pages that exist plus one more if there is room. */
     fun firstFree(w: Int, h: Int, rows: Int): Pair<Int, Cells>? {
         for (page in 0 until MAX_PAGES) {
@@ -519,6 +572,14 @@ class WidgetsViewModel(app: Application) : AndroidViewModel(app) {
     /** Takes back the newest change: a removal, a move or a resize. */
     fun undoLast() {
         val m = undos.lastOrNull() ?: return
+        if (m.verb == "put") {
+            undos = undos.dropLast(1)
+            io {
+                withContext(Dispatchers.IO) { store.widgets().firstOrNull { it.id == m.id }?.let { store.saveWidget(WidgetPlace.undoPut(it, m.prev)) } }
+                reload()
+            }
+            return
+        }
         // Something else may sit in the old place by now: use the nearest free spot of the same size, or keep the Undo and say so.
         val spot = WidgetLayout.nearestFit(m.cells, othersOn(m.page, m.id), rows)
         if (spot == null) { say("There is no room to put it back. Make room and try Undo again."); return }
@@ -555,7 +616,11 @@ class WidgetsViewModel(app: Application) : AndroidViewModel(app) {
         io { withContext(Dispatchers.IO) { store.saveWidget(rec.copy(name = n, updated = System.currentTimeMillis())) }; reload() }
     }
 
+    override fun onCleared() { if (current === this) current = null }
+
     companion object {
+        /** The home screen's widget model, so a chat card can ask it to place a widget. Null when the launcher is not running. */
+        @Volatile var current: WidgetsViewModel? = null
         const val MAX_WIDGETS = 12
         const val MAX_PAGES = 3
         const val UNDO_MS = 24L * 60 * 60 * 1000
