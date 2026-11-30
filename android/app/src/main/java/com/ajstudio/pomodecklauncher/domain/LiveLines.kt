@@ -11,6 +11,7 @@ enum class LineKind(
     val fact: Boolean, val cloud: CloudMode, val moment: String, val cloudMoment: String,
     val words: Int = 25, val outTokens: Int = 96, val cache: Boolean = false,
 ) {
+
     GREETING(false, CloudMode.ALWAYS, "the person just opened the home screen", "the person just opened the home screen", cache = true),
     CHECKIN(true, CloudMode.NEVER, "a gentle check-in about a pattern in how the phone was used", "", cache = true),
     INSIGHT(true, CloudMode.NEVER, "something Pomo noticed about how the phone is used", "", cache = true),
@@ -28,7 +29,10 @@ enum class LineKind(
     HAUNT_OPENED(false, CloudMode.FLAG, "the haunted app is opening after the third tap", "the haunted app is opening after the third tap"),
     HAUNT_GAVE_UP(false, CloudMode.FLAG, "the person tapped a haunted app and then walked away without opening it", "the person walked away from a haunted app without opening it"),
     HAUNT_ON(false, CloudMode.FLAG, "the person just turned haunting on for an app", "the person just turned haunting on for an app"),
-    HAUNT_OFF(false, CloudMode.FLAG, "the person just turned haunting off for an app", "the person just turned haunting off for an app"),
+    HAUNT_OFF(false, CloudMode.FLAG, "the person just turned haunting off for an app", "the person just turned haunting off for an app");
+
+    /** May carry the opt-in usage summary to the cloud: the usage kinds and the greeting. Haunt lines never do. */
+    val takesUsage get() = fact || this == GREETING
 }
 
 /** A prompt that may hold usage data. Only the on-phone call takes it. */
@@ -69,6 +73,18 @@ class CloudContext(val kind: LineKind, val partOfDay: String, val dayType: Strin
 
 object CloudPromptBuilder {
     val PLACEHOLDERS = setOf("{app}", "{min}")
+
+    /** The same prompt with the person's opt-in usage summary added. Only the usage kinds and the greeting take it. */
+    fun withUsage(c: CloudContext, u: CloudUsage): CloudPrompt {
+        require(c.kind.takesUsage) { "${c.kind} never takes a usage summary" }
+        val sb = StringBuilder(Persona.TEXT)
+        sb.append("\nIt is ${c.partOfDay}. ${c.dayType}.\n")
+        sb.append(c.goal.ifBlank { "The user has not set a goal." }).append('\n')
+        sb.append(u.text).append('\n')
+        sb.append("Moment: ${c.kind.cloudMoment.ifBlank { c.kind.moment }}.\n")
+        sb.append("Write ONE short sentence. Mention at most one number, exactly as given. Ask, never order. Text only.")
+        return CloudPrompt(sb.toString())
+    }
 
     fun build(c: CloudContext): CloudPrompt {
         require(c.kind.cloud != CloudMode.NEVER) { "${c.kind} has no cloud lane" }

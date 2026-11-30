@@ -1,5 +1,6 @@
 package com.ajstudio.pomodecklauncher.chat
 
+import com.ajstudio.pomodecklauncher.domain.CloudUsage
 import com.ajstudio.pomodecklauncher.domain.Persona
 
 /**
@@ -15,9 +16,11 @@ object ChatPrompts {
     fun context(previousUserLines: List<String>): List<String> =
         previousUserLines.map { it.replace('\n', ' ').trim().take(CONTEXT_CHARS) }.filter { it.isNotEmpty() }.takeLast(MAX_CONTEXT)
 
-    private fun body(message: String, previousUserLines: List<String>, goalText: String): String {
+    /** [usage] is the person's opt-in summary; null while the switch is off, which is the only way it stays out. */
+    private fun body(message: String, previousUserLines: List<String>, goalText: String, usage: CloudUsage? = null): String {
         val ctx = context(previousUserLines)
         return (if (goalText.isBlank()) "" else goalText.trim() + "\n") +
+            (if (usage == null) "" else usage.text + "\n") +
             (if (ctx.isEmpty()) "" else "Earlier the person typed:\n" + ctx.joinToString("\n") { "- $it" } + "\n") +
             "The person now typed: \"" + message.replace('\n', ' ').trim().take(MESSAGE_CHARS) + "\""
     }
@@ -30,13 +33,13 @@ object ChatPrompts {
             body(message, previousUserLines, goalText)
 
     /** Lane 3: the cloud picks a function call itself, so the prompt only needs the message and goal text. */
-    fun cloud(message: String, previousUserLines: List<String>, goalText: String): String =
+    fun cloud(message: String, previousUserLines: List<String>, goalText: String, usage: CloudUsage? = null): String =
         Persona.TEXT + "\nIf the request matches one of the functions, call it. Otherwise answer in at most 2 short sentences.\n" +
-            body(message, previousUserLines, goalText)
+            body(message, previousUserLines, goalText, usage)
 
     /** The side panel never opens a web search. When the cloud asks for one, the same message is asked again as plain text. */
-    fun cloudText(message: String, previousUserLines: List<String>, goalText: String): String =
-        Persona.TEXT + "\nAnswer in at most 2 short sentences.\n" + body(message, previousUserLines, goalText)
+    fun cloudText(message: String, previousUserLines: List<String>, goalText: String, usage: CloudUsage? = null): String =
+        Persona.TEXT + "\nAnswer in at most 2 short sentences.\n" + body(message, previousUserLines, goalText, usage)
 
     /** Tool names, descriptions and argument names sent as function declarations. Static text: no installed apps, no usage. */
     fun cloudDeclarations(registry: ToolRegistry): List<Triple<String, String, List<Param>>> =

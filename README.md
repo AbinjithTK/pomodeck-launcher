@@ -79,9 +79,10 @@ No phone in the project has Gemini Nano, so the green on-device chip was seen on
 
 ## Privacy
 
-- Usage data, notes, facts, chats and limits never leave the phone.
+- Usage data, notes, facts, chats and limits stay on the phone, with one exception you choose (next point).
+- The usage summary switch is off until you turn it on in Deck, Privacy, or say yes when Pomo offers it once. When it is on, and only on a phone with no on-device model, a short summary goes with a home line, a usage line or a question you send or a cloud chat message: today's total, a usual day, late night time, your top three apps, quick checks and pickups. Never raw events, minute-by-minute logs, notes or facts. "See what is sent" shows the exact text. Turning it off stops sending at once, and Delete everything turns it off.
 - Typed asks try the on-device model first. If the phone has none, Pomo asks "Send just this question?" and only Send sends that one question, plus goal text, to the cloud.
-- The cloud switch in a chat is per chat and starts off. With it on, each message you type and up to two of your earlier typed lines go to the cloud. Nothing from usage, your app list or limits goes in.
+- The cloud switch in a chat is per chat and starts off. With it on, each message you type and up to two of your earlier typed lines go to the cloud. Nothing from your app list or limits goes in, and usage goes only as the summary above, if you turned it on.
 - Goal text powers the home line. Working on cloud steps send goal and step wording.
 - Usage Access and notifications are opt-in, and each is asked once. Floating Pomo, Speak replies, Live voice and Quiet check-ins are off until you turn them on.
 - Live voice sends your voice to the cloud while it is on, and Pomo is told only who it is, never your usage, notes or goal. Quiet check-ins never send anything.

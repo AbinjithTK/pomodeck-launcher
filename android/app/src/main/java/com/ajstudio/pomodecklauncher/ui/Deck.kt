@@ -57,6 +57,7 @@ import com.ajstudio.pomodecklauncher.domain.Helpers
 import com.ajstudio.pomodecklauncher.domain.IconStyle
 import com.ajstudio.pomodecklauncher.domain.LookPrefs
 import com.ajstudio.pomodecklauncher.domain.MemRow
+import com.ajstudio.pomodecklauncher.domain.CloudSummary
 import com.ajstudio.pomodecklauncher.domain.PrivacyCopy
 import com.ajstudio.pomodecklauncher.domain.VoiceCopy
 import com.ajstudio.pomodecklauncher.domain.Side
@@ -515,6 +516,7 @@ private fun PomoSwitchesSection(deck: DeckState, vm: HomeViewModel) {
 private fun PrivacyPage(deck: DeckState, vm: HomeViewModel) {
     var confirm by remember { mutableStateOf(false) }
     var connections by remember { mutableStateOf(false) }
+    var seeSent by remember { mutableStateOf(false) }
     Page {
         Label("Stays on this phone")
         PrivacyCopy.onPhone.forEach { line ->
@@ -545,6 +547,16 @@ private fun PrivacyPage(deck: DeckState, vm: HomeViewModel) {
                 ValueRow(name) { Text(n.toString(), fontFamily = Mono, fontSize = 14.sp, color = TextMuted) }
             }
         }
+        Label("Usage summary")
+        Card {
+            ValueRow(CloudSummary.TITLE) { Toggle(deck.cloudSummary) { vm.setCloudSummary(it) } }
+            Body(if (deck.cloudSummary) CloudSummary.ON else CloudSummary.OFF, TextMuted, 13)
+            Spacer(Modifier.height(10.dp))
+            Rule()
+            ValueRow(CloudSummary.SEE, onClick = { seeSent = true }) {
+                Text("Open", fontFamily = Mono, fontSize = 12.sp, color = Green)
+            }
+        }
         Label("Usage access")
         Card {
             ValueRow(if (deck.usageAccess) "On. Used for ghost apps and your week." else "Off. Ghost apps and your week stay empty.", onClick = { vm.openUsageAccess() }) {
@@ -562,6 +574,22 @@ private fun PrivacyPage(deck: DeckState, vm: HomeViewModel) {
         PillButton("Delete everything on this phone", primary = false) { confirm = true }
     }
     if (connections) ConnectionsDialog { connections = false }
+    if (seeSent) {
+        val sent by androidx.compose.runtime.produceState<String?>(null) { value = vm.cloudSummaryPreview() }
+        Dialog(onDismissRequest = { seeSent = false }) {
+            Column(Modifier.fillMaxWidth().background(Surface1, RoundedCornerShape(24.dp)).padding(20.dp)) {
+                Text(CloudSummary.SEE, fontFamily = Serif, fontSize = 26.sp, color = TextMain)
+                Spacer(Modifier.height(10.dp))
+                Body(CloudSummary.SEE_NOTE, TextMuted, 13)
+                Spacer(Modifier.height(12.dp))
+                Box(Modifier.fillMaxWidth().background(Surface2, RoundedCornerShape(14.dp)).padding(14.dp)) {
+                    Text(sent ?: "...", fontFamily = Mono, fontSize = 12.sp, color = TextMain)
+                }
+                Spacer(Modifier.height(18.dp))
+                PillButton(CloudSummary.CLOSE) { seeSent = false }
+            }
+        }
+    }
     if (confirm) {
         Dialog(onDismissRequest = { confirm = false }) {
             Column(Modifier.fillMaxWidth().background(Surface1, RoundedCornerShape(24.dp)).padding(20.dp)) {

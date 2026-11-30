@@ -260,8 +260,14 @@ fun HomeScreen(
                                     val running = hop != null
                                     val target = with(density) { IntOffset((hopCell * (i % cols)).roundToPx(), (top + cell * (i / cols)).roundToPx()) }
                                     val at by animateIntOffsetAsState(target, if (still || running) snap() else if (state.hop != null) tween(450, easing = androidx.compose.animation.core.FastOutSlowInEasing) else spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessLow), label = "slot")
+                                    val nudge = rememberNudge()
+                                    // The name fades while the tile glides to a new slot or steps aside, so two names never print over each other.
+                                    val nameAlpha = {
+                                        val glide = kotlin.math.hypot((at.x - target.x).toFloat(), (at.y - target.y).toFloat()) / density.density
+                                        labelAlpha(glide + kotlin.math.hypot(nudge.x.value, nudge.y.value))
+                                    }
                                     // A ghost draws above the others, so its run shows over the neighbours.
-                                    Box(Modifier.offset { at }.size(hopCell, cell).zIndex(if (haunted) 1f else 0f).then(if (running) Modifier else Modifier.ghostNudge(ghostField, page, i % cols, i / cols, hopCell, cell)), contentAlignment = Alignment.TopCenter) {
+                                    Box(Modifier.offset { at }.size(hopCell, cell).zIndex(if (haunted) 1f else 0f).then(if (running) Modifier else Modifier.ghostNudge(nudge, ghostField, page, i % cols, i / cols, hopCell, cell)), contentAlignment = Alignment.TopCenter) {
                                         if (haunted) {
                                             val trip = hop?.let {
                                                 val stops = listOf(it.from) + it.peeks + it.to
@@ -270,11 +276,11 @@ fun HomeScreen(
                                             HauntedTile(app, avatar = true, original = state.look.icons == IconStyle.ORIGINAL, still = still,
                                                 onTap = { onTapHaunted(app) },
                                                 onLongPress = { onLongPress(app) }, trip = trip, slotCol = i % cols, slotRow = i / cols, field = ghostField, page = page,
-                                                onFlip = { hop?.let { h -> onHopFlip(h.id) } }, onRan = { hop?.let { h -> onHopDone(h.id) } })
+                                                onFlip = { hop?.let { h -> onHopFlip(h.id) } }, onRan = { hop?.let { h -> onHopDone(h.id) } }, nameAlpha = nameAlpha)
                                         } else {
                                             AppTile(app, showLabel = true, ghost = pkg in state.ghosts, still = still,
                                                 original = state.look.icons == IconStyle.ORIGINAL, halloween = state.look.halloween,
-                                                usage = state.usage[pkg], heavy = pkg in state.heavy,
+                                                usage = state.usage[pkg], heavy = pkg in state.heavy, nameAlpha = nameAlpha,
                                                 onLongClick = { tileLong(app, false) }) { onLaunch(app) }
                                         }
                                     }
@@ -387,6 +393,8 @@ internal fun AppTile(
     usage: Float? = null, heavy: Boolean = false,
     /** Wears a small ghost badge (edit mode, where haunted apps show in their real cell). */
     haunted: Boolean = false,
+    /** 1 at rest, 0 while the tile is displaced (a glide to a new slot or a step aside), so two names never overlap. */
+    nameAlpha: () -> Float = { 1f },
     onLongClick: (() -> Unit)? = null, onClick: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -441,7 +449,7 @@ internal fun AppTile(
         }
         if (showLabel) {
             Spacer(Modifier.height(if (usage != null && usage > 0.02f && morph == 0f) 1.dp else 6.dp))
-            TileLabel(app.label, Modifier.graphicsLayer { alpha = 1f - morph })
+            TileLabel(app.label, Modifier.graphicsLayer { alpha = (1f - morph) * nameAlpha() })
         }
     }
 }

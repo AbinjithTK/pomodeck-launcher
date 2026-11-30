@@ -7,6 +7,8 @@ import com.ajstudio.pomodecklauncher.data.Ghosts
 import com.ajstudio.pomodecklauncher.data.SqliteUsageStore
 import com.ajstudio.pomodecklauncher.data.UsageIngestor
 import com.ajstudio.pomodecklauncher.domain.CloudPrompt
+import com.ajstudio.pomodecklauncher.domain.CloudSummary
+import com.ajstudio.pomodecklauncher.domain.CloudUsage
 import com.ajstudio.pomodecklauncher.domain.DevicePrompt
 import com.ajstudio.pomodecklauncher.domain.DigestSnap
 import com.ajstudio.pomodecklauncher.domain.FactLines
@@ -76,6 +78,19 @@ object LiveAi {
     /** Every app name on the phone, for the "no made-up app" check. */
     private fun knownLabels(c: Context): Set<String> = built?.labels ?: runCatching { Apps.load(c).map { it.label }.toSet() }.getOrDefault(emptySet())
 
+    /** The summary for a chat or typed question that goes to the cloud. Null while the switch is off or without Usage access. */
+    suspend fun cloudUsage(c: Context): CloudUsage? = withContext(Dispatchers.IO) {
+        val store = SqliteUsageStore.get(c)
+        if (!CloudSummary.isOn(store::meta)) return@withContext null
+        CloudSummary.share(true, pages(c)?.let { UsageDigest.from(it) })
+    }
+
+    /** The exact text "See what is sent" shows. Built the same way as the real one, whatever the switch says. */
+    suspend fun cloudPreview(c: Context): String = withContext(Dispatchers.IO) { CloudSummary.preview(pages(c, fresh = true)?.let { UsageDigest.from(it) }) }
+
+    /** The switch changed: lines written under the old setting are not reused. */
+    fun switchChanged() { engine?.clearCache() }
+
     /** Clears what live lines kept: recent lines, the snapshot, today's counters and the cache. Called by "Delete everything". */
     fun forget(c: Context) {
         SqliteUsageStore.get(c).clearMeta("live.")
@@ -114,6 +129,8 @@ object LiveAi {
             cloudGoal = Recall.pick(store.all(), PartOfDay.of(hour), Route.CLOUD_POSSIBLE),
             tapWord = tapWord, allowedLabels = allowed, knownLabels = knownLabels(c), fills = fills, target = target, asked = asked,
             cloudAllowed = AiConfig.routing.allows(Job.LINE), valid = valid,
+            // Read from the switch on every call, so turning it off stops sending with the next request.
+            shareUsage = CloudSummary.share(CloudSummary.isOn(store::meta), digest),
             pomoName = store.meta(com.ajstudio.pomodecklauncher.domain.Onboarding.NAME).orEmpty(),
         )
         // A failure here means no line, never a crash: the buttons and numbers around it already work without it.

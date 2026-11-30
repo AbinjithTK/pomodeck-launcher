@@ -45,6 +45,9 @@ sealed class SayAction {
     object SendAsk : SayAction()
     object KeepAsk : SayAction()
     object SkipNotifications : SayAction()
+    /** Pomo's one-time offer of the usage summary switch: turn it on, or Not now. */
+    object CloudSummaryOn : SayAction()
+    object CloudSummaryNotNow : SayAction()
     /** The user agreed to, or skipped, an app step of a task. */
     data class TaskDo(val stepId: Long) : SayAction()
     data class TaskSkip(val stepId: Long) : SayAction()

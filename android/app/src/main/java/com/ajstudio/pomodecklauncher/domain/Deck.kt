@@ -71,7 +71,10 @@ object PrivacyCopy {
     )
     const val CLOUD = "Your goal text, when Pomo writes a line for the home screen. A typed question only when you tap Send on that one question. " +
         "In a chat with the cloud switch on, each message you type and up to two of your earlier typed lines go too. That switch is per chat and starts off. " +
-        "Working on steps send your goal and the step wording. Check-ins never send anything. Never your notes, your apps or your usage."
+        "Working on steps send your goal and the step wording. Check-ins never send anything. Never your notes or your app list. " +
+        "Your usage stays here unless you turn on the usage summary switch below. When it is on, and only on a phone with no on-device model, " +
+        "a short summary goes with a home line or an answer: today's total, a usual day, late night time, your top three apps, quick checks and pickups. " +
+        "Never raw events, never minute-by-minute logs. Turn it off and nothing more is sent. You can see the exact text first."
     /** Widgets, connections, keys and tool servers. Plain, and true to what the code does. */
     val widgetLines = listOf(
         "A widget idea goes to the cloud only after you tap Send on the sheet that shows the exact words. Your entries, keys and usage are not in it.",

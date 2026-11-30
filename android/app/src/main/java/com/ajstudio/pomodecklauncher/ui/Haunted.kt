@@ -63,6 +63,8 @@ fun HauntedTile(
     app: AppEntry, onTap: () -> HauntTracker.Result, onLongPress: () -> Unit, still: Boolean,
     avatar: Boolean = false, original: Boolean = false, trip: GhostTrip? = null, slotCol: Int = 0, slotRow: Int = 0,
     onFlip: () -> Unit = {}, onRan: () -> Unit = {}, field: GhostField? = null, page: Int = 0,
+    /** 1 at rest, 0 while the tile is displaced (see [labelAlpha]). */
+    nameAlpha: () -> Float = { 1f },
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -156,7 +158,7 @@ fun HauntedTile(
             }
         }
         Spacer(Modifier.height(6.dp))
-        TileLabel(app.label)
+        TileLabel(app.label, Modifier.graphicsLayer { alpha = nameAlpha() })
     }
 }
 
@@ -170,11 +172,21 @@ class GhostField {
     fun clear() { page = -1 }
 }
 
+/** How far a tile is pushed aside right now (dp), kept so its name can fade while it is away from rest. */
+class Nudge { val x = Animatable(0f); val y = Animatable(0f) }
+
+@Composable
+fun rememberNudge(): Nudge = remember { Nudge() }
+
+/** The tile's name stays only while the tile sits at rest, so two names never print over each other mid-flight. [movedDp] is how far it is from rest. */
+fun labelAlpha(movedDp: Float) = (1f - movedDp / LABEL_FADE_DP).coerceIn(0f, 1f)
+private const val LABEL_FADE_DP = 8f
+
 /** Steps this icon aside, with a spring, while the ghost is close, and settles back to rest after. Visual only. */
 @Composable
-fun Modifier.ghostNudge(field: GhostField, page: Int, col: Int, row: Int, cellW: Dp, cellH: Dp): Modifier {
-    val nx = remember { Animatable(0f) }
-    val ny = remember { Animatable(0f) }
+fun Modifier.ghostNudge(nudge: Nudge, field: GhostField, page: Int, col: Int, row: Int, cellW: Dp, cellH: Dp): Modifier {
+    val nx = nudge.x
+    val ny = nudge.y
     LaunchedEffect(page, col, row, cellW, cellH) {
         androidx.compose.runtime.snapshotFlow {
             if (field.page == page) com.ajstudio.pomodecklauncher.home.GhostNudge.vector((col - field.x) * cellW.value, (row - field.y) * cellH.value) else 0f to 0f

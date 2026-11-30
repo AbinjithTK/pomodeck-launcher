@@ -75,6 +75,8 @@ class LiveRequest(
     val pomoName: String = "",
     /** The routing setting for the line job (Remote Config). */
     val cloudAllowed: Boolean = true,
+    /** The person's opt-in usage summary. Null while the switch is off. It is the only usage that can reach the cloud lane. */
+    val shareUsage: CloudUsage? = null,
     /** False once the line is no longer wanted (the bubble was dismissed, home was left). */
     val valid: () -> Boolean = { true },
 )
@@ -126,7 +128,7 @@ class LiveEngine(
 
         val line = lock.withLock {
             if (!current()) return@withLock null
-            deviceLane(r, c, ::current) ?: if (r.kind.fact) fact(r) else cloudLane(r, c, ::current)
+            deviceLane(r, c, ::current) ?: if (r.kind.fact) (cloudLane(r, c, ::current) ?: fact(r)) else cloudLane(r, c, ::current)
         }
         if (line == null || !current()) return null
         if (line.lane != Lane.FACTS) remember(line.text)
@@ -145,15 +147,20 @@ class LiveEngine(
     }
 
     private suspend fun cloudLane(r: LiveRequest, c: LiveCfg, current: () -> Boolean): LiveLine? {
+        // The summary is taken only for kinds that may carry it, and only when the person's switch gave one.
+        val usage = r.shareUsage?.takeIf { r.kind.takesUsage }
         when (r.kind.cloud) {
-            CloudMode.NEVER -> return null
+            CloudMode.NEVER -> if (usage == null) return null
             CloudMode.FLAG -> if (!c.hauntCloud) return null
             CloudMode.ALWAYS -> {}
         }
         if (!r.cloudAllowed || count(Lane.CLOUD) >= c.cloudDailyCap) return null
-        val prompt = CloudPromptBuilder.build(CloudContext(r.kind, r.partOfDay, r.dayType, r.cloudGoal, r.tapWord))
+        val ctx = CloudContext(r.kind, r.partOfDay, r.dayType, r.cloudGoal, r.tapWord)
+        val prompt = if (usage != null) CloudPromptBuilder.withUsage(ctx, usage) else CloudPromptBuilder.build(ctx)
         val out = ask(c.cloudTimeoutMs, current) { model.cloud(prompt, r.kind.outTokens) }.also { bump(Lane.CLOUD) } ?: return null
-        val ok = LineChecks.accept(out, LineChecks.numbersIn(r.cloudGoal), emptySet(), r.knownLabels, CloudPromptBuilder.PLACEHOLDERS) ?: return null
+        // Numbers and app names in the reply must come from what was actually sent: the goal text and, if shared, the summary.
+        val numbers = LineChecks.numbersIn(r.cloudGoal) + (usage?.let { LineChecks.numbersIn(it.text) } ?: emptySet())
+        val ok = LineChecks.accept(out, numbers, usage?.labels ?: emptySet(), r.knownLabels, if (usage == null) CloudPromptBuilder.PLACEHOLDERS else emptySet()) ?: return null
         return LineChecks.fill(ok, r.fills)?.let { LiveLine(it, Lane.CLOUD) }
     }
 

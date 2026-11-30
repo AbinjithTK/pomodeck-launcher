@@ -37,6 +37,7 @@ import com.ajstudio.pomodecklauncher.domain.TaskStep
 import com.ajstudio.pomodecklauncher.domain.TaskTemplates
 import com.ajstudio.pomodecklauncher.domain.TaskPrompts
 import com.ajstudio.pomodecklauncher.domain.TaskText
+import com.ajstudio.pomodecklauncher.domain.CloudSummary
 import com.ajstudio.pomodecklauncher.domain.DeleteAll
 import com.ajstudio.pomodecklauncher.domain.Dodge
 import com.ajstudio.pomodecklauncher.domain.GhostMode
@@ -141,6 +142,8 @@ data class DeckState(
     val memory: List<MemGroup> = emptyList(),
     val counts: DataCounts = DataCounts(0, 0, 0, 0, 0, 0),
     val learn: Boolean = true,
+    /** The usage summary may go to the cloud with a line or an answer. Off until the person turns it on. */
+    val cloudSummary: Boolean = false,
     val usageAccess: Boolean = false,
     val tasks: List<TaskView> = emptyList(),
     /** "Show Pomo over other apps" is on. */
@@ -268,6 +271,11 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             SayAction.KeepAsk -> dismiss()
             SayAction.AskNotifications -> { dismiss(); askNotifications() }
             SayAction.SkipNotifications -> { store.setMeta(TaskNotifier.DECLINED, "1"); dismiss() }
+            SayAction.CloudSummaryOn -> {
+                dismiss(); setCloudSummary(true)
+                say(CloudSummary.TURNED_ON, Kind.REACTION, mood = Mood.HAPPY, ttlMs = 6_000)
+            }
+            SayAction.CloudSummaryNotNow -> { viewModelScope.launch(Dispatchers.IO) { store.setMeta(CloudSummary.OFFERED, "1") }; dismiss() }
             is SayAction.TaskDo -> { dismiss(); doStep(a.stepId, skip = false) }
             is SayAction.TaskSkip -> { dismiss(); doStep(a.stepId, skip = true) }
         }
@@ -462,6 +470,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         runTasks()
         runAgents() // AgentRunner throttles itself
         if (onboarding) return
+        offerCloudSummary()
         sayQueuedCheckin()
         if (now - lastLineAt < 30 * 60_000) return
         lastLineAt = now
@@ -607,7 +616,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         _state.value = _state.value.copy(asking = true)
         say(THINKING, Kind.REPLY, mood = Mood.TALK)
         viewModelScope.launch {
-            val reply = HybridAi.ask(Pomo.askPrompt(q, cloudMemory(q)))
+            val reply = HybridAi.ask(Pomo.askPrompt(q, cloudMemory(q), usage = LiveAi.cloudUsage(ctx)))
             _state.value = _state.value.copy(asking = false)
             say(reply.error ?: reply.text, Kind.REPLY, listOf(SayButton("Thanks", SayAction.Dismiss)),
                 mood = if (reply.error != null) Mood.CONCERNED else Mood.HAPPY, chip = reply.source.label())
@@ -1157,7 +1166,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             _deck.value = withContext(Dispatchers.IO) {
                 DeckState(
                     helpers = store.helpers(), memory = MemoryView.groups(store.all()), counts = DataCounts.of(store, store, store),
-                    learn = LearnSwitch.isOn(store::meta), usageAccess = Ghosts.hasAccess(ctx), tasks = taskViews(),
+                    learn = LearnSwitch.isOn(store::meta), cloudSummary = CloudSummary.isOn(store::meta), usageAccess = Ghosts.hasAccess(ctx), tasks = taskViews(),
                     overlay = OverlayState.isOn(store::meta),
                     checkins = com.ajstudio.pomodecklauncher.domain.CheckIn.isOn(store::meta),
                     speak = VoiceSwitch.speakOn(store::meta), live = voice?.active == true, liveNote = liveNote,
@@ -1231,6 +1240,31 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     fun setCheckins(on: Boolean) = deckWork {
         store.setMeta(com.ajstudio.pomodecklauncher.domain.CheckIn.KEY_ON, if (on) "1" else "0")
         if (!on) com.ajstudio.pomodecklauncher.data.CheckIns.clear(store)
+    }
+
+    /** The usage summary switch (Deck, Privacy). Off by default; turning it off stops sending with the next request. */
+    fun setCloudSummary(on: Boolean) = deckWork {
+        store.setMeta(CloudSummary.KEY, if (on) "1" else "0")
+        if (on) store.setMeta(CloudSummary.OFFERED, "1")
+        LiveAi.switchChanged()
+    }
+
+    /** The exact text "See what is sent" shows. */
+    suspend fun cloudSummaryPreview(): String = LiveAi.cloudPreview(ctx)
+
+    /** Pomo offers the switch at most twice, after the second visit to home, with a Not now that ends it. Nothing else is on screen first. */
+    private fun offerCloudSummary() {
+        if (homeVisits < 2) return
+        viewModelScope.launch {
+            if (speech.current(System.currentTimeMillis()) != null) return@launch
+            val ask = withContext(Dispatchers.IO) {
+                CloudSummary.shouldOffer(store::meta, Ghosts.hasAccess(ctx)).also { if (it) store.setMeta(CloudSummary.SHOWN, ((store.meta(CloudSummary.SHOWN)?.toIntOrNull() ?: 0) + 1).toString()) }
+            }
+            if (!ask) return@launch
+            say(CloudSummary.PRIMER, Kind.PROMPT,
+                listOf(SayButton(CloudSummary.PRIMER_YES, SayAction.CloudSummaryOn, primary = true), SayButton(CloudSummary.PRIMER_NO, SayAction.CloudSummaryNotNow)),
+                mood = Mood.CALM)
+        }
     }
 
     /** A line queued by a background check-in, said once the next time home is shown. */

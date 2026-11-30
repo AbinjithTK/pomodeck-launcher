@@ -205,19 +205,22 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         if (!reply.unavailable) return post(tid, "pomo", reply.error, Cards.chipOnly(LOCAL_CHIP))
         // No on-device model. Lane 3 only when this chat allows it; otherwise ask about this one question.
         if (_ui.value.cloudOn) return cloud(tid, text, prev)
-        post(tid, "pomo", Warm.ASK_CLOUD, Cards.consent(text, "Sends your message and your goal text to the cloud. Nothing else."))
+        post(tid, "pomo", Warm.ASK_CLOUD, Cards.consent(text, "Sends your message and your goal text to the cloud." +
+            (if (com.ajstudio.pomodecklauncher.domain.CloudSummary.isOn(store::meta)) com.ajstudio.pomodecklauncher.domain.CloudSummary.CONSENT_EXTRA else " Nothing else.")))
     }
 
     /** Lane 3: one cloud call. Message, up to two earlier typed lines and goal text only. */
     private suspend fun cloud(tid: Long, text: String, prev: List<String>) {
         val goal = withContext(Dispatchers.IO) { Recall.pick(store.all(), text, Route.CLOUD_POSSIBLE) }
-        val r = HybridAi.askCloudTool(ChatPrompts.cloud(text, prev, goal))
+        // The usage summary goes only when the person turned that switch on in Deck, Privacy.
+        val usage = com.ajstudio.pomodecklauncher.ai.LiveAi.cloudUsage(ctx)
+        val r = HybridAi.askCloudTool(ChatPrompts.cloud(text, prev, goal, usage))
         val chip = Source.CLOUD.chip()
         when {
             r.error != null -> post(tid, "pomo", r.error, Cards.chipOnly(LOCAL_CHIP))
             r.call != null && panelMode && r.call.tool == "search" -> {
                 // In the panel the person stays in the app underneath: answer here instead of opening a web search.
-                val a = HybridAi.askCloud(ChatPrompts.cloudText(text, prev, goal), Job.CHAT)
+                val a = HybridAi.askCloud(ChatPrompts.cloudText(text, prev, goal, usage), Job.CHAT)
                 post(tid, "pomo", a.error ?: a.text.take(400).ifBlank { HINT }, Cards.chipOnly(if (a.error == null) chip else LOCAL_CHIP))
             }
             r.call != null -> step(tid, r.call, chip)
