@@ -38,6 +38,8 @@ sealed class SayAction {
     object UndoLayout : SayAction()
     /** The first Sections line's Undo: the look goes back to Grid. */
     object SectionsUndo : SayAction()
+    /** "Not this one" on a For now app: out of the row for 7 days. */
+    data class MuteForNow(val pkg: String) : SayAction()
     data class MoveSection(val pkg: String) : SayAction()
     data class MoveTo(val pkg: String, val section: Int) : SayAction()
     data class AddHome(val pkg: String) : SayAction()

@@ -4,6 +4,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.AlertDialog
@@ -65,4 +67,25 @@ internal fun RenameSectionDialog(current: String, onSave: (String) -> Unit, onCa
         confirmButton = { TextButton({ onSave(text) }) { Text("Save", color = Green) } },
         dismissButton = { TextButton(onCancel) { Text("Cancel", color = TextMuted) } },
     )
+}
+
+/**
+ * The "For now" row: a small name and up to four apps Pomo expects you to want now, drawn with the same AppTile.
+ * It sits above the person's own sections and never takes their place. In edit mode it is shown but does not react.
+ */
+@Composable
+internal fun ForNowRow(
+    state: com.ajstudio.pomodecklauncher.HomeState, y: androidx.compose.ui.unit.Dp, cellW: androidx.compose.ui.unit.Dp, still: Boolean,
+    onLaunch: ((com.ajstudio.pomodecklauncher.data.AppEntry) -> Unit)?, onLongPress: ((com.ajstudio.pomodecklauncher.data.AppEntry) -> Unit)? = null,
+) {
+    val original = state.look.icons == com.ajstudio.pomodecklauncher.domain.IconStyle.ORIGINAL
+    SectionHeader("For now", Modifier.offset(y = y))
+    state.forNow.forEachIndexed { i, pick ->
+        val app = state.all.firstOrNull { it.component.packageName == pick.pkg } ?: return@forEachIndexed
+        Box(Modifier.offset(x = cellW * i, y = y + SectionHeaderH).size(cellW, com.ajstudio.pomodecklauncher.home.HomeCell), contentAlignment = Alignment.TopCenter) {
+            AppTile(app, showLabel = true, still = still, original = original, halloween = false,
+                usage = state.usage[pick.pkg], heavy = pick.pkg in state.heavy,
+                onLongClick = onLongPress?.let { f -> { f(app) } }) { onLaunch?.invoke(app) }
+        }
+    }
 }

@@ -118,10 +118,17 @@ fun sectionsOn(look: com.ajstudio.pomodecklauncher.domain.LookPrefs, favMode: Bo
     look.layout == com.ajstudio.pomodecklauncher.domain.HomeLayout.SECTIONS && favMode
 
 /** Same as [homeCaps], but in Sections page one holds the Deck's number of apps, cut to the sections that fit. */
-fun homeCaps(maxHeight: Dp, cols: Int, look: com.ajstudio.pomodecklauncher.domain.LookPrefs, favMode: Boolean): Reorder.Caps {
+/** Height of the For now row: a name and one row of apps, with the same gap as between sections. */
+val ForNowRowH = SectionHeaderH + HomeCell + SectionGap
+
+/** Whether the For now row shows: Sections is on, the Deck switch is on and there are enough confident picks. */
+fun forNowOn(look: com.ajstudio.pomodecklauncher.domain.LookPrefs, favMode: Boolean, picks: Int) =
+    sectionsOn(look, favMode) && look.suggest && picks >= com.ajstudio.pomodecklauncher.domain.Predict.MIN_SHOWN
+
+fun homeCaps(maxHeight: Dp, cols: Int, look: com.ajstudio.pomodecklauncher.domain.LookPrefs, favMode: Boolean, forNow: Boolean = false): Reorder.Caps {
     val base = homeCaps(maxHeight, cols)
     if (!sectionsOn(look, favMode)) return base
-    val avail = (maxHeight - HomeReserve - ClockHeight).value
+    val avail = (maxHeight - HomeReserve - ClockHeight - (if (forNow) ForNowRowH else 0.dp)).value
     val fit = com.ajstudio.pomodecklauncher.domain.Sections.fitting(avail, SectionHeaderH.value, HomeCell.value, SectionGap.value, SectionFooterH.value)
     return base.copy(first = com.ajstudio.pomodecklauncher.domain.Sections.cap(look.sectionCap, fit))
 }
@@ -242,7 +249,9 @@ fun EditHome(
     val chipRects = remember { HashMap<String, Rect>() }
     val cols = state.look.columns
     val sectionsMode = sectionsOn(state.look, state.favMode)
-    val caps = remember(pagerRect, cols, state.look, state.favMode) { homeCaps(with(density) { pagerRect.height.toDp() }, cols, state.look, state.favMode) }
+    val rowOn = forNowOn(state.look, state.favMode, state.forNow.size)
+    val rowExtra = if (rowOn) ForNowRowH else 0.dp
+    val caps = remember(pagerRect, cols, state.look, state.favMode, rowOn) { homeCaps(with(density) { pagerRect.height.toDp() }, cols, state.look, state.favMode, rowOn) }
     val pagesNow = Reorder.pages(grid, caps)
     // Sections on page one: saved sizes fitted to the apps in the list as it is being arranged.
     val secsNow = if (sectionsMode) com.ajstudio.pomodecklauncher.domain.Sections.fit(state.sections, minOf(caps.first, grid.size)) else emptyList()
@@ -273,7 +282,7 @@ fun EditHome(
         val hPad = with(density) { 16.dp.toPx() }
         if (page == 0 && sectionsMode) {
             val cw = (r.width - 2 * hPad) / com.ajstudio.pomodecklauncher.domain.Sections.ROW
-            val sl = com.ajstudio.pomodecklauncher.domain.Sections.slotAt(secsRef, p.x - r.left - hPad, p.y - r.top - with(density) { ClockHeight.toPx() }, cw,
+            val sl = com.ajstudio.pomodecklauncher.domain.Sections.slotAt(secsRef, p.x - r.left - hPad, p.y - r.top - with(density) { (ClockHeight + rowExtra).toPx() }, cw,
                 with(density) { SectionHeaderH.toPx() }, with(density) { HomeCell.toPx() }, with(density) { SectionGap.toPx() }, strict) ?: return null
             return 0 to sl
         }
@@ -328,7 +337,7 @@ fun EditHome(
         val hPad = with(density) { 16.dp.toPx() }
         if (pageNow == 0 && sectionsMode) com.ajstudio.pomodecklauncher.domain.Sections.placeOf(secsRef, s)?.let { (k, c) ->
             val cw = (r.width - 2 * hPad) / com.ajstudio.pomodecklauncher.domain.Sections.ROW
-            val rowTop = with(density) { (ClockHeight + (SectionHeaderH + HomeCell + SectionGap) * k + SectionHeaderH).toPx() }
+            val rowTop = with(density) { (ClockHeight + rowExtra + (SectionHeaderH + HomeCell + SectionGap) * k + SectionHeaderH).toPx() }
             return Offset(r.left + hPad + cw * c + cw / 2, r.top + rowTop + drop)
         }
         val cellW = (r.width - 2 * hPad) / cols
@@ -438,8 +447,9 @@ fun EditHome(
                     val items = pagesNow.getOrElse(page) { emptyList() }
                     Box(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
                         if (page == 0) Clock()
-                        val top = if (page == 0) ClockHeight else 0.dp
+                        val top = if (page == 0) ClockHeight + rowExtra else 0.dp
                         val secs = if (page == 0 && sectionsMode) secsNow else null
+                        if (page == 0 && rowOn) com.ajstudio.pomodecklauncher.ui.ForNowRow(state, ClockHeight, sectionCellW, still, null)
                         val cellP = if (secs != null) sectionCellW else cellW
                         val stride = SectionHeaderH + HomeCell + SectionGap
                         secs?.forEachIndexed { k, s -> com.ajstudio.pomodecklauncher.ui.SectionHeader(s.name, Modifier.offset(y = top + stride * k)) { renaming = k } }

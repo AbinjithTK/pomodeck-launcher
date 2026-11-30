@@ -108,6 +108,7 @@ fun HomeScreen(
     state: HomeState,
     onLaunch: (AppEntry) -> Unit,
     onLongPress: (AppEntry) -> Unit,
+    onForNowPress: (AppEntry) -> Unit = {},
     onTapHaunted: (AppEntry) -> HauntTracker.Result,
     onAction: (SayAction) -> Unit,
     onDismiss: () -> Unit,
@@ -220,7 +221,8 @@ fun HomeScreen(
                 // The first page also holds the clock, so it takes fewer rows.
                 val cell = HomeCell
                 val cols = state.look.columns
-                val caps = homeCaps(maxHeight, cols, state.look, state.favMode)
+                val rowOn = com.ajstudio.pomodecklauncher.home.forNowOn(state.look, state.favMode, state.forNow.size)
+                val caps = homeCaps(maxHeight, cols, state.look, state.favMode, rowOn)
                 val sectionsMode = com.ajstudio.pomodecklauncher.home.sectionsOn(state.look, state.favMode)
                 val hopCell = (maxWidth - 32.dp) / cols
                 val sectionCellW = (maxWidth - 32.dp) / com.ajstudio.pomodecklauncher.domain.Sections.ROW
@@ -249,7 +251,8 @@ fun HomeScreen(
                         if (page >= pages.size) WidgetPage(widgets, page - pages.size, false, still) else
                         Box(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
                             if (page == 0) Clock()
-                            val top = if (page == 0) ClockHeight else 0.dp
+                            val top = if (page == 0) ClockHeight + (if (rowOn) com.ajstudio.pomodecklauncher.home.ForNowRowH else 0.dp) else 0.dp
+                            if (page == 0 && rowOn) ForNowRow(state, ClockHeight, sectionCellW, still, onLaunch, onForNowPress)
                             val items = pages[page]
                             // Sections: page one is a few short rows with a small name above each. The saved order is untouched.
                             val secs = if (page == 0 && sectionsMode) com.ajstudio.pomodecklauncher.domain.Sections.fit(state.sections, items.size) else null

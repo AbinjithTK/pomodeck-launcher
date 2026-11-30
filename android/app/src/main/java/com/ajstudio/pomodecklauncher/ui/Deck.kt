@@ -376,6 +376,9 @@ private fun LookPage(look: LookPrefs, hauntedCount: Int, hidden: List<AppEntry>,
                         listOf(4, 6, 8, 10, 12).forEach { n -> Chip("$n", look.sectionCap == n) { vm.setLook(look.copy(sectionCap = n)) } }
                     }
                 }
+                Rule()
+                ValueRow("Suggest apps for now") { Toggle(look.suggest) { vm.setLook(look.copy(suggest = it)) } }
+                Body("A row called For now above your sections, from how you use your phone. It needs Usage access and stays on this phone.", TextMuted, 13)
             }
             Rule()
             ValueRow("Icon style") {

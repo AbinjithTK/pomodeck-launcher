@@ -215,6 +215,19 @@ private fun WeekPage(vm: UsageViewModel, p: PagesData, open: (String) -> Unit) {
 @Composable
 private fun PatternsPage(vm: UsageViewModel, p: PagesData) {
     ReadingCard(vm, "patterns", PageFacts.patterns(p))
+    // Your patterns: the top habits from the same sessions, with real numbers and no advice.
+    val habits = remember(p) { com.ajstudio.pomodecklauncher.domain.Predict.habits(p.sessions, System.currentTimeMillis(), p.zone, p.label) }
+    if (habits.isNotEmpty()) {
+        ULabel("Your patterns")
+        UCard {
+            habits.forEachIndexed { i, h ->
+                if (i > 0) Spacer(Modifier.height(12.dp))
+                Text(h.label, fontSize = 12.sp, color = TextMuted)
+                Text(h.value, fontSize = 15.sp, color = TextMain, fontWeight = FontWeight.Medium)
+                Text(h.detail, fontSize = 12.sp, color = TextMuted)
+            }
+        }
+    }
     ULabel("Late night")
     UCard {
         DayBars(p.nights.map { it * 60_000L }, p.nights.lastIndex, null, describe = "Minutes after 11 pm, last ${p.nights.size} nights. Latest ${p.nights.lastOrNull() ?: 0} minutes.", height = 80.dp)

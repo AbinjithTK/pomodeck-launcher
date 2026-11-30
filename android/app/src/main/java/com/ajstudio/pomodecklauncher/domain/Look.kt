@@ -29,18 +29,20 @@ data class LookPrefs(
     val layout: HomeLayout = HomeLayout.SECTIONS,
     /** How many apps page one shows in Sections (4 to 12). */
     val sectionCap: Int = Sections.DEFAULT_CAP,
+    /** The "For now" row at the top of Sections: apps Pomo expects you to want now. Needs Usage access. */
+    val suggest: Boolean = true,
 ) {
     fun toMap(): Map<String, String> = mapOf(
         "look.icons" to icons.name, "look.columns" to columns.toString(), "look.side" to side.name,
         "look.ghosts" to ghosts.name, "look.halloween" to if (halloween) "1" else "0",
-        "look.layout" to layout.name, "look.sectionCap" to Sections.clampCap(sectionCap).toString(),
+        "look.layout" to layout.name, "look.sectionCap" to Sections.clampCap(sectionCap).toString(), "look.suggest" to if (suggest) "1" else "0",
     )
 
     /** One tap to calm everything: no ghosts, no spooky style. Haunted apps are cleared by the caller. */
     fun hauntingOff() = copy(ghosts = GhostMode.LEAVE, halloween = false)
 
     companion object {
-        val KEYS = listOf("look.icons", "look.columns", "look.side", "look.ghosts", "look.halloween", "look.layout", "look.sectionCap")
+        val KEYS = listOf("look.icons", "look.columns", "look.side", "look.ghosts", "look.halloween", "look.layout", "look.sectionCap", "look.suggest")
 
         fun from(get: (String) -> String?): LookPrefs {
             val d = LookPrefs()
@@ -52,6 +54,7 @@ data class LookPrefs(
                 halloween = get("look.halloween")?.let { it == "1" } ?: d.halloween,
                 layout = runCatching { HomeLayout.valueOf(get("look.layout")!!) }.getOrDefault(d.layout),
                 sectionCap = Sections.clampCap(get("look.sectionCap")?.toIntOrNull() ?: d.sectionCap),
+                suggest = get("look.suggest") != "0",
             )
         }
     }

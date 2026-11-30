@@ -105,6 +105,8 @@ data class HomeState(
     val hop: Hop? = null,
     /** Packages Pomo suggests at the top of search, from your own usage around this hour. */
     val picks: List<String> = emptyList(),
+    /** The "For now" row (Sections layout): at most 4 apps with the fact behind each. Empty without Usage access or enough history. */
+    val forNow: List<com.ajstudio.pomodecklauncher.domain.Predict.Pick> = emptyList(),
     /** How the home screen looks, from the Deck. */
     val look: LookPrefs = LookPrefs(),
     /** Saved section names and sizes for page one (Sections layout). Fitted to the apps before use. */
@@ -266,6 +268,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             is SayAction.Unhide -> { dismiss(); setHidden(a.key, false) }
             SayAction.EditHome -> { dismiss(); setEditing(true) }
             SayAction.UndoLayout -> { dismiss(); undoLayout() }
+            is SayAction.MuteForNow -> { dismiss(); muteForNow(a.pkg) }
             SayAction.SectionsUndo -> { dismiss(); setLook(com.ajstudio.pomodecklauncher.domain.Sections.undoIntro(_state.value.look)) }
             is SayAction.MoveSection -> showSectionChoices(a.pkg)
             is SayAction.MoveTo -> { dismiss(); moveToSection(a.pkg, a.section) }
@@ -474,8 +477,62 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         say(com.ajstudio.pomodecklauncher.domain.Sections.INTRO_LINE, Kind.NOTICE, listOf(SayButton("Undo", SayAction.SectionsUndo)), mood = Mood.CALM, ttlMs = 12_000)
     }
 
+    // --- For now (see domain/Predict.kt) ---
+    /** The picks worked out on the last visit, shown on the next one so the row never changes while it is on screen. */
+    private var pendingForNow: List<com.ajstudio.pomodecklauncher.domain.Predict.Pick>? = null
+    private var forNowSeen = false
+
+    private fun refreshForNow() {
+        val s = _state.value
+        val first = !forNowSeen
+        // The row changes only as home comes into view: last visit's picks go on now, this visit's wait for the next one.
+        pendingForNow?.let { p -> pendingForNow = null; if (p != s.forNow) _state.value = s.copy(forNow = p) }
+        viewModelScope.launch {
+            val picks = withContext(Dispatchers.IO) {
+                runCatching {
+                    val st = _state.value
+                    if (!st.look.suggest || !com.ajstudio.pomodecklauncher.home.sectionsOn(st.look, st.favMode) || !Ghosts.hasAccess(ctx)) return@runCatching emptyList()
+                    val now = System.currentTimeMillis()
+                    val sessions = com.ajstudio.pomodecklauncher.domain.Sessionizer.build(store.events(now - com.ajstudio.pomodecklauncher.domain.Predict.LOOK_BACK_MS, now), now)
+                    val dockPkgs = st.dock.map { it.component.packageName }.toSet()
+                    val roles = com.ajstudio.pomodecklauncher.domain.RoleModel(
+                        com.ajstudio.pomodecklauncher.agents.AgentRunner.categories(ctx, sessions.map { it.pkg }.toSet()), essentials = dockPkgs)
+                    val eligible = (st.all.map { it.component.packageName }.toSet() - st.hidden.toSet())
+                    val skip = st.haunted + st.ghosts.keys + dockPkgs + ctx.packageName
+                    val sections = com.ajstudio.pomodecklauncher.domain.Sections.fit(st.sections, minOf(caps?.first ?: com.ajstudio.pomodecklauncher.domain.Sections.DEFAULT_CAP, st.apps.size))
+                    val pinned = st.apps.take(sections.sumOf { it.size }).map { it.component.packageName }.toSet()
+                    val muted = com.ajstudio.pomodecklauncher.domain.Predict.active(com.ajstudio.pomodecklauncher.domain.Predict.decode(store.meta(com.ajstudio.pomodecklauncher.domain.Predict.MUTE_KEY)), now)
+                    com.ajstudio.pomodecklauncher.domain.Predict.shown(com.ajstudio.pomodecklauncher.domain.Predict.picks(
+                        sessions, now, java.time.ZoneId.systemDefault(), roles::role, eligible, skip, pinned, muted, setOf(ctx.packageName)))
+                }.getOrDefault(emptyList())
+            }
+            forNowSeen = true
+            // The very first result may appear at once (there was no row to jump); after that it waits for the next visit.
+            if (first) { if (picks != _state.value.forNow) _state.value = _state.value.copy(forNow = picks) } else pendingForNow = picks
+        }
+    }
+
+    /** "Not this one": the app stays out of For now for 7 days. */
+    private fun muteForNow(pkg: String) {
+        val now = System.currentTimeMillis()
+        val next = com.ajstudio.pomodecklauncher.domain.Predict.mute(com.ajstudio.pomodecklauncher.domain.Predict.decode(store.meta(com.ajstudio.pomodecklauncher.domain.Predict.MUTE_KEY)), pkg, now)
+        viewModelScope.launch(Dispatchers.IO) { store.setMeta(com.ajstudio.pomodecklauncher.domain.Predict.MUTE_KEY, com.ajstudio.pomodecklauncher.domain.Predict.encode(next)) }
+        // The person asked, so this change shows now.
+        _state.value = _state.value.copy(forNow = com.ajstudio.pomodecklauncher.domain.Predict.shown(_state.value.forNow.filter { it.pkg != pkg }))
+        say("It will stay out of For now for a week.", Kind.REACTION, mood = Mood.CALM, ttlMs = 5_000)
+    }
+
+    /** Long-press on a For now app: the reason, and a way to mute it. */
+    fun forNowPress(app: AppEntry) {
+        val pick = _state.value.forNow.firstOrNull { it.pkg == app.component.packageName } ?: return longPress(app)
+        val why = com.ajstudio.pomodecklauncher.domain.Predict.line(pick.why) { p -> _state.value.all.firstOrNull { it.component.packageName == p }?.label ?: p }
+        say("${app.label}. $why", Kind.PROMPT,
+            listOf(SayButton("Not this one", SayAction.MuteForNow(pick.pkg), primary = true), SayButton("Open now", SayAction.OpenApp(pick.pkg)), SayButton("Back", SayAction.Dismiss)), mood = Mood.CALM)
+    }
+
     fun onHomeShown() {
         homeVisits++
+        refreshForNow()
         refreshUsage()
         overlayCheck()
         val now = System.currentTimeMillis()
@@ -1196,7 +1253,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setLook(look: LookPrefs) {
         look.toMap().forEach { (k, v) -> store.setMeta(k, v) }
-        _state.value = _state.value.copy(look = look, ghosts = if (look.ghosts == GhostMode.FADE) rawGhosts else emptyMap())
+        _state.value = _state.value.copy(look = look, forNow = if (look.suggest) _state.value.forNow else emptyList(), ghosts = if (look.ghosts == GhostMode.FADE) rawGhosts else emptyMap())
     }
 
     /** One tap: nothing haunted, no ghosts, no spooky style. Always available. */
