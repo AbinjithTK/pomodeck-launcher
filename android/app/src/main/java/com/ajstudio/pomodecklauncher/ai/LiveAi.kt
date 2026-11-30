@@ -67,7 +67,8 @@ object LiveAi {
         val labels = Apps.load(c).associate { it.component.packageName to it.label }
         val sessions = Sessionizer.build(store.events(now - LOOK_BACK_MS, now), now)
         val own = c.packageName
-        val p = UsagePages.build(sessions, now, ZoneId.systemDefault(), { labels[it] ?: it }, { it == own })
+        // Only apps the person can open count, as on the old insight screen: system parts with no icon are left out.
+        val p = UsagePages.build(sessions, now, ZoneId.systemDefault(), { labels[it] ?: it }, { it == own || it !in labels })
         built = Built(now, p, labels.values.toSet())
         p
     }
@@ -114,7 +115,8 @@ object LiveAi {
             tapWord = tapWord, allowedLabels = allowed, knownLabels = knownLabels(c), fills = fills, target = target, asked = asked,
             cloudAllowed = AiConfig.routing.allows(Job.LINE), valid = valid,
         )
-        val line = engine(c).request(r)
+        // A failure here means no line, never a crash: the buttons and numbers around it already work without it.
+        val line = try { engine(c).request(r) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Throwable) { null }
         if (line != null && line.lane == Lane.DEVICE && digest != null) store.setMeta(DigestSnap.KEY, digest.snap().encode())
         line
     }

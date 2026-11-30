@@ -85,7 +85,8 @@ object CloudPromptBuilder {
 /** The checks every reply must pass before it is shown. A failing reply is dropped, never patched. */
 object LineChecks {
     private val NUM = Regex("\\d+")
-    private val BRACES = Regex("\\{[a-z]+}")
+    // Both braces escaped: Android's regex engine rejects a bare "}" that the desktop JVM accepts.
+    private val BRACES = Regex("\\{[a-z]+\\}")
     private val BANNED_PUNCT = listOf("\u2014", "\u2013", "\u2192", "\u2190", "->", "=>", "<-")
     private val HUMAN = Regex("\\b(i am|i'm|as) (a |an )?(human|doctor|therapist|nurse|person)\\b", RegexOption.IGNORE_CASE)
     private val BRANDS = listOf("google", "gemini", "firebase", "chatgpt", "openai", "instagram", "whatsapp", "youtube", "tiktok", "facebook", "snapchat", "netflix", "twitter", "samsung", "xiaomi", "redmi")

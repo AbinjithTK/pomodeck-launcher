@@ -440,6 +440,18 @@ class CopyAuditTest {
         }
     }
 
+    /** Android's ICU regex rejects an unescaped "}" that the JVM accepts, so a JVM test alone cannot catch it. */
+    @Test fun `regex literals in live code escape closing braces`() {
+        for (f in listOf("domain/LiveLines.kt", "domain/LiveEngine.kt", "domain/UsageDigest.kt")) {
+            val t = File(root, f).readText()
+            Regex("Regex\\(\"([^\"]*)\"").findAll(t).forEach { m ->
+                // String templates are not regex, and {2,} style counts are fine on Android.
+                val pat = m.groupValues[1].replace(Regex("\\$\\{[^}]*\\}"), "").replace(Regex("\\{\\d+(,\\d*)?\\}"), "")
+                assertFalse("$f: $pat", Regex("(?<!\\\\\\\\)\\}").containsMatchIn(pat))
+            }
+        }
+    }
+
     @Test fun `background workers never call a model`() {
         for (f in listOf("data/CheckIns.kt", "agents/AgentRunner.kt")) {
             val t = File(root, f).readText()
