@@ -155,8 +155,8 @@ object NotifCopy {
     const val MODEL_NOTE = "Written on this phone."
     const val FAILED_NOTE = "A note could not be written this time, so this is the plain list."
     const val WRITING = "Writing a short note on this phone."
-    const val TURN_ON_HINT = "Turn on Summarise notifications in Deck to see a note here."
-    const val CHOOSE_HINT = "Choose which apps to include in Deck, then Helpers."
+    const val TURN_ON_HINT = "Turn on Summarise notifications in Settings, Focus and limits, to see a note here."
+    const val CHOOSE_HINT = "Choose which apps to include in Settings, Focus and limits, Summarise notifications."
     const val ASK_CHIP = "Notifications"
     val ASK_WORDS = listOf("notification", "what did i miss", "anything new", "anything for me", "digest")
 

@@ -16,7 +16,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.TextStyle
-import com.ajstudio.pomodecklauncher.ui.DeckScreen
+import com.ajstudio.pomodecklauncher.ui.settings.SettingsScreen
 import com.ajstudio.pomodecklauncher.ui.Sans
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ajstudio.pomodecklauncher.data.Apps
@@ -33,7 +33,7 @@ class MainActivity : ComponentActivity() {
 
     private var openChatRoute: ((com.ajstudio.pomodecklauncher.overlay.ChatRoute) -> Unit)? = null
     private var pendingRoute: com.ajstudio.pomodecklauncher.overlay.ChatRoute? = null
-    /** Android Settings opens the Deck through APPLICATION_PREFERENCES (the gear next to the app). */
+    /** Android Settings opens Settings through APPLICATION_PREFERENCES (the gear next to the app). */
     private var openDeck: (() -> Unit)? = null
     private var pendingDeck = false
 
@@ -75,6 +75,8 @@ class MainActivity : ComponentActivity() {
             val quickState by vm.quick.collectAsStateWithLifecycle()
             val chatUi by chatVm.ui.collectAsStateWithLifecycle()
             var deckOpen by remember { mutableStateOf(false) }
+            /** Counts openings so every open of Settings starts at its list of six sections. */
+            var settingsOpens by remember { mutableStateOf(0) }
             var chatOpen by remember { mutableStateOf(false) }
             var insightOpen by remember { mutableStateOf(false) }
             var pause by remember { mutableStateOf<Pair<com.ajstudio.pomodecklauncher.data.AppEntry, com.ajstudio.pomodecklauncher.domain.LimitGate.Result.Pause>?>(null) }
@@ -82,7 +84,7 @@ class MainActivity : ComponentActivity() {
                 vm.onOpenChat = { chatOpen = true }
                 openChatRoute = { r -> chatVm.startThread = r.threadId; if (chatOpen) chatVm.open() else chatOpen = true }
                 pendingRoute?.let { pendingRoute = null; openChatRoute?.invoke(it) }
-                openDeck = { vm.refreshDeck(); deckOpen = true }
+                openDeck = { vm.refreshDeck(); settingsOpens++; deckOpen = true }
                 if (pendingDeck) { pendingDeck = false; openDeck?.invoke() }
                 vm.onPause = { app, r -> pause = app to r }
                 vm.onReplayIntro = { deckOpen = false; obVm.replay() }
@@ -111,7 +113,7 @@ class MainActivity : ComponentActivity() {
                 onLongPressInSearch = { vm.longPress(it, fromSearch = true) },
                 preview = vm::preview,
                 onRunPlan = vm::runPlan,
-                onOpenDeck = { vm.refreshDeck(); deckOpen = true },
+                onOpenDeck = { vm.refreshDeck(); settingsOpens++; deckOpen = true },
                 onHopFlip = vm::hopFlip, onHopDone = vm::hopDone,
                 quick = com.ajstudio.pomodecklauncher.ui.QuickBridge(
                     state = quickState,
@@ -153,7 +155,7 @@ class MainActivity : ComponentActivity() {
                     )
                 }
             }
-            if (deckOpen) DeckScreen(vm, limitsVm, digestVm, onOpenInsight = { insightOpen = true }, onClose = { deckOpen = false })
+            if (deckOpen) androidx.compose.runtime.key(settingsOpens) { SettingsScreen(vm, limitsVm, digestVm, onOpenInsight = { insightOpen = true }, onClose = { deckOpen = false }) }
             if (chatOpen) com.ajstudio.pomodecklauncher.chat.ChatScreen(chatVm, onClose = {
                 chatOpen = false
                 // The chat can move apps, change the goal or start a task: show them.

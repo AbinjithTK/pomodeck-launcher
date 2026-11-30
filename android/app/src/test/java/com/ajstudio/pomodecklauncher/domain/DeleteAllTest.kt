@@ -17,7 +17,7 @@ class DeleteAllTest {
 
     @Test fun `every meta prefix is wiped, other keys and app order stay`() {
         val u = InMemoryStore()
-        val prefixes = listOf("launch.", "peek.", "live.", "ob.", "w.", "chat.", "tidy.", "haunt.", "notif.")
+        val prefixes = listOf("launch.", "peek.", "live.", "ob.", "w.", "chat.", "tidy.", "haunt.", "notif.", "pomo.", "voice.")
         assertEquals(prefixes, DeleteAll.META_PREFIXES)
         prefixes.forEach { u.setMeta(it + "x", "1") }
         u.setMeta("checkin.enabled", "1")
@@ -42,6 +42,14 @@ class DeleteAllTest {
         // v9 adds columns and an index only, so the table list that wipe() clears is unchanged and still has both tables
         assertTrue("widget" in Schema.WIDGET_TABLES && "widget_old" in Schema.WIDGET_TABLES)
         assertTrue(Schema.upgrade(8, 9).none { it.startsWith("CREATE TABLE") })
+    }
+
+    @Test fun `pomo and voice meta keys are wiped`() {
+        val u = InMemoryStore()
+        val keys = listOf("pomo.quiet_until", "pomo.voice_seen", "pomo.menu_tip", VoiceSwitch.KEY_SPEAK)
+        keys.forEach { u.setMeta(it, "1") }
+        DeleteAll.run(InMemoryMemoryStore(), u, InMemoryHelperStore(), InMemoryTaskStore(), MapLayout())
+        keys.forEach { assertNull(it, u.meta(it)) }
     }
 
     @Test fun `warning names widgets connections keys and tidy history`() {
