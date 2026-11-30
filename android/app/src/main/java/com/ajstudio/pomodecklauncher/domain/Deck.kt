@@ -66,15 +66,20 @@ object PrivacyCopy {
         "Your notes and what you ask Pomo to remember",
         "What you type into the ask box, unless you tap Send on a question or turn on cloud for a chat",
         "Your chats with Pomo and your app limits",
-        "Your helpers, your look settings and your haunted apps",
+        "Your daily nudges, your look settings and the apps that run away",
         "Your Pomo name and your answers in setup",
+        "Your tidy history: what Pomo suggested for home and what you chose",
     )
-    const val CLOUD = "Your goal text, when Pomo writes a line for the home screen. A typed question only when you tap Send on that one question. " +
-        "In a chat with the cloud switch on, each message you type and up to two of your earlier typed lines go too. That switch is per chat and starts off. " +
-        "Working on steps send your goal and the step wording. Check-ins never send anything. Never your notes or your app list. " +
-        "Your usage stays here unless you turn on the usage summary switch below. When it is on, and only on a phone with no on-device model, " +
-        "a short summary goes with a home line or an answer: today's total, a usual day, late night time, your top three apps, quick checks and pickups. " +
-        "Never raw events, never minute-by-minute logs. Turn it off and nothing more is sent. You can see the exact text first."
+    /** What can go to the internet, as short lines. The sender of each is named in docs/work/v16-s1-done.md. */
+    val cloudLines = listOf(
+        "Your goal text and step wording, when Pomo writes a line for home or plans a goal. A typed question only when you tap Send.",
+        "In a chat with the internet switch on, your message and your last two typed lines. That switch is per chat and starts off.",
+        "A short usage summary only if you turn on the usage summary switch, and only on a phone with no on-phone model.",
+    )
+    const val CLOUD_NEVER = "Never your notes or your app list. Check-ins never send anything."
+    const val CLOUD = "Your goal text and step wording, when Pomo writes a line for home or plans a goal. A typed question only when you tap Send. " +
+        "In a chat with the internet switch on, your message and your last two typed lines. That switch is per chat and starts off. " +
+        "A short usage summary only if you turn on the usage summary switch, and only on a phone with no on-phone model. " + CLOUD_NEVER
     /** Widgets, connections, keys and tool servers. Plain, and true to what the code does. */
     val widgetLines = listOf(
         "A widget idea goes to the cloud only after you tap Send on the sheet that shows the exact words. Your entries, keys and usage are not in it.",
@@ -85,8 +90,8 @@ object PrivacyCopy {
     const val DELETE_WARNING = "This removes memories, usage history, insights, dodges, haunted apps, helpers, tasks, chats, app limits, hidden apps, launch counts, side panel settings, widgets, connections and keys, and tidy history from this phone. It cannot be undone."
 
     fun countLines(c: DataCounts): List<Pair<String, Int>> = listOf(
-        "Memories" to c.memories, "Usage events" to c.events, "Insights" to c.insights,
-        "Dodges" to c.dodges, "Haunted apps" to c.haunted, "Helpers" to c.helpers,
+        "Things Pomo remembers" to c.memories, "App opens saved" to c.events, "Notes about your week" to c.insights,
+        "Suggestions you skipped" to c.dodges, "Apps that run away" to c.haunted, "Daily nudges" to c.helpers,
     )
 }
 
@@ -98,7 +103,7 @@ object HauntStop {
 /** "Delete everything on this phone". */
 object DeleteAll {
     /** Every meta prefix wiped by Delete everything. A slice that adds a meta family adds its prefix here. */
-    val META_PREFIXES = listOf("launch.", "peek.", "live.", "ob.", "w.", "chat.", "tidy.", "haunt.")
+    val META_PREFIXES = listOf("launch.", "peek.", "live.", "ob.", "w.", "chat.", "tidy.", "haunt.", "pomo.", "voice.")
 
     fun run(mem: MemoryStore, usage: UsageStore, helpers: HelperStore, tasks: TaskStore, layout: com.ajstudio.pomodecklauncher.data.LayoutStorage? = null) {
         mem.clearAll()
