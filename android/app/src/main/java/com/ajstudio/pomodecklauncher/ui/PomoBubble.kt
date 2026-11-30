@@ -69,6 +69,15 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.verticalScroll
+import com.ajstudio.pomodecklauncher.chat.CardAction
+import com.ajstudio.pomodecklauncher.chat.CardView
+import com.ajstudio.pomodecklauncher.chat.PeekAnswer
+import com.ajstudio.pomodecklauncher.chat.UiMessage
+import com.ajstudio.pomodecklauncher.domain.QuickAct
+import com.ajstudio.pomodecklauncher.domain.QuickAnswer
+import com.ajstudio.pomodecklauncher.domain.QuickChatState
 import com.ajstudio.pomodecklauncher.domain.FaceSignal
 import com.ajstudio.pomodecklauncher.domain.TYPE_MS
 import com.ajstudio.pomodecklauncher.domain.Kind
@@ -104,6 +113,7 @@ fun PomoLayer(
     onSubmit: (String) -> Unit,
     side: com.ajstudio.pomodecklauncher.domain.Side,
     modifier: Modifier = Modifier,
+    quick: QuickBridge? = null,
 ) {
     val still = reducedMotion()
     BoxWithConstraints(modifier) {
@@ -122,7 +132,8 @@ fun PomoLayer(
         LaunchedEffect(maxY) { y = y.coerceIn(0f, maxY.coerceAtLeast(0f)) }
         var dragX by remember { mutableStateOf<Float?>(null) }
         var askText by remember { mutableStateOf("") }
-        val showing = say != null || askOpen
+        val quickOpen = quick?.state?.open == true
+        val showing = say != null || askOpen || quickOpen
         LaunchedEffect(askOpen) { if (!askOpen) askText = "" }
 
         // Pomo slides out of the edge to talk, and tucks back in when done: one smooth ease.
@@ -155,22 +166,30 @@ fun PomoLayer(
         }
 
         // Tap anywhere else closes a bubble that is waiting for an answer. A half-typed question is never thrown away.
-        val needsAnswer = (say != null && (say.buttons.isNotEmpty() || say.kind == Kind.PROMPT)) || askOpen
+        val needsAnswer = (say != null && (say.buttons.isNotEmpty() || say.kind == Kind.PROMPT)) || askOpen || quickOpen
         if (needsAnswer) {
-            Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, indication = null) {
-                if (!(askOpen && askText.isNotBlank())) onDismiss()
-            })
+            // The quick chat always closes on a tap outside, and on a swipe.
+            Box(Modifier.fillMaxSize()
+                .clickable(remember { MutableInteractionSource() }, indication = null) {
+                    if (quickOpen || !(askOpen && askText.isNotBlank())) onDismiss()
+                }
+                .pointerInput(quickOpen) {
+                    if (quickOpen) detectDragGestures(onDragStart = { onDismiss() }) { change, _ -> change.consume() }
+                })
         }
 
         // The bubble opens from Pomo (scale and fade) and closes the same way. It keeps its last content while fading out.
         val open by animateFloatAsState(if (showing) 1f else 0f, if (still) snap() else tween(240, easing = FastOutSlowInEasing), label = "bubble")
         var lastSay by remember { mutableStateOf<Say?>(null) }
         var lastAsk by remember { mutableStateOf(false) }
-        if (showing) { lastSay = say; lastAsk = askOpen }
+        var lastQuick by remember { mutableStateOf(false) }
+        if (showing) { lastSay = say; lastAsk = askOpen; lastQuick = quickOpen }
         val shownSay = if (showing) say else lastSay
         val shownAsk = if (showing) askOpen else lastAsk
+        val shownQuick = if (showing) quickOpen else lastQuick
 
-        if (open > 0.01f && (shownSay != null || shownAsk)) {
+        if (open > 0.01f && (shownSay != null || shownAsk || shownQuick)) {
+            val listMax = maxHeight * 0.4f
             val maxBubble = with(density) { (maxWidth - face - 28.dp).toPx() }
             val bubbleW = minOf(maxBubble, with(density) { 290.dp.toPx() })
             var bubbleH by remember { mutableIntStateOf(0) }
@@ -201,7 +220,8 @@ fun PomoLayer(
                     Modifier.fillMaxWidth().shadow(14.dp, RoundedCornerShape(22.dp))
                         .background(BubbleBg, RoundedCornerShape(22.dp)).padding(horizontal = 16.dp, vertical = 14.dp),
                 ) {
-                    if (shownAsk) AskInside(askText, { askText = it }, onSubmit, onDismiss)
+                    if (shownQuick && quick != null) QuickInside(quick, listMax, still)
+                    else if (shownAsk) AskInside(askText, { askText = it }, onSubmit, onDismiss)
                     else if (shownSay != null) SayInside(shownSay, onAction, still)
                 }
             }
@@ -328,6 +348,95 @@ private fun AskInside(text: String, onText: (String) -> Unit, onSend: (String) -
         BubblePill("5 min break", false) { onSend("set a break for 5 min") }
         BubblePill("Quick note", false) { onText("note: ") }
         BubblePill("Close", false) { onClose() }
+    }
+}
+
+/** Everything the bubble needs for its own chat. The home screen builds it from the view models. */
+class QuickBridge(
+    val state: QuickChatState,
+    /** The chat message behind an answer, read live so a Confirm that was answered shows its result. */
+    val message: (Long) -> UiMessage?,
+    val send: (String) -> Unit,
+    val onCard: (Long, CardAction) -> Unit,
+    val act: (QuickAct) -> Unit,
+    val openFull: () -> Unit,
+    val close: () -> Unit,
+)
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun QuickInside(q: QuickBridge, listMax: androidx.compose.ui.unit.Dp, still: Boolean) {
+    val s = q.state
+    var text by remember { mutableStateOf("") }
+    val scroll = androidx.compose.foundation.rememberScrollState()
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { delay(150); runCatching { focus.requestFocus() } }
+    LaunchedEffect(s.turns.size, s.busy) { delay(60); scroll.animateScrollTo(scroll.maxValue) }
+    fun go(t: String) { val v = t.trim(); if (v.isNotEmpty() && !s.busy) { text = ""; q.send(v) } }
+
+    if (s.turns.isEmpty()) Text("What do you need?", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = BubbleText)
+    else Column(
+        Modifier.fillMaxWidth().heightIn(max = listMax).verticalScroll(scroll),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        s.turns.forEachIndexed { i, t ->
+            Text(
+                t.question, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = BubbleMuted, maxLines = 2,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            )
+            val a = t.answer
+            if (a == null) Text("Thinking...", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = BubbleMuted)
+            else QuickAnswerView(t.id, a, q, latest = i == s.turns.lastIndex, still = still)
+        }
+    }
+    Box(
+        Modifier.fillMaxWidth().padding(top = 10.dp).background(Color.White, RoundedCornerShape(14.dp))
+            .border(1.dp, Color(0xFFD3D7DD), RoundedCornerShape(14.dp)).padding(horizontal = 12.dp, vertical = 10.dp),
+    ) {
+        if (text.isEmpty()) Text(if (s.turns.isEmpty()) "Open an app, set a timer, ask..." else "Ask a follow up", fontSize = 14.sp, color = BubbleMuted)
+        BasicTextField(
+            value = text, onValueChange = { text = it }, singleLine = true,
+            textStyle = TextStyle(color = BubbleText, fontSize = 14.sp, fontWeight = FontWeight.Medium),
+            cursorBrush = SolidColor(BubbleText),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+            keyboardActions = KeyboardActions(onSend = { go(text) }),
+            modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = "Ask Pomo" },
+        )
+    }
+    FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (s.turns.isEmpty()) {
+            BubblePill("What's next?", false) { go("What should I do next for my goal?") }
+            BubblePill("5 min break", false) { go("set a break for 5 min") }
+        } else if (!s.busy) BubblePill("Open full chat", false) { q.openFull() }
+        BubblePill(if (s.turns.isEmpty()) "Close" else "Thanks", false) { q.close() }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun QuickAnswerView(turnId: Long, a: QuickAnswer, q: QuickBridge, latest: Boolean, still: Boolean) {
+    val msg = a.msgId?.let(q.message)
+    val text = msg?.text ?: a.text
+    val surface = msg?.surface
+    val chip = surface?.chip
+    if (PeekAnswer(text, surface, a.msgId).showText) {
+        SayInside(Say(text, Kind.REPLY, turnId, chip = chip), {}, still || !latest)
+    } else if (!chip.isNullOrBlank()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(6.dp).background(if (chip == "cloud") Color(0xFF3C82E6) else Color(0xFF02A964), CircleShape))
+            Spacer(Modifier.width(5.dp))
+            Text(chip, fontSize = 10.5.sp, fontFamily = Mono, fontWeight = FontWeight.Bold, color = BubbleMuted)
+        }
+    }
+    if (surface != null && !surface.isEmpty && a.msgId != null) {
+        // The cards are drawn for a dark surface, so they sit on a dark panel inside the light bubble.
+        Box(Modifier.fillMaxWidth().background(Surface1, RoundedCornerShape(14.dp)).padding(10.dp)) {
+            CardView(surface) { act -> q.onCard(a.msgId, act) }
+        }
+    }
+    // Buttons belong to the newest answer only; an older "Draw it" would act on the wrong words.
+    if (latest && a.buttons.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        a.buttons.forEach { b -> BubblePill(b.label, b.primary) { q.act(b.act) } }
     }
 }
 

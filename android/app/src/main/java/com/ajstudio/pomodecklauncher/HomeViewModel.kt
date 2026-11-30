@@ -59,6 +59,9 @@ import com.ajstudio.pomodecklauncher.domain.Recall
 import com.ajstudio.pomodecklauncher.domain.Route
 import com.ajstudio.pomodecklauncher.domain.goal
 import com.ajstudio.pomodecklauncher.domain.Mood
+import com.ajstudio.pomodecklauncher.domain.QuickAct
+import com.ajstudio.pomodecklauncher.domain.QuickChat
+import com.ajstudio.pomodecklauncher.domain.QuickChatState
 import com.ajstudio.pomodecklauncher.domain.Say
 import com.ajstudio.pomodecklauncher.domain.SayAction
 import com.ajstudio.pomodecklauncher.domain.SayButton
@@ -209,6 +212,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     /** The user closed the bubble (tap outside, Back, or a "Not now" button). */
     fun dismiss() {
         speaker?.stop()
+        if (_quick.value.open) { quickJob?.cancel(); _quick.value = QuickChat.close(_quick.value) }
         if (_state.value.askOpen) _state.value = _state.value.copy(askOpen = false)
         _state.value.say?.let { s ->
             if (s.kind == Kind.REPLY) plan = null
@@ -377,8 +381,59 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Tap on Pomo (or the Ask Pomo button): the bubble opens with its ask field. The only place to chat. */
     fun openAsk() {
+        if (quickAsker != null) { _quick.value = QuickChat.open(_quick.value); return }
         val open = onOpenChat
         if (open != null) open() else _state.value = _state.value.copy(askOpen = true)
+    }
+
+    // --- Quick chat inside the bubble ---
+    private val _quick = MutableStateFlow(QuickChatState())
+    val quick: StateFlow<QuickChatState> = _quick
+    private var quickJob: Job? = null
+
+    /** Set by MainActivity: the chat's quick ask (local parser, on-device model, consent before cloud). Answers go to the day's quick thread. */
+    var quickAsker: ((String, (Long, com.ajstudio.pomodecklauncher.chat.UiMessage?) -> Unit) -> Unit)? = null
+    /** Set by MainActivity: open the full chat on this thread. */
+    var onOpenThread: ((Long) -> Unit)? = null
+    /** Set by MainActivity: start the widget draw flow with the person's words. */
+    var onStartWidget: ((String) -> Unit)? = null
+
+    /** A question typed in the bubble. Widget asks are read by rules here; everything else goes to the chat's lanes. */
+    fun quickSend(text: String) {
+        val t = text.trim()
+        val s = _quick.value
+        if (t.isEmpty() || s.busy || !s.open) return
+        if (QuickChat.isWidgetAsk(t)) { _quick.value = QuickChat.local(s, t, QuickChat.widgetAnswer(t), t); return }
+        val ask = quickAsker ?: return
+        _quick.value = QuickChat.send(s, t)
+        val mark = _quick.value.nextId
+        quickJob?.cancel()
+        // Never a stuck "Thinking": if nothing comes back in time, say so and free the bubble.
+        quickJob = viewModelScope.launch {
+            delay(QuickChat.GIVE_UP_MS)
+            if (_quick.value.busy && _quick.value.nextId == mark) _quick.value = QuickChat.fail(_quick.value)
+        }
+        ask(t) { tid, last ->
+            if (_quick.value.nextId != mark) return@ask
+            quickJob?.cancel()
+            _quick.value = if (last == null) QuickChat.fail(_quick.value) else QuickChat.reply(_quick.value, tid, last.id, last.text)
+        }
+    }
+
+    fun quickAct(a: QuickAct) {
+        val words = _quick.value.widgetText
+        when (a) {
+            QuickAct.CLOSE -> dismiss()
+            QuickAct.DRAW_WIDGET -> { dismiss(); setEditing(true); onStartWidget?.invoke(words.orEmpty()) }
+        }
+    }
+
+    /** "Open full chat": the thread that holds this exchange. Only ever by this button. */
+    fun quickOpenFull() {
+        val tid = QuickChat.threadForFullChat(_quick.value)
+        dismiss()
+        val open = onOpenThread
+        if (tid != null && open != null) open(tid) else onOpenChat?.invoke()
     }
 
     /** Typed into Pomo's bubble: first understood on the phone by rules (instant), else sent to the model. */

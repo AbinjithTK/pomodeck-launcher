@@ -48,6 +48,8 @@ class MainActivity : ComponentActivity() {
         )
         setContent {
             val state by vm.state.collectAsStateWithLifecycle()
+            val quickState by vm.quick.collectAsStateWithLifecycle()
+            val chatUi by chatVm.ui.collectAsStateWithLifecycle()
             var deckOpen by remember { mutableStateOf(false) }
             var chatOpen by remember { mutableStateOf(false) }
             var insightOpen by remember { mutableStateOf(false) }
@@ -58,7 +60,11 @@ class MainActivity : ComponentActivity() {
                 pendingRoute?.let { pendingRoute = null; openChatRoute?.invoke(it) }
                 vm.onPause = { app, r -> pause = app to r }
                 chatVm.onOpenInsight = { insightOpen = true }
-                onDispose { openChatRoute = null; vm.onOpenChat = null; vm.onPause = null; chatVm.onOpenInsight = null }
+                vm.onOpenThread = { tid -> chatVm.startThread = tid; chatOpen = true }
+                vm.onStartWidget = { words -> widgetsVm.startAddWith(words) }
+                // The bubble's quick chat uses the chat's lanes. A web search is answered in place, never opened in a browser.
+                vm.quickAsker = { q, done -> chatVm.panelMode = true; chatVm.panelAsk(q) { tid, last -> chatVm.panelMode = false; done(tid, last) } }
+                onDispose { vm.onOpenThread = null; vm.onStartWidget = null; vm.quickAsker = null; openChatRoute = null; vm.onOpenChat = null; vm.onPause = null; chatVm.onOpenInsight = null }
             }
             // A launcher has nowhere to go "back" to; Back just closes Pomo's bubble.
             BackHandler(enabled = !deckOpen && !chatOpen && !insightOpen && pause == null) {
@@ -81,6 +87,15 @@ class MainActivity : ComponentActivity() {
                 onRunPlan = vm::runPlan,
                 onOpenDeck = { vm.refreshDeck(); deckOpen = true },
                 onHopDone = vm::hopDone,
+                quick = com.ajstudio.pomodecklauncher.ui.QuickBridge(
+                    state = quickState,
+                    message = { id -> chatUi.messages.firstOrNull { it.id == id } },
+                    send = vm::quickSend,
+                    onCard = { id, a -> chatVm.onCardAction(id, a) },
+                    act = vm::quickAct,
+                    openFull = vm::quickOpenFull,
+                    close = vm::dismiss,
+                ),
                 widgets = widgetsVm,
                 edit = remember { com.ajstudio.pomodecklauncher.home.EditActions(start = { vm.setEditing(true) }, commit = vm::commitLayout, undo = vm::undoLayout, done = { vm.setEditing(false) }, caps = vm::setCaps) },
             )

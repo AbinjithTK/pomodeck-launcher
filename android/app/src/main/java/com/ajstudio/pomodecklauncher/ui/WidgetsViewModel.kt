@@ -125,7 +125,7 @@ class WidgetsViewModel(app: Application) : AndroidViewModel(app) {
         mode = WMode.Draw(page)
     }
 
-    fun cancel() { mode = WMode.Idle }
+    fun cancel() { mode = WMode.Idle; carry = null }
 
     /** "Add a widget": the first widget page with a free cell, else the next new page. Apps are never moved to make room. */
     fun startAdd() {
@@ -138,7 +138,13 @@ class WidgetsViewModel(app: Application) : AndroidViewModel(app) {
         mode = WMode.Draw(page)
     }
 
-    fun drawn(page: Int, cells: Cells) { mode = WMode.Ask(page, cells) }
+    /** Words from Pomo's bubble ("make me a calorie tracker"), put in the ask sheet once a box is drawn. */
+    private var carry: String? = null
+
+    /** The bubble sent a widget ask: start the draw flow and keep the words for the ask sheet. */
+    fun startAddWith(text: String) { startAdd(); if (mode is WMode.Draw) carry = text.take(200) }
+
+    fun drawn(page: Int, cells: Cells) { mode = WMode.Ask(page, cells, carry.orEmpty()); carry = null }
 
     fun askText(t: String) { (mode as? WMode.Ask)?.let { mode = it.copy(text = t.take(200)) } }
 

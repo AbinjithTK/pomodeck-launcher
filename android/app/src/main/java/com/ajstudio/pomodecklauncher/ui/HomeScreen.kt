@@ -121,6 +121,7 @@ fun HomeScreen(
     edit: EditActions,
     widgets: WidgetsViewModel,
     onHopDone: (Int) -> Unit = {},
+    quick: QuickBridge? = null,
 ) {
     val still = reducedMotion()
     androidx.compose.runtime.LaunchedEffect(Unit) { widgets.refresh() }
@@ -306,6 +307,7 @@ fun HomeScreen(
             onFaceTap = onAsk,
             onFaceLong = onOpenDeck,
             side = state.look.side,
+            quick = quick,
             modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()
                 .padding(bottom = 104.dp),
         )
