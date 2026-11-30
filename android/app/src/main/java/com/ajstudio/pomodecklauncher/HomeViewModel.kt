@@ -199,6 +199,8 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     private var expiryJob: Job? = null
 
     private fun say(s: Say) {
+        // Quiet holds unasked chatter. REPLY and PROMPT still come through. shortcut: only this gate for now, overlay lines and check-ins are slice G2.
+        if (s.kind != Kind.REPLY && s.kind != Kind.PROMPT && com.ajstudio.pomodecklauncher.domain.Quiet.active(quietUntil, System.currentTimeMillis())) return
         // A line that is still typing is finished before an equal or lower one replaces it.
         val now = System.currentTimeMillis()
         val cur = speech.current(now)
@@ -1354,6 +1356,81 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         say(line.text, Kind.REACTION, listOf(SayButton("Got it", SayAction.Dismiss, primary = true)),
             mood = Mood.CALM, chip = line.lane.chip, ttlMs = 20_000)
     }
+
+    // ---- Pomo quick menu (hold Pomo) ----
+    private val zone get() = java.time.ZoneId.systemDefault()
+    private val _quickMenu = MutableStateFlow(com.ajstudio.pomodecklauncher.domain.QuickState(System.currentTimeMillis(), java.time.ZoneId.systemDefault()))
+    val quickMenu: StateFlow<com.ajstudio.pomodecklauncher.domain.QuickState> = _quickMenu
+    /** Quiet end time, cached so [say] never reads the database on the main thread. */
+    @Volatile private var quietUntil = 0L
+
+    fun refreshQuickMenu() {
+        viewModelScope.launch {
+            _quickMenu.value = withContext(Dispatchers.IO) {
+                val q = com.ajstudio.pomodecklauncher.domain.Quiet.parse(store.meta(com.ajstudio.pomodecklauncher.domain.Quiet.META_KEY))
+                quietUntil = q
+                com.ajstudio.pomodecklauncher.domain.QuickState(
+                    now = System.currentTimeMillis(), zone = zone, quietUntil = q,
+                    focusUntil = com.ajstudio.pomodecklauncher.domain.Quiet.parse(store.meta(QUICK_FOCUS_UNTIL)),
+                    onTop = OverlayState.isOn(store::meta),
+                    voiceReady = com.ajstudio.pomodecklauncher.ai.HybridAi.configured,
+                )
+            }
+        }
+    }
+
+    /** Settings is opened by the activity (it owns that screen); everything else is handled here. */
+    fun quickPick(id: com.ajstudio.pomodecklauncher.domain.QuickId) {
+        when (id) {
+            com.ajstudio.pomodecklauncher.domain.QuickId.CHAT -> quickOpenFull()
+            com.ajstudio.pomodecklauncher.domain.QuickId.TALK -> if (voice?.active == true) stopLive() else setLive(true)
+            com.ajstudio.pomodecklauncher.domain.QuickId.FOCUS -> toggleFocus()
+            com.ajstudio.pomodecklauncher.domain.QuickId.QUIET -> toggleQuiet()
+            com.ajstudio.pomodecklauncher.domain.QuickId.ON_TOP -> { setOverlay(!_quickMenu.value.onTop); viewModelScope.launch { delay(500); refreshQuickMenu() } }
+            else -> Unit
+        }
+    }
+
+    private fun toggleQuiet() = viewModelScope.launch {
+        val now = System.currentTimeMillis()
+        val q = withContext(Dispatchers.IO) {
+            val next = com.ajstudio.pomodecklauncher.domain.Quiet.toggle(com.ajstudio.pomodecklauncher.domain.Quiet.parse(store.meta(com.ajstudio.pomodecklauncher.domain.Quiet.META_KEY)), now, zone)
+            store.setMeta(com.ajstudio.pomodecklauncher.domain.Quiet.META_KEY, next.toString()); next
+        }
+        quietUntil = q
+        refreshQuickMenu()
+        // The reply goes through even though Quiet may now be on: the person just asked for it.
+        say(if (q > now) "Quiet. " + com.ajstudio.pomodecklauncher.domain.Quiet.stateLine(q, now, zone) + "." else "I am back.", Kind.REPLY, ttlMs = 4_000)
+    }
+
+    /** Focus uses the app's own task timer: a task with one wait step. The clock app is not involved. */
+    private fun toggleFocus() = viewModelScope.launch {
+        val now = System.currentTimeMillis()
+        val line = withContext(Dispatchers.IO) {
+            val until = com.ajstudio.pomodecklauncher.domain.Quiet.parse(store.meta(QUICK_FOCUS_UNTIL))
+            if (until > now) {
+                store.meta(QUICK_FOCUS_TASK)?.toLongOrNull()?.let { store.setTaskState(it, TaskState.CANCELLED, now) }
+                store.setMeta(QUICK_FOCUS_UNTIL, "0")
+                "Round ended."
+            } else {
+                val m = com.ajstudio.pomodecklauncher.domain.QuickMenu.FOCUS_MINUTES
+                val end = now + m * 60_000L
+                val id = store.create("Focus round", listOf(com.ajstudio.pomodecklauncher.domain.NewStep(com.ajstudio.pomodecklauncher.domain.StepKind.WAIT, "Wait $m min", com.ajstudio.pomodecklauncher.domain.WaitSpec.inMinutes(m))), now)
+                store.setMeta(QUICK_FOCUS_TASK, id.toString())
+                store.setMeta(QUICK_FOCUS_UNTIL, end.toString())
+                val q = com.ajstudio.pomodecklauncher.domain.Quiet.withFocus(com.ajstudio.pomodecklauncher.domain.Quiet.parse(store.meta(com.ajstudio.pomodecklauncher.domain.Quiet.META_KEY)), end, now)
+                store.setMeta(com.ajstudio.pomodecklauncher.domain.Quiet.META_KEY, q.toString())
+                quietUntil = q
+                "$m minutes. I will stay quiet."
+            }
+        }
+        refreshQuickMenu()
+        say(line, Kind.REPLY, ttlMs = 4_000)
+        runTasks()
+    }
+
+    private val QUICK_FOCUS_UNTIL = "pomo.focus_until"
+    private val QUICK_FOCUS_TASK = "pomo.focus_task"
 
     // Floating Pomo (overlay/). Off until the person turns it on.
     fun setOverlay(on: Boolean) = deckWork {

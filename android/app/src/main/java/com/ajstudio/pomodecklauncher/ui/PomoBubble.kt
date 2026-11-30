@@ -39,6 +39,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -122,6 +124,7 @@ fun PomoLayer(
     side: com.ajstudio.pomodecklauncher.domain.Side,
     modifier: Modifier = Modifier,
     quick: QuickBridge? = null,
+    menu: QuickMenuHost? = null,
 ) {
     val still = reducedMotion()
     BoxWithConstraints(modifier) {
@@ -141,7 +144,10 @@ fun PomoLayer(
         var dragX by remember { mutableStateOf<Float?>(null) }
         var askText by remember { mutableStateOf("") }
         val quickOpen = quick?.state?.open == true
-        val showing = say != null || askOpen || quickOpen
+        var menuOpen by remember { mutableStateOf(false) }
+        var menuAnchor by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+        val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+        val showing = say != null || askOpen || quickOpen || menuOpen
         LaunchedEffect(askOpen) { if (!askOpen) askText = "" }
 
         // Pomo slides out of the edge to talk, and tucks back in when done: one smooth ease.
@@ -165,6 +171,21 @@ fun PomoLayer(
         var typing by remember { mutableStateOf(false) }
         var noticing by remember { mutableStateOf(false) }
         var typeTick by remember { mutableIntStateOf(0) }
+        val xNow = rememberUpdatedState(x)
+        fun openMenu() {
+            // Anchor on where Pomo will sit once it slides out, kept inside the visible layer (a tucked Pomo is half off screen).
+            val ax = (if (onRight) maxX - margin else margin) + facePx / 2
+            menuAnchor = androidx.compose.ui.geometry.Offset(ax.coerceIn(0f, maxX + facePx), y + facePx / 2)
+            onDismiss()
+            menu?.onOpen?.invoke()
+            menuOpen = true
+            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+        }
+        fun choose(item: com.ajstudio.pomodecklauncher.domain.QuickItem) {
+            menu?.onPick?.invoke(item.id)
+            // A switch stays 700 ms so the new state is seen; everything else closes at once.
+            if (item.kind == com.ajstudio.pomodecklauncher.domain.QuickKind.SWITCH) scope.launch { delay(700); menuOpen = false } else menuOpen = false
+        }
         val speaking by FaceSignal.speaking.collectAsState()
         val asleep = say?.mood == Mood.SLEEPY
         val cause = PomoPoseRules.cause(pressed, dragX != null, typing, speaking, if (noticing) 0L else 99_999L, asleep, longHeld)
@@ -336,33 +357,60 @@ fun PomoLayer(
             PomoFace(mood = say?.mood, size = face, asking = asking, live = (clockOn || showing) && !still && resumed)
             Box(Modifier.size(face)
                 .semantics {
-                    contentDescription = "Pomo. Tap to ask, drag to move."
-                    onClick { if (showing) onDismiss() else onFaceTap(); true }
+                    contentDescription = if (menu != null) "Pomo. Tap to ask, hold for the quick menu, drag to move." else "Pomo. Tap to ask, drag to move."
+                    onClick { if (menuOpen) menuOpen = false else if (showing) onDismiss() else onFaceTap(); true }
+                    if (menu != null) customActions = listOf(androidx.compose.ui.semantics.CustomAccessibilityAction("Open quick menu") { openMenu(); true })
                 }
-                .pointerInput(showing) {
+                .pointerInput(menu) {
+                    // Lift over an item to choose it. Watches the same finger without taking its events.
+                    awaitPointerEventScope {
+                        while (true) {
+                            val e = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                            val c = e.changes.firstOrNull() ?: continue
+                            if (c.previousPressed && !c.pressed && menuOpen && longHeld && menu != null) {
+                                val dx = (xNow.value + c.position.x) / density.density
+                                val dy = (y + c.position.y) / density.density
+                                menu.itemAt(dx, dy)?.let { choose(it) }
+                            }
+                        }
+                    }
+                }
+                .pointerInput(showing, menu) {
                     detectTapGestures(
                         onPress = { pressed = true; longHeld = false; tryAwaitRelease(); pressed = false; longHeld = false },
-                        onLongPress = { longHeld = true; onFaceLong() },
-                        onTap = { if (showing) onDismiss() else onFaceTap() },
+                        onLongPress = { longHeld = true; if (menu != null) openMenu() else onFaceLong() },
+                        onTap = { if (menuOpen) menuOpen = false else if (showing) onDismiss() else onFaceTap() },
                     )
                 }
                 .pointerInput(maxX, maxY) {
                     detectDragGestures(
-                        onDragStart = { tx = x; ty = y; dragX = x },
+                        onDragStart = { if (!menuOpen) { tx = x; ty = y; dragX = x } },
                         onDragEnd = {
+                            if (dragX != null) {
                             val from = dragX ?: x
                             onRight = from > maxX / 2
                             releaseX = from; dragX = null
                             scope.launch { lean.animateTo(0f, if (still) snap() else tween(260, easing = FastOutSlowInEasing)) }
                             scope.launch { release.snapTo(0f); release.animateTo(1f, tween(if (still) 1 else 420, easing = FastOutSlowInEasing)) }
+                            }
                         },
                         onDragCancel = { dragX = null; scope.launch { lean.animateTo(0f, tween(260, easing = FastOutSlowInEasing)) } },
                     ) { change, drag ->
                         change.consume()
+                        if (menuOpen) return@detectDragGestures
                         tx = (tx + drag.x).coerceIn(-tuck, maxX + tuck)
                         ty = (ty + drag.y).coerceIn(0f, maxY)
                     }
                 })
+        }
+        if (menu != null) {
+            val d = density.density
+            PomoQuickMenu(
+                open = menuOpen, host = menu,
+                anchorXdp = menuAnchor.x / d, anchorYdp = menuAnchor.y / d,
+                widthDp = (maxX + facePx) / d, heightDp = (maxY + facePx) / d,
+                still = still, onChoose = { choose(it) }, onClose = { menuOpen = false },
+            )
         }
     }
 }
