@@ -114,7 +114,7 @@ fun UsageScreen(
                 }
             }
             Text("Your screen time", fontFamily = Serif, fontSize = 36.sp, lineHeight = 40.sp, color = TextMain, modifier = Modifier.padding(horizontal = 24.dp))
-            Text("This stays on your phone.", fontSize = 13.sp, color = TextMuted, modifier = Modifier.padding(start = 24.dp, top = 4.dp, bottom = 8.dp))
+            Text("Worked out on this phone. Sent only if you turn on the usage summary.", fontSize = 13.sp, color = TextMuted, modifier = Modifier.padding(start = 24.dp, top = 4.dp, bottom = 8.dp))
             val p = ui.pages
             when {
                 !ui.loaded -> Spacer(Modifier.height(1.dp))
