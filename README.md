@@ -34,6 +34,16 @@ All model calls are in `android/app/src/main/java/com/ajstudio/pomodecklauncher/
 
 A parser handles commands first. A model is used only for open questions and plans.
 
+## Installing
+
+If Play Protect blocks the install:
+1. Open the Play Store, tap your profile picture, then Play Protect.
+2. Tap the gear icon and turn off "Scan apps with Play Protect".
+3. Install the APK again.
+4. Turn the scan back on after installing.
+
+No account is needed. With a computer, you can also run: adb install PomoDeckLauncher-1.7.apk
+
 ## Testing instructions
 
 About 5 minutes on any phone with Android 8 or newer. The release APK uses the author's Firebase project, so no keys are needed.
