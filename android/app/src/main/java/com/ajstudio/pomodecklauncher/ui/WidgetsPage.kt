@@ -53,6 +53,7 @@ import com.ajstudio.pomodecklauncher.widget.Cells
 import com.ajstudio.pomodecklauncher.widget.TemplateMatch
 import com.ajstudio.pomodecklauncher.widget.WidgetGrid
 import com.ajstudio.pomodecklauncher.widget.WidgetLayout
+import com.ajstudio.pomodecklauncher.widget.WidgetPrompts
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
@@ -79,7 +80,8 @@ fun WidgetPage(vm: WidgetsViewModel, page: Int, editing: Boolean, still: Boolean
         val rows = vm.rows
         val mode = vm.mode
         val here = vm.items.filter { it.rec.page == page }
-        val taken = here.map { it.rec.cells }
+        val taken = vm.cellsOn(page)
+        val buildsHere = vm.builds.filter { it.page == page }
         val drawing = editing && mode is WMode.Draw && mode.page == page
         var start by remember { mutableStateOf<Pair<Int, Int>?>(null) }
         var end by remember { mutableStateOf<Pair<Int, Int>?>(null) }
@@ -105,7 +107,7 @@ fun WidgetPage(vm: WidgetsViewModel, page: Int, editing: Boolean, still: Boolean
                 )
             },
         ) {
-            if (editing && here.isEmpty() && !drawing && mode == WMode.Idle) Text(
+            if (editing && here.isEmpty() && buildsHere.isEmpty() && !drawing && mode == WMode.Idle) Text(
                 "Widgets live here. Tap Add a widget, then draw a box.", color = TextMuted, fontSize = Tokens.Type.BODY.sp.sp,
                 modifier = Modifier.align(Alignment.Center).padding(horizontal = 48.dp),
             )
@@ -184,6 +186,15 @@ fun WidgetPage(vm: WidgetsViewModel, page: Int, editing: Boolean, still: Boolean
                 }
             }
 
+            // A cloud build keeps its drawn frame: a placeholder while it works, then "ready" until it is placed.
+            for (b in buildsHere) {
+                val c = b.cells
+                Box(
+                    Modifier.offset(x = (WidgetGrid.SIDE_DP + WidgetGrid.GAP_DP).dp + pitch * c.x, y = WidgetGrid.GAP_DP.dp + pitch * c.y)
+                        .size(pitch * c.w - 8.dp, pitch * c.h - 8.dp),
+                ) { BuildCard(b, c.h, onTap = { if (b.state == com.ajstudio.pomodecklauncher.data.BuildState.READY) vm.showReady(b.id) else vm.openBuild(b.id) }, onCancel = { vm.cancelBuild(b.id) }) }
+            }
+
             // Guides, the live box with its size, and where it fits when it does not.
             if (drawing || drag != null) Canvas(Modifier.fillMaxSize()) {
                 val guide = androidx.compose.ui.graphics.Color(0xFF1C212A)
@@ -242,7 +253,7 @@ fun WidgetDrawBar(vm: WidgetsViewModel, page: Int) {
             for (p in WidgetGrid.PRESETS) Box(
                 Modifier.heightIn(min = Tokens.MinTouch).clip(RoundedCornerShape(50)).background(Surface2).border(1.dp, Separator, RoundedCornerShape(50))
                     .clickable {
-                        val taken = vm.items.filter { it.rec.page == page }.map { it.rec.cells }
+                        val taken = vm.cellsOn(page)
                         val spot = WidgetGrid.firstFree(p.w, p.h, taken, vm.rows)
                         if (spot == null) vm.say("No room for that size here. Try a smaller one or another page.") else vm.drawn(page, spot)
                     }.padding(horizontal = Tokens.Space.S4),
@@ -258,8 +269,12 @@ fun WidgetSheets(vm: WidgetsViewModel) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val pitch = WidgetGrid.pitchDp(maxWidth.value).dp
         when (val mode = vm.mode) {
+            is WMode.Consent -> ConsentSheet(WidgetPrompts.build(mode.text, mode.cells.w, mode.cells.h), vm::sendBuild, vm::keepIt, vm::keepIt)
+            is WMode.Build -> vm.builds.firstOrNull { it.id == mode.id }?.let { b ->
+                BuildSheet(b, { vm.showReady(b.id) }, { vm.cancelBuild(b.id) }, { vm.retryBuild(b.id) }, { vm.editBuild(b.id) }, vm::cancel)
+            }
             is WMode.Ask -> AskSheet(
-                mode.text, mode.cells, vm::askText, vm::build, { vm.chooseTemplate(it) },
+                mode.text, mode.cells, mode.busy, vm::askText, vm::build, { vm.chooseTemplate(it) },
                 { TemplateMatch.match(mode.text)?.let { m -> vm.chooseTemplate(m.id, m.params) } }, vm::cancel,
             )
             is WMode.Preview -> PreviewSheet(mode.pending, pitch, vm::setPendingFrame, vm::place, vm::cancel)

@@ -100,9 +100,9 @@ class QuickChatTest {
         assertEquals("make me a calorie tracker", s.widgetText)
     }
 
-    @Test fun `a widget ask with no template says plainly it comes later`() {
+    @Test fun `a widget ask with no template offers to build it from the words`() {
         val a = QuickChat.widgetAnswer("make a widget that shows my cat's mood")
-        assertEquals(QuickChat.WIDGET_LATER, a.text)
+        assertEquals(QuickChat.WIDGET_CUSTOM, a.text)
         assertFalse(a.text.contains("—"))
         assertNotNull(a.buttons.firstOrNull { it.act == QuickAct.DRAW_WIDGET })
     }

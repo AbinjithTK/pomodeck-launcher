@@ -30,9 +30,9 @@ data class QuickChatState(
 /** Every change to [QuickChatState] is a pure function, so each step can be tested without a phone. */
 object QuickChat {
     const val MAX_TURNS = 3
-    const val WIDGET_LATER = "Building a widget from your own words comes later. For now I can start from a template. Draw a box and pick one."
+    const val WIDGET_CUSTOM = "No ready-made template fits that, so I can build it from your words. Draw a box where you want it. I will ask before anything is sent."
     const val DRAW_IT = "Draw it"
-    const val PICK_TEMPLATE = "Pick a template"
+    const val BUILD_IT = "Draw it"
     /** How long a send may wait before the bubble gives up and says so. */
     const val GIVE_UP_MS = 60_000L
 
@@ -81,12 +81,12 @@ object QuickChat {
         return Regex("\\bwidgets?\\b").containsMatchIn(t) || (VERBS.containsMatchIn(t) && NOUNS.containsMatchIn(t))
     }
 
-    /** The answer for a widget ask: a template that fits, or a plain line that the cloud builder comes later. No fake build. */
+    /** The answer for a widget ask: a template that fits, or an offer to build it from the words (after a box is drawn and the person says Send). */
     fun widgetAnswer(text: String): QuickAnswer {
         val m = TemplateMatch.match(text)
         return if (m != null) QuickAnswer("I can start that as a ${m.id.title}. Draw a box where you want it.",
             buttons = listOf(QuickButton(DRAW_IT, QuickAct.DRAW_WIDGET, primary = true), QuickButton("Not now", QuickAct.CLOSE)))
-        else QuickAnswer(WIDGET_LATER,
-            buttons = listOf(QuickButton(PICK_TEMPLATE, QuickAct.DRAW_WIDGET, primary = true), QuickButton("Not now", QuickAct.CLOSE)))
+        else QuickAnswer(WIDGET_CUSTOM,
+            buttons = listOf(QuickButton(BUILD_IT, QuickAct.DRAW_WIDGET, primary = true), QuickButton("Not now", QuickAct.CLOSE)))
     }
 }

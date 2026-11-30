@@ -286,10 +286,9 @@ fun HomeScreen(
             Box(Modifier.padding(horizontal = 16.dp)) { Dock(state.dock, state.look.icons == IconStyle.ORIGINAL, state.usage, state.heavy, onLaunch) { tileLong(it, true) } }
         }
 
-        if (state.editing) {
-            WidgetSheets(widgets)
-            WidgetNotice(widgets, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 56.dp))
-        }
+        // Not only in edit mode: a build in a drawn frame is opened, retried or cancelled from the plain home screen too.
+        WidgetSheets(widgets)
+        WidgetNotice(widgets, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 56.dp))
 
         AllAppsSheet(
             visible = searching, state = state, preview = preview, onRunPlan = onRunPlan,

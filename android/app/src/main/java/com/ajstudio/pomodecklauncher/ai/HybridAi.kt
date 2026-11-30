@@ -4,6 +4,13 @@ import com.ajstudio.pomodecklauncher.chat.ChatPrompts
 import com.ajstudio.pomodecklauncher.chat.ToolCall
 import com.ajstudio.pomodecklauncher.chat.ToolRegistry
 import com.ajstudio.pomodecklauncher.domain.Warm
+import com.ajstudio.pomodecklauncher.widget.BuildCfg
+import com.ajstudio.pomodecklauncher.widget.BuildFail
+import com.ajstudio.pomodecklauncher.widget.FailKind
+import com.ajstudio.pomodecklauncher.widget.ModelReply
+import com.ajstudio.pomodecklauncher.widget.WidgetSchema
+import com.google.firebase.ai.type.generationConfig
+import kotlinx.coroutines.withTimeout
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
@@ -145,6 +152,49 @@ object HybridAi {
             AiReply(response.text?.trim().orEmpty(), sourceOf(response.inferenceSource))
         } catch (e: Exception) {
             AiReply("", Source.NONE, Warm.CANT_REACH)
+        }
+    }
+
+    // --- Widget builder (lane C): cloud only, one single-turn request per call, no tools, no chat session ---
+
+    /** Remembers for this run of the app whether the server took the response shape; null until the first answer. */
+    @Volatile private var schemaAccepted: Boolean? = null
+
+    private fun widgetModel(cfg: BuildCfg, withSchema: Boolean): GenerativeModel =
+        Firebase.ai(backend = GenerativeBackend.googleAI(), useLimitedUseAppCheckTokens = true).generativeModel(
+            modelName = cfg.model,
+            generationConfig = generationConfig {
+                responseMimeType = "application/json"
+                if (withSchema) responseSchema = WidgetSchema.firebase
+                maxOutputTokens = cfg.maxOutputTokens
+            },
+            onDeviceConfig = OnDeviceConfig(mode = InferenceMode.ONLY_IN_CLOUD),
+        )
+
+    const val WIDGET_CALL_MS = 45_000L
+
+    /**
+     * One build or repair request for [com.ajstudio.pomodecklauncher.widget.RepairLoop]. Only the text from WidgetPrompts goes.
+     * The source comes from the SDK's own report. A rejected response shape is retried once without it.
+     */
+    suspend fun buildWidget(prompt: String, cfg: BuildCfg = AiConfig.build): ModelReply {
+        if (!configured) return ModelReply("", BuildFail.NOT_SET_UP)
+        if (!AiConfig.routing.allows(Job.WIDGET)) return ModelReply("", BuildFail.OFF)
+        suspend fun once(withSchema: Boolean): ModelReply {
+            val r = withTimeout(WIDGET_CALL_MS) { widgetModel(cfg, withSchema).generateContent(prompt) }
+            return ModelReply(r.text.orEmpty(), null, sourceOf(r.inferenceSource))
+        }
+        return try {
+            if (!cfg.useSchema || schemaAccepted == false) once(false) else once(true).also { schemaAccepted = true }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            if (e is kotlinx.coroutines.TimeoutCancellationException) ModelReply("", BuildFail.TIMEOUT) else throw e
+        } catch (e: Exception) {
+            if (cfg.useSchema && schemaAccepted == null && FailKind.looksLikeSchemaProblem(e) && FailKind.of(e) != BuildFail.OFFLINE) {
+                schemaAccepted = false
+                try { once(false) } catch (e2: kotlinx.coroutines.CancellationException) {
+                    if (e2 is kotlinx.coroutines.TimeoutCancellationException) ModelReply("", BuildFail.TIMEOUT) else throw e2
+                } catch (e2: Exception) { ModelReply("", FailKind.of(e2)) }
+            } else ModelReply("", FailKind.of(e))
         }
     }
 }

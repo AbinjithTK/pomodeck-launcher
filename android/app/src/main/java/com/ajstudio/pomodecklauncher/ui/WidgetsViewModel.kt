@@ -10,6 +10,15 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.ajstudio.pomodecklauncher.actions.Action
 import com.ajstudio.pomodecklauncher.actions.ActionRunner
+import com.ajstudio.pomodecklauncher.ai.AiConfig
+import com.ajstudio.pomodecklauncher.ai.HybridAi
+import com.ajstudio.pomodecklauncher.ai.Job
+import com.ajstudio.pomodecklauncher.ai.Source
+import com.ajstudio.pomodecklauncher.data.BuildState
+import com.ajstudio.pomodecklauncher.data.WidgetBuilds
+import com.ajstudio.pomodecklauncher.widget.BuildCopy
+import com.ajstudio.pomodecklauncher.widget.BuildFail
+import com.ajstudio.pomodecklauncher.widget.TemplateFill
 import com.ajstudio.pomodecklauncher.data.Apps
 import com.ajstudio.pomodecklauncher.data.SqliteUsageStore
 import com.ajstudio.pomodecklauncher.widget.Cells
@@ -29,6 +38,7 @@ import com.ajstudio.pomodecklauncher.widget.WidgetSpec
 import com.ajstudio.pomodecklauncher.widget.WidgetStore
 import com.ajstudio.pomodecklauncher.widget.WidgetValidator
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -39,22 +49,36 @@ import java.util.UUID
 class WidgetItem(val rec: WidgetRec, val spec: WidgetSpec?, val state: WState, val problem: String?)
 
 /** A widget made but not placed yet. */
-data class Pending(val spec: WidgetSpec, val json: String, val cells: Cells, val page: Int, val ask: String, val frame: FrameStyle = FrameStyle.CARD)
+data class Pending(
+    val spec: WidgetSpec, val json: String, val cells: Cells, val page: Int, val ask: String, val frame: FrameStyle = FrameStyle.CARD,
+    /** "template", "on_device" or "cloud": the chip on the preview. */
+    val source: String = "template",
+    /** Set when this came from a cloud build that already holds the drawn frame. */
+    val draftId: String? = null,
+)
 
 sealed class WMode {
     data object Idle : WMode()
     data class Draw(val page: Int) : WMode()
-    data class Ask(val page: Int, val cells: Cells, val text: String = "") : WMode()
+    /** [busy] while the on-device model is picking a template for the words. */
+    data class Ask(val page: Int, val cells: Cells, val text: String = "", val busy: Boolean = false) : WMode()
+    /** "Send this to build your widget?": nothing leaves the phone until Send. */
+    data class Consent(val page: Int, val cells: Cells, val text: String) : WMode()
+    /** What a cloud build in a drawn frame is doing, with the buttons that fit. */
+    data class Build(val id: String) : WMode()
     data class Preview(val pending: Pending) : WMode()
     /** Name, frame and Remove for a placed widget. */
     data class Edit(val id: String) : WMode()
 }
 
 class WidgetsViewModel(app: Application) : AndroidViewModel(app) {
-    private val store: WidgetStore = SqliteUsageStore.get(app)
+    private val sql = SqliteUsageStore.get(app)
+    private val store: WidgetStore = sql
     private val lock = Mutex()
 
     val items = mutableStateListOf<WidgetItem>()
+    /** Cloud builds that hold a drawn frame: building, ready, failed. Not placed yet. */
+    val builds = mutableStateListOf<WidgetRec>()
     val inputs = mutableStateMapOf<String, Map<String, String>>()
     var mode by mutableStateOf<WMode>(WMode.Idle)
     /** One plain line shown for a moment ("That spot is taken."). */
@@ -77,7 +101,7 @@ class WidgetsViewModel(app: Application) : AndroidViewModel(app) {
     private val hints = app.getSharedPreferences("widget_hints", android.content.Context.MODE_PRIVATE)
 
     /** Widget pages that exist: none until the first widget is placed. */
-    val widgetPages get() = if (items.isEmpty()) 0 else pages
+    val widgetPages get() = if (items.isEmpty() && builds.isEmpty()) 0 else pages
 
     /** Edit mode opened: show the one short line, the first time only. */
     fun editOpened() {
@@ -94,6 +118,16 @@ class WidgetsViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun io(block: suspend () -> Unit) = viewModelScope.launch { lock.withLock { block() } }
 
+    init {
+        // While a build runs (it may be on another thread or in a job), look at it every couple of seconds. Nothing else is polled.
+        viewModelScope.launch {
+            while (true) {
+                delay(2000)
+                if (builds.any { it.state == BuildState.BUILDING }) lock.withLock { loadBuilds() }
+            }
+        }
+    }
+
     fun refresh() = io { reload() }
 
     private suspend fun reload() {
@@ -103,8 +137,36 @@ class WidgetsViewModel(app: Application) : AndroidViewModel(app) {
             store.widgets().filter { it.state == WidgetRec.PLACED }.map { load(it, now) }
         }
         items.clear(); items.addAll(list)
-        pages = (list.maxOfOrNull { it.rec.page } ?: 0).plus(1).coerceIn(1, MAX_PAGES)
+        loadBuilds()
         loaded = true
+    }
+
+    /** Cells taken on a page by placed widgets and by builds holding a frame. */
+    fun cellsOn(page: Int, except: String? = null) =
+        items.filter { it.rec.page == page && it.rec.id != except }.map { it.rec.cells } + builds.filter { it.page == page && it.id != except }.map { it.cells }
+
+    private fun recomputePages() {
+        pages = maxOf(items.maxOfOrNull { it.rec.page } ?: 0, builds.maxOfOrNull { it.page } ?: 0).plus(1).coerceIn(1, MAX_PAGES)
+    }
+
+    /** Reads the builds. A build with no progress for 15 minutes is called failed, and an unplaced draft is cleared after a week. */
+    private suspend fun loadBuilds() {
+        val now = System.currentTimeMillis()
+        val before = builds.associate { it.id to it.state }
+        val list = withContext(Dispatchers.IO) {
+            store.widgets().filter { it.state in BuildState.ALL }.mapNotNull { r ->
+                when {
+                    BuildState.isStale(r, now) -> r.copy(state = BuildState.FAILED, step = "", err = BuildFail.TIMEOUT.name).also { store.saveWidget(it) }
+                    r.state != BuildState.BUILDING && now - r.updated > BuildState.DRAFT_MS -> { store.softDelete(r.id, 1); null }
+                    else -> r
+                }
+            }
+        }
+        builds.clear(); builds.addAll(list)
+        recomputePages()
+        list.firstOrNull { it.state == BuildState.READY && before[it.id] == BuildState.BUILDING }?.let { r ->
+            say(BuildCopy.READY_LINE, "See it" to { openBuild(r.id) })
+        }
     }
 
     private fun load(rec: WidgetRec, now: Long): WidgetItem {
@@ -121,7 +183,7 @@ class WidgetsViewModel(app: Application) : AndroidViewModel(app) {
     // --- draw, ask, preview, place ---
 
     fun startDraw(page: Int) {
-        if (items.size >= MAX_WIDGETS) { notice = "That is the most for now. Remove one to make room."; return }
+        if (items.size + builds.size >= MAX_WIDGETS) { notice = "That is the most for now. Remove one to make room."; return }
         mode = WMode.Draw(page)
     }
 
@@ -130,9 +192,9 @@ class WidgetsViewModel(app: Application) : AndroidViewModel(app) {
     /** "Add a widget": the first widget page with a free cell, else the next new page. Apps are never moved to make room. */
     fun startAdd() {
         coach = false
-        if (items.size >= MAX_WIDGETS) { say("That is the most for now. Remove one to make room."); return }
-        val page = (0 until pages.coerceAtLeast(1)).firstOrNull { p -> WidgetLayout.hasRoom(items.filter { it.rec.page == p }.map { it.rec.cells }, rows) }
-            ?: (if (items.isNotEmpty() && pages < MAX_PAGES) pages else null)
+        if (items.size + builds.size >= MAX_WIDGETS) { say("That is the most for now. Remove one to make room."); return }
+        val page = (0 until pages.coerceAtLeast(1)).firstOrNull { p -> WidgetLayout.hasRoom(cellsOn(p), rows) }
+            ?: (if (widgetPages > 0 && pages < MAX_PAGES) pages else null)
         if (page == null) { say("There is no room for another widget.", "Show" to { goTo = 0 }); return }
         goTo = page
         mode = WMode.Draw(page)
@@ -144,25 +206,110 @@ class WidgetsViewModel(app: Application) : AndroidViewModel(app) {
     /** The bubble sent a widget ask: start the draw flow and keep the words for the ask sheet. */
     fun startAddWith(text: String) { startAdd(); if (mode is WMode.Draw) carry = text.take(200) }
 
-    fun drawn(page: Int, cells: Cells) { mode = WMode.Ask(page, cells, carry.orEmpty()); carry = null }
+    /** A box was drawn. Words that came from the bubble go straight on, so one tap fewer. */
+    fun drawn(page: Int, cells: Cells) {
+        val words = carry.orEmpty(); carry = null
+        mode = WMode.Ask(page, cells, words)
+        if (words.isNotBlank()) build()
+    }
 
     fun askText(t: String) { (mode as? WMode.Ask)?.let { mode = it.copy(text = t.take(200)) } }
 
-    /** Lane R only for now: plain words pick a template. No model runs and nothing leaves the phone. */
+    /**
+     * The three lanes, in order. R: plain words pick a template (instant, nothing leaves). D: the on-device model may pick a
+     * template and fill its small knobs, only if the phone has one ready. C: the cloud builds a full spec, only after Send.
+     */
     fun build() {
         val m = mode as? WMode.Ask ?: return
-        val match = TemplateMatch.match(m.text)
-        if (match == null) { notice = "My helper is not switched on in this copy yet. Templates work without it."; return }
-        chooseTemplate(match.id, match.params)
+        val text = m.text.trim()
+        if (text.isEmpty() || m.busy) return
+        TemplateMatch.match(text)?.let { chooseTemplate(it.id, it.params); return }
+        mode = m.copy(busy = true)
+        viewModelScope.launch {
+            val reply = withContext(Dispatchers.IO) { HybridAi.askOnDevice(TemplateFill.prompt(text)) }
+            val now = mode as? WMode.Ask
+            if (now == null || !now.busy) return@launch // cancelled or moved on while the phone model thought
+            mode = now.copy(busy = false)
+            val fill = if (reply.error == null && reply.source == Source.ON_DEVICE) TemplateFill.parse(reply.text) else null
+            if (fill != null) chooseTemplate(fill.id, fill.params, "on_device") else toConsent(now.page, now.cells, text)
+        }
     }
 
-    fun chooseTemplate(id: TemplateId, params: TemplateParams = TemplateParams()) {
+    /** Before anything is sent: is the cloud there, allowed, and under today's limit? Then the consent sheet. */
+    private fun toConsent(page: Int, cells: Cells, text: String) {
+        val why = when {
+            !HybridAi.configured -> BuildFail.NOT_SET_UP
+            !AiConfig.routing.allows(Job.WIDGET) -> BuildFail.OFF
+            WidgetBuilds.capReached(sql) -> BuildFail.DAILY
+            else -> null
+        }
+        if (why != null) { notice = BuildCopy.line(why); return }
+        mode = WMode.Consent(page, cells, text)
+    }
+
+    /** Send: the request text and the size go to the cloud, and the build runs in the drawn frame even if the app is left. */
+    fun sendBuild() {
+        val m = mode as? WMode.Consent ?: return
+        mode = WMode.Idle
+        io {
+            withContext(Dispatchers.IO) { WidgetBuilds.start(getApplication(), sql, m.page, m.cells, m.text) }
+            loadBuilds()
+            say("Pomo is making it. You can leave. It will wait in this frame.")
+        }
+    }
+
+    /** Keep it here: nothing was sent. Back to the templates. */
+    fun keepIt() {
+        val m = mode as? WMode.Consent ?: return
+        mode = WMode.Ask(m.page, m.cells, m.text)
+        notice = BuildCopy.KEPT
+    }
+
+    fun chooseTemplate(id: TemplateId, params: TemplateParams = TemplateParams(), source: String = "template") {
         val m = mode as? WMode.Ask ?: return
         if (m.cells.w < id.w || m.cells.h < id.h) { notice = "${id.title} needs at least ${id.w} x ${id.h}. Draw a bigger box."; return }
         val json = Templates.build(id, params)
         val v = WidgetValidator.validate(json)
         val spec = v.spec ?: run { notice = "I could not build that one. Try another template."; return }
-        mode = WMode.Preview(Pending(spec, json, m.cells, m.page, m.text))
+        mode = WMode.Preview(Pending(spec, json, m.cells, m.page, m.text, source = source))
+    }
+
+    // --- cloud builds in a drawn frame ---
+
+    fun openBuild(id: String) { mode = WMode.Build(id) }
+
+    /** A ready build: the same preview as a template, in the frame that was drawn. */
+    fun showReady(id: String) {
+        val r = builds.firstOrNull { it.id == id && it.state == BuildState.READY } ?: return
+        val v = WidgetValidator.validate(r.spec)
+        val spec = v.spec ?: run { mode = WMode.Idle; say(BuildCopy.line(BuildFail.INVALID)); return }
+        mode = WMode.Preview(Pending(spec, r.spec, r.cells, r.page, r.ask, source = r.source, draftId = id))
+    }
+
+    fun cancelBuild(id: String) {
+        mode = WMode.Idle
+        io {
+            withContext(Dispatchers.IO) { WidgetBuilds.cancel(getApplication(), sql, id) }
+            loadBuilds()
+            say(BuildCopy.line(BuildFail.CANCELLED))
+        }
+    }
+
+    fun retryBuild(id: String) {
+        val r = builds.firstOrNull { it.id == id } ?: return
+        if (!r.state.let { it == BuildState.FAILED || it == BuildState.INVALID }) return
+        mode = WMode.Idle
+        io { withContext(Dispatchers.IO) { WidgetBuilds.retry(getApplication(), sql, r) }; loadBuilds() }
+    }
+
+    /** Back to the words and the templates, in the same frame. The idea is kept in the ask field. */
+    fun editBuild(id: String) {
+        val r = builds.firstOrNull { it.id == id } ?: return
+        io {
+            withContext(Dispatchers.IO) { WidgetBuilds.cancel(getApplication(), sql, id) }
+            loadBuilds()
+            mode = WMode.Ask(r.page, r.cells, r.ask)
+        }
     }
 
     fun setPendingFrame(f: FrameStyle) { (mode as? WMode.Preview)?.let { mode = WMode.Preview(it.pending.copy(frame = f)) } }
@@ -172,9 +319,9 @@ class WidgetsViewModel(app: Application) : AndroidViewModel(app) {
         mode = WMode.Idle
         io {
             val now = System.currentTimeMillis()
-            val id = "w" + UUID.randomUUID().toString().replace("-", "").take(10)
+            val id = p.draftId ?: ("w" + UUID.randomUUID().toString().replace("-", "").take(10))
             withContext(Dispatchers.IO) {
-                store.saveWidget(WidgetRec(id, p.spec.name, p.json, 1, WidgetRec.PLACED, "template", p.page, p.cells, p.frame.id, p.ask, created = now, updated = now))
+                store.saveWidget(WidgetRec(id, p.spec.name, p.json, 1, WidgetRec.PLACED, p.source, p.page, p.cells, p.frame.id, p.ask, created = now, updated = now))
                 store.saveState(id, WidgetEngine.initial(p.spec))
             }
             settle = id
@@ -185,7 +332,7 @@ class WidgetsViewModel(app: Application) : AndroidViewModel(app) {
     /** The first free spot for a size, across the pages that exist plus one more if there is room. */
     fun firstFree(w: Int, h: Int, rows: Int): Pair<Int, Cells>? {
         for (page in 0 until MAX_PAGES) {
-            val taken = items.filter { it.rec.page == page }.map { it.rec.cells }
+            val taken = cellsOn(page)
             WidgetGrid.firstFree(w, h, taken, rows)?.let { return page to it }
         }
         return null
@@ -276,7 +423,7 @@ class WidgetsViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun othersOn(page: Int, except: String) = items.filter { it.rec.page == page && it.rec.id != except }.map { it.rec.cells }
+    private fun othersOn(page: Int, except: String) = cellsOn(page, except)
 
     /** Move to [to] (already snapped). A spot taken by another widget is refused and nothing changes. */
     fun move(id: String, to: Cells) = change(id, to, "move")

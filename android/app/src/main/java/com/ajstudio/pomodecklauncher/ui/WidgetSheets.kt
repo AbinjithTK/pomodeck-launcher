@@ -41,6 +41,11 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.verticalScroll
+import com.ajstudio.pomodecklauncher.data.BuildState
+import com.ajstudio.pomodecklauncher.widget.BuildCopy
+import com.ajstudio.pomodecklauncher.widget.BuildFail
+import com.ajstudio.pomodecklauncher.widget.WidgetRec
 import com.ajstudio.pomodecklauncher.widget.Cells
 import com.ajstudio.pomodecklauncher.widget.TemplateId
 import com.ajstudio.pomodecklauncher.widget.TemplateMatch
@@ -92,10 +97,10 @@ fun TextAction(label: String, modifier: Modifier = Modifier, onClick: () -> Unit
 
 /** S3: what should it do. Plain words pick a template; the chips start one directly. */
 @Composable
-fun AskSheet(text: String, cells: Cells, onText: (String) -> Unit, onBuild: () -> Unit, onTemplate: (TemplateId) -> Unit, onUse: () -> Unit, onClose: () -> Unit) {
+fun AskSheet(text: String, cells: Cells, busy: Boolean, onText: (String) -> Unit, onBuild: () -> Unit, onTemplate: (TemplateId) -> Unit, onUse: () -> Unit, onClose: () -> Unit) {
     val match = remember(text) { TemplateMatch.match(text) }
     WidgetSheet(onClose) {
-        SheetTitle("Pick a template")
+        SheetTitle("What should it do?")
         BasicTextField(
             value = text, onValueChange = onText, textStyle = TextStyle(color = TextMain, fontSize = Tokens.Type.BODY.sp.sp), cursorBrush = SolidColor(Green),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), maxLines = 3,
@@ -117,10 +122,13 @@ fun AskSheet(text: String, cells: Cells, onText: (String) -> Unit, onBuild: () -
                 Alignment.Center,
             ) { Text(t.title, color = TextMain, fontSize = Tokens.Type.LABEL.sp.sp, fontWeight = FontWeight.Medium) }
         }
-        if (match == null && text.isNotBlank()) Text("Building from your own words is coming soon. Pick a template for now.", color = TextMuted, fontSize = Tokens.Type.CAPTION.sp.sp)
+        if (match == null && text.isNotBlank()) Text(
+            if (busy) "Checking on your phone first." else "No template fits that. I can build it from your words. I will ask before anything is sent.",
+            color = TextMuted, fontSize = Tokens.Type.CAPTION.sp.sp,
+        )
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
             Text("$cells", color = TextMuted, fontSize = Tokens.Type.CAPTION.sp.sp)
-            PrimaryButton("Use my words", enabled = match != null, onClick = onBuild)
+            PrimaryButton(if (match == null) "Build it" else "Use my words", enabled = text.isNotBlank() && !busy, onClick = onBuild)
         }
     }
 }
@@ -131,6 +139,10 @@ fun PreviewSheet(p: Pending, pitch: Dp, onFrame: (FrameStyle) -> Unit, onPlace: 
     val noop = remember { WidgetCallbacks({ _, _ -> }, { _, _ -> }, { _, _, _ -> }, { _, _ -> }, {}) }
     WidgetSheet(onClose) {
         SheetTitle("Here is your widget")
+        Text(
+            when (p.source) { "cloud" -> "cloud"; "on_device" -> "on phone"; else -> "template" }, color = TextMuted, fontSize = Tokens.Type.CAPTION.sp.sp,
+            modifier = Modifier.clip(PillShape).background(Surface2).padding(horizontal = 10.dp, vertical = 3.dp),
+        )
         Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(Tokens.Radius.M)).background(Bg).padding(Tokens.Space.S3), Alignment.Center) {
             WidgetFrame(p.frame, Modifier.size(pitch * p.cells.w - 8.dp, pitch * p.cells.h - 8.dp)) {
                 WidgetView(p.spec, WidgetEngine.initial(p.spec), emptyMap(), noop, System.currentTimeMillis(), Modifier.fillMaxSize())
@@ -197,5 +209,97 @@ fun WidgetToast(text: String, action: String? = null, onAction: () -> Unit = {},
     ) {
         Text(text, color = TextMain, fontSize = Tokens.Type.BODY.sp.sp, modifier = Modifier.weight(1f, fill = false))
         if (action != null) TextAction(action, onClick = onAction)
+    }
+}
+
+/** Placeholder inside the drawn frame while a cloud build works, and after it. A tap opens the sheet with the buttons. */
+@Composable
+fun BuildCard(rec: WidgetRec, rows: Int, onTap: () -> Unit, onCancel: () -> Unit) {
+    val failed = rec.state == BuildState.FAILED || rec.state == BuildState.INVALID
+    val line = when {
+        rec.state == BuildState.READY -> "Ready. Tap to see it"
+        failed -> "Tap to see what happened"
+        else -> "Pomo is making it"
+    }
+    Box(
+        Modifier.fillMaxSize().clip(RoundedCornerShape(Tokens.Radius.L)).background(Surface2).border(1.dp, Separator, RoundedCornerShape(Tokens.Radius.L))
+            .clickable(onClick = onTap).padding(Tokens.Space.S3),
+    ) {
+        Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(line, color = TextMain, fontSize = Tokens.Type.BODY.sp.sp, maxLines = 2)
+            if (rec.state == BuildState.BUILDING) {
+                Box(Modifier.fillMaxWidth(0.7f).height(4.dp).clip(PillShape).background(Separator)) {
+                    Box(Modifier.fillMaxWidth(BuildProgress.of(rec.step)).height(4.dp).background(Green))
+                }
+                if (rows > 1) Text(rec.step, color = TextMuted, fontSize = Tokens.Type.CAPTION.sp.sp)
+            }
+        }
+        if (rec.state == BuildState.BUILDING && rows > 1) TextAction("Cancel", Modifier.align(Alignment.BottomEnd), onCancel)
+    }
+}
+
+/** How far along the bar is for a step line. A guess shown as a bar, not a promise. */
+object BuildProgress {
+    fun of(step: String): Float = when (step) {
+        BuildCopy.WAITING -> 0.05f
+        BuildCopy.READING -> 0.12f
+        BuildCopy.SKETCHING -> 0.4f
+        BuildCopy.CHECKING -> 0.7f
+        BuildCopy.FIXING -> 0.8f
+        BuildCopy.READY -> 1f
+        else -> 0.1f
+    }
+}
+
+/** S4: shows the exact text that will be sent. Nothing leaves the phone until Send. */
+@Composable
+fun ConsentSheet(sent: String, onSend: () -> Unit, onKeep: () -> Unit, onClose: () -> Unit) {
+    WidgetSheet(onClose) {
+        SheetTitle("Send this to build your widget?")
+        Box(
+            Modifier.fillMaxWidth().heightIn(max = 240.dp).clip(RoundedCornerShape(Tokens.Radius.L)).background(Surface2)
+                .verticalScroll(rememberScrollState()).padding(Tokens.Space.S3),
+        ) { Text(sent, color = TextMain, fontSize = 12.sp) }
+        SheetBody("Your entries and keys stay on this phone.")
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Tokens.TouchGap), verticalAlignment = Alignment.CenterVertically) {
+            PrimaryButton("Send", modifier = Modifier.weight(1f), onClick = onSend)
+            TextAction("Keep it here", onClick = onKeep)
+        }
+    }
+}
+
+/** What a build is doing, and the way back for each state. */
+@Composable
+fun BuildSheet(rec: WidgetRec, onSee: () -> Unit, onCancel: () -> Unit, onRetry: () -> Unit, onEdit: () -> Unit, onClose: () -> Unit) {
+    val why = runCatching { BuildFail.valueOf(rec.err) }.getOrNull()
+    WidgetSheet(onClose) {
+        when (rec.state) {
+            BuildState.READY -> {
+                SheetTitle("Your widget is ready")
+                SheetBody("See it before it goes in the frame you drew.")
+                PrimaryButton("See it", modifier = Modifier.fillMaxWidth(), onClick = onSee)
+                TextAction("Remove it", onClick = onCancel)
+            }
+            BuildState.BUILDING -> {
+                SheetTitle("Pomo is making it")
+                SheetBody(rec.step.ifBlank { BuildCopy.READING })
+                if (rec.step == BuildCopy.WAITING) SheetBody(BuildCopy.line(BuildFail.OFFLINE))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Tokens.TouchGap), verticalAlignment = Alignment.CenterVertically) {
+                    PrimaryButton("Keep going", modifier = Modifier.weight(1f), onClick = onClose)
+                    TextAction("Cancel", onClick = onCancel)
+                }
+            }
+            else -> {
+                SheetTitle(if (rec.state == BuildState.INVALID) "I could not finish that one" else "That did not work")
+                SheetBody(BuildCopy.line(why ?: BuildFail.BUSY))
+                val again = why == BuildFail.TIMEOUT || why == BuildFail.BUSY
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Tokens.TouchGap), verticalAlignment = Alignment.CenterVertically) {
+                    if (again) PrimaryButton("Try again", modifier = Modifier.weight(1f), onClick = onRetry)
+                    else PrimaryButton("Edit the idea", modifier = Modifier.weight(1f), onClick = onEdit)
+                    TextAction("Templates", onClick = onEdit)
+                }
+                TextAction("Remove it", onClick = onCancel)
+            }
+        }
     }
 }
